@@ -1,9 +1,7 @@
 name: Pull request
 
-# pull_request_target runs with a token that can label pull requests from
-# forks. The workflow never checks out or executes code from the pull request.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions:
@@ -14,7 +12,7 @@ jobs:
     name: Validate title
     runs-on: ubuntu-latest
     permissions:
-      pull-requests: write
+      pull-requests: read
     steps:
       - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
@@ -34,7 +32,18 @@ jobs:
           requireScope: false
           subjectPattern: ^(?![A-Z]).+$
           subjectPatternError: The subject must start with a lowercase letter.
-      - name: Label by change type
+
+  label:
+    name: Label by change type
+    runs-on: ubuntu-latest
+    needs: title
+    # The token of pull requests from forks is read-only, so only pull requests
+    # from branches of this repository are labeled automatically.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Add labels
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TITLE: ${{ github.event.pull_request.title }}
