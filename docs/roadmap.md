@@ -1,0 +1,57 @@
+# Roadmap
+
+The roadmap is organized in milestones. Each milestone ends with a working,
+tested increment. Items may move between milestones as the design evolves; the
+[architecture decision records](adr/README.md) capture significant changes.
+
+## Milestone 1: Control plane foundation
+
+- [x] `kap.dev/v1alpha1` API: Agent, AgentTask, ModelProvider, ToolServer, AgentPolicy, AgentBudget
+- [x] Managed Service, Task and Scheduled workloads and attach mode
+- [x] AgentTask execution with maximum duration and termination on request
+- [x] Suspend and network quarantine
+- [x] Capability and guardrail authorization engine with CEL conditions
+- [x] Status reporting for providers, tool servers, policies and budgets
+- [x] CI with linting, envtest integration tests, vulnerability scanning and end-to-end tests on kind
+- [x] Signed multi-architecture images and release automation
+
+## Milestone 2: Data plane
+
+- [ ] Sidecar injection webhook and pod admission checks against bypass
+- [ ] Traffic redirection init container
+- [ ] Model proxy for the OpenAI and Anthropic APIs with streaming and token and cost accounting
+- [ ] Keyless model access through the credential broker
+- [ ] Run identification for every workload mode
+- [ ] Run limits, loop detection and run kill switch
+- [ ] Egress authorization by host name
+- [ ] MCP tool call authorization with argument conditions
+
+## Milestone 3: Server, budgets and recording
+
+- [ ] Configuration distribution to sidecars
+- [ ] Budget ledger with leases and alert thresholds
+- [ ] Run and step recording in PostgreSQL with retention
+- [ ] Tamper-evident audit log with signed checkpoints and verification
+- [ ] OpenTelemetry export following the generative AI semantic conventions
+- [ ] Prometheus metrics, SLOs and alerting rules
+
+## Milestone 4: Fleet visibility
+
+- [ ] Fleet inventory API
+- [ ] Declared and observed access graphs and blast-radius queries
+- [ ] Drift detection between granted and used capabilities
+- [ ] Tetragon integration and correlation of runtime events with runs
+
+## Milestone 5: Console and CLI
+
+- [ ] `kubectl agent` plugin: runs, kill, quarantine, audit verification
+- [ ] Web console: fleet, agent details, run timelines, policies, budgets, blast radius, audit
+
+## Later
+
+- Human approval of sensitive operations
+- Delegated user identity through token exchange
+- Pre-warmed sandboxes for task agents
+- Agent revisions with progressive delivery and evaluation gates
+- Behavioral baselines and anomaly detection
+- Agent-to-agent (A2A) traffic

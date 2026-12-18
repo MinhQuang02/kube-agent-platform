@@ -1,0 +1,130 @@
+# Concepts
+
+This page introduces the resources and ideas that Kube Agent Platform (KAP) is
+built on. All resources belong to the `kap.dev/v1alpha1` API group and are
+namespaced.
+
+## Agents
+
+An **Agent** declares an AI agent workload and the conditions under which it is
+governed: which models, tools and hosts it may reach, how much a single run may
+consume, and what is recorded about it.
+
+### Workload modes
+
+The `spec.mode` field describes how the agent runs and how its executions are
+delimited into runs:
+
+| Mode | Workload managed by KAP | What a run is |
+|---|---|---|
+| `Service` | Deployment | The handling of one inbound request |
+| `Task` | One Job per `AgentTask` | One task, executed in its own pod |
+| `Scheduled` | CronJob | One scheduled execution |
+
+### Managed and attached agents
+
+An agent's pods come from exactly one of two sources:
+
+- **Managed** (`spec.workload.template`): KAP creates the Deployment, Job or
+  CronJob from the pod template. Each managed agent gets a dedicated
+  ServiceAccount (`kap-agent-<name>`) unless the template names one.
+- **Attached** (`spec.workload.selector`): KAP governs existing pods in the same
+  namespace that match the label selector, for example pods deployed by a Helm
+  chart. KAP does not change how those pods are deployed.
+
+### Operational states
+
+- `spec.suspend: true` stops the agent. Managed Deployments are scaled to zero,
+  schedules are paused, and new tasks stay pending.
+- `spec.quarantine` blocks all network traffic of the agent's pods with a
+  deny-all NetworkPolicy while keeping the pods running for investigation.
+
+The `Ready`, `Suspended` and `Quarantined` conditions report these states, and
+`status.pods` reports the number of running governed pods.
+
+## Runs
+
+A **run** is a single execution of an agent: one request of a Service agent, one
+task of a Task agent, or one scheduled execution. Runs are the unit of
+governance:
+
+- limits (`spec.limits`) apply per run: steps, tool calls, tokens, cost,
+  wall-clock duration and repeated identical tool calls;
+- a run can be stopped individually without affecting other runs of the agent;
+- every model call, tool call, egress connection and policy decision of a run is
+  recorded as a **step** in the run's timeline.
+
+Runs and steps are high-volume records, so they are stored by the KAP server
+rather than as Kubernetes objects.
+
+## Capabilities and guardrails
+
+Authorization of every request an agent makes combines two layers.
+
+**Capabilities** are declared on the Agent and grant access. Anything that is not
+granted is denied:
+
+```yaml
+spec:
+  models:
+    - provider: openai          # a ModelProvider in the namespace
+      allow: ["gpt-5-mini"]     # optional; empty means all models
+  tools:
+    - server: tickets           # a ToolServer in the namespace
+      allow: ["search_*"]       # optional; empty means all tools
+  egress:
+    allowedHosts: ["status.example.com", "*.githubusercontent.com"]
+```
+
+**Guardrails** are declared in **AgentPolicy** objects and restrict what granted
+agents may do. A policy selects agents by label and contains rules that match
+requests by operation and target, optionally with a CEL condition over the
+request, the run and the agent:
+
+```yaml
+rules:
+  - name: ops-project-only
+    action: Deny
+    match:
+      tools: ["jira/create_issue"]
+    when: request.tool.arguments.project != "OPS"
+```
+
+Policies can run in `DryRun` mode to observe their effect before enforcing them,
+and rules with the `Audit` action record matches without denying. See the
+[policy reference](reference/policy.md) for the full semantics.
+
+## Model providers and tool servers
+
+A **ModelProvider** describes a model API endpoint (OpenAI-compatible or
+Anthropic), the Secret that holds its API key, and per-model pricing used for
+cost accounting.
+
+A **ToolServer** describes a tool endpoint, currently an MCP server over
+Streamable HTTP, and the Secret that holds its bearer token.
+
+Agents never receive these credentials. The data plane adds them to requests on
+the agent's behalf, which keeps credentials out of agent containers and forces
+model and tool traffic through the platform's controls.
+
+## Budgets
+
+An **AgentBudget** limits model spending over a calendar period (`Daily`,
+`Weekly` or `Monthly`, aligned to UTC) for the agents it selects. A budget is
+either `Shared` by all selected agents or applied `PerAgent`. Alerts are raised
+at the configured percentages of the limit, and when the limit is reached model
+calls are blocked or only alerted on, depending on `onExhausted`.
+
+## Tasks
+
+An **AgentTask** is a unit of work for a Task agent. Its `spec.input` is passed
+to the agent containers in the `KAP_TASK_INPUT` environment variable. The task
+progresses through the phases `Pending`, `Running`, and then `Succeeded`,
+`Failed` or `Terminated`. A task is terminated when it exceeds the agent's
+`limits.maxDuration` or when the `kap.dev/terminate` annotation is set on it:
+
+```sh
+kubectl annotate agenttask triage-ticket-4711 kap.dev/terminate="runaway tool loop"
+```
+
+The task records the run ID, start and completion times, and the run's usage.

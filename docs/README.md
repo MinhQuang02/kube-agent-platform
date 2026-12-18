@@ -1,0 +1,17 @@
+# Documentation
+
+## Users
+
+- [Getting started](getting-started.md): install the platform and run a first agent
+- [Concepts](concepts.md): agents, runs, capabilities, guardrails, budgets and tasks
+- [Policy reference](reference/policy.md): how requests are authorized
+
+## Architecture
+
+- [Architecture overview](architecture.md): components, data plane, runs and security model
+- [Architecture decision records](adr/README.md)
+- [Roadmap](roadmap.md)
+
+## Contributors
+
+- [Contributing guide](../CONTRIBUTING.md)

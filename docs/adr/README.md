@@ -1,0 +1,34 @@
+# Architecture decision records
+
+An architecture decision record (ADR) captures a significant design decision,
+its context and its consequences. Records are immutable once accepted; a
+decision that changes is superseded by a new record.
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-govern-agents-as-opaque-workloads.md) | Govern agents as opaque workloads | Accepted |
+| [0003](0003-sidecar-data-plane.md) | Sidecar data plane with transparent interception | Accepted |
+| [0004](0004-keyless-model-and-tool-access.md) | Keyless model and tool access | Accepted |
+| [0005](0005-runs-as-the-unit-of-governance.md) | Runs as the unit of governance | Accepted |
+| [0006](0006-capabilities-and-cel-guardrails.md) | Capabilities and CEL guardrails | Accepted |
+| [0007](0007-store-runs-outside-etcd.md) | Store runs and steps outside etcd | Accepted |
+| [0008](0008-budget-ledger-with-leases.md) | Budget ledger with leases | Proposed |
+| [0009](0009-tamper-evident-audit-log.md) | Tamper-evident audit log | Proposed |
+
+## Template
+
+```markdown
+# NNNN. Title
+
+- Status: Proposed | Accepted | Superseded by NNNN
+- Date: YYYY-MM-DD
+
+## Context
+
+## Decision
+
+## Consequences
+
+## Alternatives considered
+```

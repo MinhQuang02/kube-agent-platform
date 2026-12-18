@@ -1,0 +1,188 @@
+# Architecture
+
+Kube Agent Platform (KAP) is a governance layer that runs alongside agent
+workloads on Kubernetes. It does not provide an agent framework: agents are
+ordinary containers built with any framework, and KAP controls and records what
+they do from the outside.
+
+This page describes the target architecture. Components that are not yet
+implemented are marked as such; the [roadmap](roadmap.md) tracks their progress.
+
+## Components
+
+```mermaid
+flowchart TB
+    subgraph cp [Control plane]
+        controller[Controller manager]
+        server[Server<br/>config distribution, ledger,<br/>credential broker, recorder, API]
+        ui[Web console and CLI]
+    end
+    subgraph pod [Agent pod]
+        init[kap-init<br/>traffic redirection]
+        agent[Agent container]
+        sidecar[kap-sidecar<br/>data plane]
+    end
+    kube[(Kubernetes API)]
+    db[(PostgreSQL)]
+    tetragon[Tetragon<br/>optional]
+
+    controller <--> kube
+    controller -- "inject" --> pod
+    server <--> db
+    ui --> server
+    agent -- "all TCP traffic" --> sidecar
+    sidecar <-- "policies, limits, credentials,<br/>budget leases, events" --> server
+    tetragon -- "runtime events" --> server
+    sidecar --> ext[Model providers, MCP servers, allowed hosts]
+```
+
+| Component | Responsibility | Status |
+|---|---|---|
+| Controller manager | Reconciles the custom resources: agent workloads and identities, task Jobs, quarantine NetworkPolicies, status of providers, tool servers, policies and budgets | Available |
+| Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | In development |
+| Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | In development |
+| Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | In development |
+| Server | Distributes compiled configuration to sidecars, holds budget ledgers, brokers credentials, records runs and audit events, serves the API | Planned |
+| Web console and `kubectl` plugin | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
+
+## Resource model
+
+The controller turns declarative resources into Kubernetes objects:
+
+| Resource | Objects managed by the controller |
+|---|---|
+| `Agent` (managed, `Service`) | ServiceAccount, Deployment |
+| `Agent` (managed, `Scheduled`) | ServiceAccount, CronJob |
+| `Agent` (managed, `Task`) | ServiceAccount |
+| `Agent` (any, quarantined) | Deny-all NetworkPolicy |
+| `AgentTask` | Job |
+
+Owned objects carry controller references and are applied with server-side
+apply, so the controller only manages the fields it sets and objects are garbage
+collected with their owner. Pods of an agent carry the label
+`kap.dev/agent=<name>`.
+
+Secrets referenced by ModelProviders and ToolServers are never cached by the
+controller. It reads them on demand to verify that credentials exist, which
+keeps Secret data out of its memory and limits its RBAC permission on Secrets to
+`get`.
+
+## Data plane
+
+### Traffic interception
+
+Each governed pod runs the sidecar as a native sidecar container. An init
+container installs iptables rules that redirect all inbound and outbound TCP
+traffic of the pod to the sidecar, except traffic of the sidecar's own user ID.
+Because the redirection happens in the pod's network namespace, the agent cannot
+reach the network without passing through the sidecar.
+
+Admission webhooks protect this boundary. They reject agent containers that run
+as the sidecar's user ID, request the `NET_ADMIN` or `NET_RAW` capabilities, run
+privileged, use the host network, or share the process namespace with the
+sidecar.
+
+### Model traffic
+
+The platform injects environment variables such as `OPENAI_BASE_URL` and
+`ANTHROPIC_BASE_URL` that point agent SDKs at the sidecar:
+
+```text
+agent ──HTTP──▶ sidecar /llm/<provider>/... ──HTTPS──▶ provider base URL
+```
+
+The agent holds no API key. The sidecar authenticates to the provider with the
+credential from the ModelProvider's Secret, which it receives from the server and
+keeps only in memory. Direct HTTPS connections from the agent to model provider
+hosts are denied by the egress rules, so the governed path is the only path.
+
+For each model call the sidecar:
+
+1. identifies the agent and the run;
+2. authorizes the request against the agent's capabilities and guardrails;
+3. checks the run's limits and reserves budget;
+4. forwards the request and streams the response back without buffering,
+   extracting token usage from the response or the final stream events;
+5. computes the cost from the ModelProvider's pricing, commits it to the run and
+   the budget, and emits a step event.
+
+Denied requests receive an error in the provider's own response format, so agent
+SDKs surface them as ordinary API errors.
+
+### Tool traffic
+
+MCP traffic to ToolServers is routed through the sidecar in the same way. The
+sidecar parses JSON-RPC messages, filters `tools/list` responses to the tools the
+agent may use, and authorizes each `tools/call`, including its arguments, before
+forwarding it with the ToolServer's credential and a short-lived token that
+identifies the agent and run to the tool server.
+
+### Egress
+
+Other outbound connections are authorized by host. For TLS connections the host
+is taken from the Server Name Indication of the ClientHello, so no decryption is
+needed. Connections to hosts outside `spec.egress.allowedHosts` are refused and
+recorded.
+
+## Runs
+
+How a run is identified depends on the agent's mode:
+
+| Mode | Run identity | Requires agent changes |
+|---|---|---|
+| `Task`, `Scheduled` | The pod UID: each pod executes exactly one run | No |
+| `Service` | A run ID created by the sidecar for each inbound request and propagated to outbound calls through W3C `traceparent` and `baggage` headers | No, if the agent propagates trace context (as OpenTelemetry instrumentation does) or handles one request at a time |
+
+The sidecar keeps the state of active runs, enforces per-run limits locally, and
+stops a run by rejecting its further requests. For task runs the controller can
+also delete the Job, and Kubernetes enforces `maxDuration` independently through
+the Job's `activeDeadlineSeconds`.
+
+## Budgets
+
+Budgets span many sidecars, so the server keeps the authoritative ledger per
+budget and period. Sidecars obtain leases, which are small pre-authorized
+amounts of budget, and spend them locally, so the hot path does not wait on the
+server for every call. Lease sizes bound how far concurrent sidecars can
+overshoot a limit.
+
+## Observability
+
+Sidecars emit a structured event for every step: model calls with token usage
+and cost, tool calls, egress connections, and policy decisions with the matching
+rules. The server:
+
+- stores runs and steps in PostgreSQL, partitioned by time and pruned by a
+  retention policy;
+- chains audit records per agent with cryptographic hashes and periodically signs
+  checkpoints, so that modification or deletion of records is detectable;
+- exports spans that follow the OpenTelemetry semantic conventions for
+  generative AI (`invoke_agent`, `chat`, `execute_tool`) to any OTLP backend;
+- exposes Prometheus metrics per agent, such as run outcomes, cost per run,
+  latency and policy denials, and derives alerting rules from declared SLOs.
+
+By default only metadata is recorded: models, tools, token counts, decisions and
+timings. Recording of prompts, completions and tool arguments is enabled per
+agent with `spec.observability.payloadCapture: Full` and is subject to redaction.
+
+When Tetragon is installed, the server also ingests process, file and network
+events of governed pods and attaches them to runs. For task and scheduled agents
+the correlation is exact, because each pod executes one run.
+
+## Security model
+
+KAP assumes that agent code is untrusted: it may be buggy, manipulated through
+prompt injection, or compromised. The design therefore:
+
+- enforces every control outside the agent process;
+- keeps model and tool credentials away from agent containers;
+- denies by default: only capabilities declared on the Agent are granted;
+- treats policy evaluation errors as denials for `Deny` rules;
+- provides quarantine through NetworkPolicy, which is independent of the sidecar;
+- records decisions in a tamper-evident audit log;
+- supports sandboxed runtimes such as gVisor and Kata Containers through
+  `spec.runtime.runtimeClassName`.
+
+The controller and server run with the minimum RBAC permissions they need, as
+non-root users with read-only root filesystems, in a namespace that enforces the
+`restricted` Pod Security Standard.
