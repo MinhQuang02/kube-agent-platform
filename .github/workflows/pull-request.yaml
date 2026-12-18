@@ -1,0 +1,56 @@
+name: Pull request
+
+# pull_request_target runs with a token that can label pull requests from
+# forks. The workflow never checks out or executes code from the pull request.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    name: Validate title
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            refactor
+            perf
+            test
+            build
+            ci
+            chore
+            revert
+          requireScope: false
+          subjectPattern: ^(?![A-Z]).+$
+          subjectPatternError: The subject must start with a lowercase letter.
+      - name: Label by change type
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TITLE: ${{ github.event.pull_request.title }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          type="$(printf '%s' "$TITLE" | sed -E 's/^([a-z]+)(\([^)]*\))?!?:.*/\1/')"
+          case "$type" in
+            feat) label="kind/feature" ;;
+            fix) label="kind/bug" ;;
+            docs) label="kind/documentation" ;;
+            refactor|perf) label="kind/cleanup" ;;
+            test|build|ci|chore|revert) label="kind/maintenance" ;;
+            *) exit 0 ;;
+          esac
+          gh pr edit "$NUMBER" --repo "$REPO" --add-label "$label"
+          if printf '%s' "$TITLE" | grep -qE '^[a-z]+(\([^)]*\))?!:'; then
+            gh pr edit "$NUMBER" --repo "$REPO" --add-label "breaking-change"
+          fi
