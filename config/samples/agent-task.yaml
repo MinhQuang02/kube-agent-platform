@@ -1,0 +1,40 @@
+# An agent that executes AgentTasks to completion. Each task runs in its own
+# sandboxed pod and is recorded as one run.
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: ticket-triage
+spec:
+  mode: Task
+  owner: team-support
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: ghcr.io/example/ticket-triage:0.9.2
+  runtime:
+    runtimeClassName: gvisor
+  models:
+    - provider: openai
+  tools:
+    - server: tickets
+  egress:
+    allowedHosts: ["status.example.com"]
+  limits:
+    maxSteps: 50
+    maxToolCalls: 30
+    maxTokens: 200000
+    maxCost: "2.00"
+    maxDuration: 10m
+  observability:
+    payloadCapture: Metadata
+---
+apiVersion: kap.dev/v1alpha1
+kind: AgentTask
+metadata:
+  name: triage-ticket-4711
+spec:
+  agent: ticket-triage
+  input: "Triage ticket 4711 and assign it to the right queue."
+  ttlSecondsAfterFinished: 3600

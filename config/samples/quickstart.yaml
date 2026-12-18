@@ -1,0 +1,34 @@
+# A minimal, runnable Task agent. The container prints the task input that the
+# platform passes in the KAP_TASK_INPUT environment variable.
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: hello
+spec:
+  mode: Task
+  owner: quickstart
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: busybox:1.38
+            command: ["sh", "-c", 'echo "received task: $KAP_TASK_INPUT"']
+            securityContext:
+              allowPrivilegeEscalation: false
+              runAsNonRoot: true
+              runAsUser: 65532
+              capabilities:
+                drop: ["ALL"]
+              seccompProfile:
+                type: RuntimeDefault
+  limits:
+    maxDuration: 1m
+---
+apiVersion: kap.dev/v1alpha1
+kind: AgentTask
+metadata:
+  name: hello-world
+spec:
+  agent: hello
+  input: "Say hello to Kubernetes."

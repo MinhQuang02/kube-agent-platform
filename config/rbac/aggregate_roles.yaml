@@ -1,0 +1,38 @@
+# These roles extend the built-in admin, edit and view ClusterRoles so that
+# namespace users can manage the platform's resources with their existing roles.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kap-aggregate-to-admin
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+rules:
+  - apiGroups: ["kap.dev"]
+    resources: ["agents", "agenttasks", "modelproviders", "toolservers", "agentpolicies", "agentbudgets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kap-aggregate-to-edit
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+rules:
+  # Editors may run agents and tasks but not change providers, policies or budgets.
+  - apiGroups: ["kap.dev"]
+    resources: ["agents", "agenttasks"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"]
+  - apiGroups: ["kap.dev"]
+    resources: ["modelproviders", "toolservers", "agentpolicies", "agentbudgets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kap-aggregate-to-view
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+rules:
+  - apiGroups: ["kap.dev"]
+    resources: ["agents", "agenttasks", "modelproviders", "toolservers", "agentpolicies", "agentbudgets"]
+    verbs: ["get", "list", "watch"]

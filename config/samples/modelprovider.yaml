@@ -1,0 +1,28 @@
+# The API key is read only by the platform; agents never receive it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openai-credentials
+type: Opaque
+stringData:
+  api-key: replace-me
+---
+apiVersion: kap.dev/v1alpha1
+kind: ModelProvider
+metadata:
+  name: openai
+spec:
+  type: OpenAI
+  credentialsRef:
+    name: openai-credentials
+    key: api-key
+  models:
+    - name: gpt-5-mini
+      pricing:
+        inputPerMillionTokens: "0.25"
+        outputPerMillionTokens: "2.00"
+        cachedInputPerMillionTokens: "0.025"
+    - name: gpt-5
+      pricing:
+        inputPerMillionTokens: "1.25"
+        outputPerMillionTokens: "10.00"

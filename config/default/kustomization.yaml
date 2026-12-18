@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kap-system
+labels:
+  - includeSelectors: false
+    pairs:
+      app.kubernetes.io/name: kap
+      app.kubernetes.io/part-of: kube-agent-platform
+      app.kubernetes.io/managed-by: kustomize
+resources:
+  - ../crd
+  - ../rbac
+  - ../manager

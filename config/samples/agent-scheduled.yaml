@@ -1,0 +1,23 @@
+# An agent that runs on a schedule. Each execution is a run.
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: nightly-report
+spec:
+  mode: Scheduled
+  owner: team-analytics
+  schedule:
+    cron: "0 2 * * *"
+    timeZone: Etc/UTC
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: ghcr.io/example/nightly-report:2.1.0
+  models:
+    - provider: openai
+      allow: ["gpt-5*"]
+  limits:
+    maxCost: "5.00"
+    maxDuration: 30m

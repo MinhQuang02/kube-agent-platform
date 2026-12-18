@@ -1,0 +1,32 @@
+# A long-running agent that serves requests. Each inbound request is a run.
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: support-assistant
+  labels:
+    tier: production
+spec:
+  mode: Service
+  owner: team-support
+  description: Answers customer questions using the ticket knowledge base.
+  replicas: 2
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: ghcr.io/example/support-assistant:1.4.0
+            ports:
+              - containerPort: 8080
+  models:
+    - provider: openai
+      allow: ["gpt-5-mini"]
+  tools:
+    - server: tickets
+      allow: ["search_tickets", "get_ticket"]
+  limits:
+    maxSteps: 25
+    maxCost: "0.50"
+    maxDuration: 2m
+    loopDetection:
+      maxIdenticalToolCalls: 3

@@ -1,0 +1,14 @@
+apiVersion: kap.dev/v1alpha1
+kind: ToolServer
+metadata:
+  name: tickets
+spec:
+  protocol: MCP
+  url: http://ticket-mcp.tools.svc.cluster.local:8080/mcp
+  tools:
+    - name: search_tickets
+      readOnly: true
+    - name: get_ticket
+      readOnly: true
+    - name: create_ticket
+    - name: close_ticket

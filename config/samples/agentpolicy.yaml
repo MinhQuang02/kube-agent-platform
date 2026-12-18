@@ -1,0 +1,30 @@
+apiVersion: kap.dev/v1alpha1
+kind: AgentPolicy
+metadata:
+  name: ticket-guardrails
+spec:
+  agentSelector:
+    matchLabels:
+      tier: production
+  mode: Enforce
+  rules:
+    - name: no-destructive-tools
+      action: Deny
+      match:
+        operations: ["ToolCall"]
+        tools: ["*/delete_*", "tickets/close_ticket"]
+      message: Destructive ticket operations require a human operator.
+    - name: high-priority-needs-queue
+      action: Deny
+      match:
+        tools: ["tickets/create_ticket"]
+      when: >-
+        has(request.tool.arguments.priority) &&
+        request.tool.arguments.priority == "P1" &&
+        !has(request.tool.arguments.queue)
+      message: P1 tickets must be created with an explicit queue.
+    - name: audit-large-models-late-in-run
+      action: Audit
+      match:
+        models: ["openai/gpt-5"]
+      when: run.steps > 20

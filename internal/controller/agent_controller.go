@@ -1,0 +1,243 @@
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+)
+
+// AgentReconciler reconciles Agent objects. For managed agents it maintains the
+// agent's ServiceAccount and the Deployment or CronJob that runs it. For every
+// agent it maintains the quarantine NetworkPolicy and reports the governed pods.
+type AgentReconciler struct {
+	client.Client
+}
+
+// +kubebuilder:rbac:groups=kap.dev,resources=agents,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=kap.dev,resources=agents/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=kap.dev,resources=modelproviders;toolservers,verbs=get;list;watch
+// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=batch,resources=cronjobs,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=serviceaccounts,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
+
+// Reconcile brings the resources of an Agent to the desired state.
+func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	agent := &kapv1alpha1.Agent{}
+	if err := r.Get(ctx, req.NamespacedName, agent); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	if !agent.DeletionTimestamp.IsZero() {
+		// Owned objects are removed by the garbage collector.
+		return ctrl.Result{}, nil
+	}
+
+	original := agent.DeepCopy()
+	reconcileErr := r.reconcileResources(ctx, agent)
+	missing, refErr := r.missingReferences(ctx, agent)
+	pods, podErr := r.countPods(ctx, agent)
+
+	r.computeStatus(agent, reconcileErr, missing, pods)
+	if err := r.Status().Patch(ctx, agent, client.MergeFrom(original)); err != nil && !apierrors.IsNotFound(err) {
+		return ctrl.Result{}, errors.Join(reconcileErr, fmt.Errorf("updating status: %w", err))
+	}
+	return ctrl.Result{}, errors.Join(reconcileErr, refErr, podErr)
+}
+
+func (r *AgentReconciler) reconcileResources(ctx context.Context, agent *kapv1alpha1.Agent) error {
+	managed := agent.Spec.Workload.Template != nil
+	_, ownSA := effectiveServiceAccount(agent)
+
+	sa := desiredServiceAccount(agent)
+	if managed && ownSA {
+		if err := r.applyOwned(ctx, agent, sa); err != nil {
+			return err
+		}
+	} else if err := deleteIfOwned(ctx, r.Client, agent, sa); err != nil {
+		return err
+	}
+
+	wantDeployment := managed && agent.Spec.Mode == kapv1alpha1.AgentModeService
+	wantCronJob := managed && agent.Spec.Mode == kapv1alpha1.AgentModeScheduled && agent.Spec.Schedule != nil
+	if wantDeployment {
+		if err := r.applyOwned(ctx, agent, desiredDeployment(agent)); err != nil {
+			return err
+		}
+	} else if err := deleteIfOwned(ctx, r.Client, agent, &appsv1.Deployment{ObjectMeta: objectMetaFor(agent, agent.Name)}); err != nil {
+		return err
+	}
+	if wantCronJob {
+		if err := r.applyOwned(ctx, agent, desiredCronJob(agent)); err != nil {
+			return err
+		}
+	} else if err := deleteIfOwned(ctx, r.Client, agent, &batchv1.CronJob{ObjectMeta: objectMetaFor(agent, agent.Name)}); err != nil {
+		return err
+	}
+
+	np := desiredQuarantinePolicy(agent)
+	if agent.Spec.Quarantine != nil {
+		return r.applyOwned(ctx, agent, np)
+	}
+	return deleteIfOwned(ctx, r.Client, agent, np)
+}
+
+func (r *AgentReconciler) applyOwned(ctx context.Context, agent *kapv1alpha1.Agent, obj client.Object) error {
+	if err := controllerutil.SetControllerReference(agent, obj, r.Scheme()); err != nil {
+		return err
+	}
+	return apply(ctx, r.Client, obj)
+}
+
+// missingReferences returns the ModelProviders and ToolServers referenced by the
+// agent that do not exist.
+func (r *AgentReconciler) missingReferences(ctx context.Context, agent *kapv1alpha1.Agent) ([]string, error) {
+	var missing []string
+	for _, m := range agent.Spec.Models {
+		key := types.NamespacedName{Namespace: agent.Namespace, Name: m.Provider}
+		if err := r.Get(ctx, key, &kapv1alpha1.ModelProvider{}); err != nil {
+			if !apierrors.IsNotFound(err) {
+				return nil, err
+			}
+			missing = append(missing, "ModelProvider/"+m.Provider)
+		}
+	}
+	for _, t := range agent.Spec.Tools {
+		key := types.NamespacedName{Namespace: agent.Namespace, Name: t.Server}
+		if err := r.Get(ctx, key, &kapv1alpha1.ToolServer{}); err != nil {
+			if !apierrors.IsNotFound(err) {
+				return nil, err
+			}
+			missing = append(missing, "ToolServer/"+t.Server)
+		}
+	}
+	return missing, nil
+}
+
+func (r *AgentReconciler) countPods(ctx context.Context, agent *kapv1alpha1.Agent) (int32, error) {
+	pods := &corev1.PodList{}
+	if err := r.List(ctx, pods, client.InNamespace(agent.Namespace), client.MatchingLabels(agentSelectorLabels(agent))); err != nil {
+		return 0, err
+	}
+	var n int32
+	for i := range pods.Items {
+		p := &pods.Items[i]
+		if p.DeletionTimestamp.IsZero() && p.Status.Phase == corev1.PodRunning {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (r *AgentReconciler) computeStatus(agent *kapv1alpha1.Agent, reconcileErr error, missing []string, pods int32) {
+	st := &agent.Status
+	gen := agent.Generation
+	st.ObservedGeneration = gen
+	st.Pods = pods
+	st.ServiceAccountName = ""
+	st.Workload = nil
+	if agent.Spec.Workload.Template != nil {
+		st.ServiceAccountName, _ = effectiveServiceAccount(agent)
+		switch agent.Spec.Mode {
+		case kapv1alpha1.AgentModeService:
+			st.Workload = &kapv1alpha1.WorkloadReference{Kind: "Deployment", Name: agent.Name}
+		case kapv1alpha1.AgentModeScheduled:
+			st.Workload = &kapv1alpha1.WorkloadReference{Kind: "CronJob", Name: agent.Name}
+		}
+	}
+
+	switch {
+	case reconcileErr != nil:
+		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionReady, false, kapv1alpha1.ReasonReconcileFailed, reconcileErr.Error())
+	case len(missing) > 0:
+		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionReady, false, kapv1alpha1.ReasonInvalidReferences,
+			"referenced objects not found: "+strings.Join(missing, ", "))
+	default:
+		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionReady, true, kapv1alpha1.ReasonReconciled, "")
+	}
+
+	if agent.Spec.Suspend {
+		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionSuspended, true, kapv1alpha1.ReasonSuspended, "agent is suspended")
+	} else {
+		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionSuspended, false, kapv1alpha1.ReasonActive, "")
+	}
+	if q := agent.Spec.Quarantine; q != nil {
+		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionQuarantined, true, kapv1alpha1.ReasonQuarantined, q.Reason)
+	} else {
+		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionQuarantined, false, kapv1alpha1.ReasonActive, "")
+	}
+}
+
+func objectMetaFor(agent *kapv1alpha1.Agent, name string) metav1.ObjectMeta {
+	return metav1.ObjectMeta{Namespace: agent.Namespace, Name: name}
+}
+
+// SetupWithManager registers the reconciler with the manager.
+func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	podToAgent := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []reconcile.Request {
+		name := obj.GetLabels()[kapv1alpha1.LabelAgent]
+		if name == "" {
+			return nil
+		}
+		return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: name}}}
+	})
+	providerToAgents := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
+		return requestsForIndex(ctx, r.Client, &kapv1alpha1.AgentList{}, indexAgentProviders, obj)
+	})
+	serverToAgents := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
+		return requestsForIndex(ctx, r.Client, &kapv1alpha1.AgentList{}, indexAgentToolServers, obj)
+	})
+	createOrDelete := predicate.Funcs{
+		CreateFunc:  func(_ event.CreateEvent) bool { return true },
+		DeleteFunc:  func(_ event.DeleteEvent) bool { return true },
+		UpdateFunc:  func(_ event.UpdateEvent) bool { return false },
+		GenericFunc: func(_ event.GenericEvent) bool { return false },
+	}
+
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&kapv1alpha1.Agent{}).
+		Owns(&corev1.ServiceAccount{}).
+		Owns(&appsv1.Deployment{}).
+		Owns(&batchv1.CronJob{}).
+		Owns(&networkingv1.NetworkPolicy{}).
+		Watches(&corev1.Pod{}, podToAgent, builder.WithPredicates(podPhaseChanged())).
+		Watches(&kapv1alpha1.ModelProvider{}, providerToAgents, builder.WithPredicates(createOrDelete)).
+		Watches(&kapv1alpha1.ToolServer{}, serverToAgents, builder.WithPredicates(createOrDelete)).
+		Named("agent").
+		Complete(r)
+}
+
+// podPhaseChanged filters pod events to those that can change the number of
+// running pods of an agent.
+func podPhaseChanged() predicate.Predicate {
+	return predicate.Funcs{
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			oldPod, ok1 := e.ObjectOld.(*corev1.Pod)
+			newPod, ok2 := e.ObjectNew.(*corev1.Pod)
+			if !ok1 || !ok2 {
+				return true
+			}
+			return oldPod.Status.Phase != newPod.Status.Phase ||
+				oldPod.DeletionTimestamp.IsZero() != newPod.DeletionTimestamp.IsZero()
+		},
+	}
+}

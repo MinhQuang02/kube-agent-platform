@@ -1,0 +1,26 @@
+# A shared monthly budget for all agents of the namespace.
+apiVersion: kap.dev/v1alpha1
+kind: AgentBudget
+metadata:
+  name: team-monthly
+spec:
+  scope: Shared
+  period: Monthly
+  limit:
+    cost: "500.00"
+  alertThresholds: [50, 80, 95]
+  onExhausted: Block
+---
+# Each production agent may spend at most 20 dollars per day.
+apiVersion: kap.dev/v1alpha1
+kind: AgentBudget
+metadata:
+  name: per-agent-daily
+spec:
+  agentSelector:
+    matchLabels:
+      tier: production
+  scope: PerAgent
+  period: Daily
+  limit:
+    cost: "20.00"
