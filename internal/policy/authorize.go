@@ -1,0 +1,145 @@
+package policy
+
+import (
+	"fmt"
+	"slices"
+
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/match"
+)
+
+// Authorize decides whether the request in the input is allowed.
+//
+// The request must first be granted by the capabilities. Then every rule of
+// every policy is evaluated: the request is denied if any rule with the Deny
+// action of an enforced policy matches. All matching rules are reported in the
+// decision, so that Audit rules and DryRun policies can be recorded.
+func Authorize(caps *Capabilities, policies []*CompiledPolicy, in Input) Decision {
+	if ok, reason := caps.Check(in.Request); !ok {
+		return Decision{Source: SourceCapability, Reason: reason}
+	}
+
+	d := Decision{Allowed: true}
+	var vars map[string]any
+	for _, p := range policies {
+		for i := range p.Rules {
+			r := &p.Rules[i]
+			if !matchesTarget(&r.Match, &in.Request) {
+				continue
+			}
+			m := RuleMatch{Policy: p.Key, Rule: r.Name, Action: r.Action, DryRun: p.DryRun}
+			if r.Condition != nil {
+				if vars == nil {
+					vars = activation(&in)
+				}
+				matched, err := evalCondition(r, vars)
+				if err != nil {
+					m.Error = err.Error()
+				} else if !matched {
+					continue
+				}
+			}
+			d.Matches = append(d.Matches, m)
+			if d.Allowed && r.Action == kapv1alpha1.RuleActionDeny && !p.DryRun {
+				d.Allowed = false
+				d.Source = SourcePolicy
+				d.Policy = p.Key
+				d.Rule = r.Name
+				d.Reason = denialReason(p.Key, r, m.Error)
+			}
+		}
+	}
+	return d
+}
+
+func evalCondition(r *CompiledRule, vars map[string]any) (bool, error) {
+	out, _, err := r.Condition.Eval(vars)
+	if err != nil {
+		return false, err
+	}
+	b, ok := out.Value().(bool)
+	if !ok {
+		return false, fmt.Errorf("condition returned %s, not bool", out.Type())
+	}
+	return b, nil
+}
+
+func denialReason(policyKey string, r *CompiledRule, evalErr string) string {
+	if evalErr != "" {
+		return fmt.Sprintf("denied by policy %s rule %q: condition could not be evaluated: %s", policyKey, r.Name, evalErr)
+	}
+	if r.Message != "" {
+		return r.Message
+	}
+	return fmt.Sprintf("denied by policy %s rule %q", policyKey, r.Name)
+}
+
+func matchesTarget(m *kapv1alpha1.RuleMatch, req *Request) bool {
+	if len(m.Operations) > 0 && !slices.Contains(m.Operations, req.Operation) {
+		return false
+	}
+	switch req.Operation {
+	case kapv1alpha1.OperationModelCall:
+		if len(m.Tools) > 0 || len(m.Hosts) > 0 {
+			return false
+		}
+		return len(m.Models) == 0 || match.AnyGlob(m.Models, req.Provider+"/"+req.Model)
+	case kapv1alpha1.OperationToolCall:
+		if len(m.Models) > 0 || len(m.Hosts) > 0 {
+			return false
+		}
+		return len(m.Tools) == 0 || match.AnyGlob(m.Tools, req.Server+"/"+req.Tool)
+	case kapv1alpha1.OperationEgress:
+		if len(m.Models) > 0 || len(m.Tools) > 0 {
+			return false
+		}
+		return len(m.Hosts) == 0 || match.AnyHost(m.Hosts, req.Host)
+	}
+	return false
+}
+
+// activation builds the CEL variables for an input. Sub-objects of operations
+// other than the current one are present with empty values, so that conditions
+// such as request.tool.name == "x" evaluate to false instead of failing.
+func activation(in *Input) map[string]any {
+	agentLabels := in.Agent.Labels
+	if agentLabels == nil {
+		agentLabels = map[string]string{}
+	}
+	args := in.Request.Arguments
+	if args == nil {
+		args = map[string]any{}
+	}
+	return map[string]any{
+		"agent": map[string]any{
+			"name":      in.Agent.Name,
+			"namespace": in.Agent.Namespace,
+			"mode":      string(in.Agent.Mode),
+			"labels":    agentLabels,
+		},
+		"run": map[string]any{
+			"id":             in.Run.ID,
+			"steps":          in.Run.Steps,
+			"toolCalls":      in.Run.ToolCalls,
+			"tokens":         in.Run.Tokens,
+			"cost":           in.Run.Cost.Dollars(),
+			"elapsedSeconds": in.Run.Elapsed.Seconds(),
+		},
+		"request": map[string]any{
+			"operation": string(in.Request.Operation),
+			"model": map[string]any{
+				"provider": in.Request.Provider,
+				"name":     in.Request.Model,
+			},
+			"tool": map[string]any{
+				"server":    in.Request.Server,
+				"name":      in.Request.Tool,
+				"arguments": args,
+			},
+			"egress": map[string]any{
+				"host": in.Request.Host,
+				"port": int64(in.Request.Port),
+			},
+		},
+	}
+}

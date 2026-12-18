@@ -1,0 +1,102 @@
+// Package policy decides whether an agent request is allowed.
+//
+// A decision combines two layers. Capabilities, declared in the Agent spec,
+// grant access to models, tools and egress hosts; anything not granted is
+// denied. Guardrails, declared in AgentPolicy objects, further restrict granted
+// requests with rules that may include CEL conditions.
+package policy
+
+import (
+	"time"
+
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/money"
+)
+
+// Agent describes the agent issuing a request.
+type Agent struct {
+	Name      string
+	Namespace string
+	Mode      kapv1alpha1.AgentMode
+	Labels    map[string]string
+}
+
+// Run describes the state of the run a request belongs to, before the request
+// is executed.
+type Run struct {
+	ID        string
+	Steps     int64
+	ToolCalls int64
+	Tokens    int64
+	Cost      money.Micros
+	Elapsed   time.Duration
+}
+
+// Request describes a single operation issued by an agent. Only the fields
+// relevant to the operation are set.
+type Request struct {
+	Operation kapv1alpha1.Operation
+
+	// Provider and Model identify the target of a ModelCall.
+	Provider string
+	Model    string
+
+	// Server, Tool and Arguments identify the target of a ToolCall.
+	Server    string
+	Tool      string
+	Arguments map[string]any
+
+	// Host and Port identify the target of an Egress connection.
+	Host string
+	Port int
+}
+
+// Input is everything a decision is based on.
+type Input struct {
+	Agent   Agent
+	Run     Run
+	Request Request
+}
+
+// Source identifies the layer that produced a denial.
+type Source string
+
+const (
+	// SourceCapability means the request was not granted by the Agent spec.
+	SourceCapability Source = "Capability"
+
+	// SourcePolicy means a guardrail rule denied the request.
+	SourcePolicy Source = "Policy"
+)
+
+// RuleMatch records a guardrail rule that matched a request.
+type RuleMatch struct {
+	// Policy is the "<namespace>/<name>" of the AgentPolicy.
+	Policy string
+	// Rule is the name of the matching rule.
+	Rule string
+	// Action is the action of the rule.
+	Action kapv1alpha1.RuleAction
+	// DryRun is true when the policy is in DryRun mode, so the action was not applied.
+	DryRun bool
+	// Error is set when the rule's condition failed to evaluate. Such rules are
+	// treated as matching so that evaluation failures never silently allow a
+	// request that a Deny rule was meant to block.
+	Error string
+}
+
+// Decision is the outcome of authorizing a request.
+type Decision struct {
+	// Allowed reports whether the request may proceed.
+	Allowed bool
+	// Source is the layer that denied the request. Empty when allowed.
+	Source Source
+	// Reason is a human-readable explanation suitable for returning to the agent.
+	Reason string
+	// Policy and Rule identify the guardrail that denied the request, if any.
+	Policy string
+	Rule   string
+	// Matches lists every guardrail rule that matched, including Audit rules and
+	// rules of DryRun policies.
+	Matches []RuleMatch
+}
