@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and discussions
+    url: https://github.com/MinhQuang02/kube-agent-platform/discussions
+    about: Ask questions and share ideas with the community.
+  - name: Security vulnerability
+    url: https://github.com/MinhQuang02/kube-agent-platform/security/advisories/new
+    about: Report vulnerabilities privately.

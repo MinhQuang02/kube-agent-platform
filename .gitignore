@@ -1,0 +1,23 @@
+# Binaries and build output
+/bin/
+/dist/
+*.exe
+*.test
+
+# Test and coverage output
+cover.out
+coverage.*
+*.coverprofile
+
+# Editors and OS files
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Local environment
+.env
+*.local.yaml
+kubeconfig

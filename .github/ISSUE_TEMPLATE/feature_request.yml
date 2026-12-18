@@ -1,0 +1,36 @@
+name: Feature request
+description: Propose a new capability or an improvement.
+labels: [kind/feature, needs-triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to achieve, and why is it hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should the platform behave? Include example manifests if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - API and controller
+        - Data plane
+        - Policy and limits
+        - Observability and audit
+        - Web UI and CLI
+        - Installation and operations
+        - Documentation
+    validations:
+      required: true

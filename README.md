@@ -1,0 +1,159 @@
+# Kube Agent Platform
+
+[![CI](https://github.com/MinhQuang02/kube-agent-platform/actions/workflows/ci.yaml/badge.svg)](https://github.com/MinhQuang02/kube-agent-platform/actions/workflows/ci.yaml)
+[![CodeQL](https://github.com/MinhQuang02/kube-agent-platform/actions/workflows/codeql.yaml/badge.svg)](https://github.com/MinhQuang02/kube-agent-platform/actions/workflows/codeql.yaml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/MinhQuang02/kube-agent-platform/badge)](https://scorecard.dev/viewer/?uri=github.com/MinhQuang02/kube-agent-platform)
+[![Go Reference](https://pkg.go.dev/badge/github.com/MinhQuang02/kube-agent-platform.svg)](https://pkg.go.dev/github.com/MinhQuang02/kube-agent-platform)
+[![License](https://img.shields.io/github/license/MinhQuang02/kube-agent-platform)](LICENSE)
+
+**Kubernetes-native governance and operations for AI agents.** Kube Agent Platform
+(KAP) controls what agents are allowed to do, limits what they spend, and records
+what they actually did, for agents built with any framework and run as any kind
+of workload.
+
+> [!WARNING]
+> The project is in early development. The `kap.dev/v1alpha1` API may change
+> without notice, and several capabilities described below are still being built.
+> See the [roadmap](docs/roadmap.md) for the current status.
+
+## Why
+
+Running many AI agents in production raises operational questions that a
+container platform alone does not answer:
+
+- Which models, tools and external hosts may each agent reach, and who decided?
+- What stops a looping agent from making hundreds of model calls and running up costs?
+- How do you stop one misbehaving run, or isolate an agent, within seconds?
+- During an incident, what exactly did the agent do, and can the record be trusted?
+- Which agents could reach a given tool or secret if they were compromised?
+
+KAP answers these questions at the platform level, without changes to agent code.
+
+## How it works
+
+```mermaid
+flowchart LR
+    user([Platform team]) -- "Agent, AgentPolicy,\nAgentBudget, ..." --> api[(Kubernetes API)]
+    api --> controller[KAP controller]
+    controller -- "workloads, identity,\nquarantine" --> pod
+    subgraph pod [Agent pod]
+        agent[Agent container\nany framework] -- "all traffic" --> sidecar[KAP sidecar]
+    end
+    server[KAP server] -- "policies, limits,\ncredentials" --> sidecar
+    sidecar -- "runs, steps,\ndecisions" --> server
+    sidecar --> models[Model providers]
+    sidecar --> tools[MCP tool servers]
+    sidecar --> internet[Allowed hosts]
+```
+
+- **Declarative.** Agents, model providers, tool servers, guardrail policies and
+  budgets are Kubernetes resources that fit GitOps workflows.
+- **Framework-agnostic.** KAP governs any containerized agent. It can run the
+  agent's workload itself or attach to pods deployed by other tooling.
+- **Enforced outside the agent.** A sidecar intercepts model, tool and egress
+  traffic, so controls apply even to agents that do not cooperate. Agents never
+  hold model or tool credentials.
+- **Run-centric.** Every execution of an agent is a *run* with its own limits,
+  a kill switch, and a flight-recorder timeline of everything it did.
+
+## Capabilities
+
+| Capability | Status |
+|---|---|
+| Managed `Service`, `Task` and `Scheduled` agent workloads, and attach mode for existing pods | Available |
+| `AgentTask` execution with maximum run duration and termination on request | Available |
+| Suspend and network quarantine of an agent | Available |
+| Capability grants for models, tools and egress hosts, and CEL guardrail policies | Policy engine available; enforcement in development |
+| Keyless model access with token and cost accounting (OpenAI and Anthropic APIs) | In development |
+| Per-run limits on steps, tokens, cost and duration, loop detection, run kill switch | In development |
+| MCP tool call authorization with argument-level rules | Planned |
+| Hierarchical budgets | API available; enforcement planned |
+| Flight recorder, OpenTelemetry export and tamper-evident audit log | Planned |
+| Fleet inventory and blast-radius analysis | Planned |
+| Correlation of eBPF runtime events with runs | Planned |
+| Web console and `kubectl` plugin | Planned |
+
+## Quick start
+
+Prerequisites: a Kubernetes 1.33+ cluster and `kubectl`.
+
+Install the CRDs and the controller from the `main` branch:
+
+```sh
+kubectl apply --server-side -k "https://github.com/MinhQuang02/kube-agent-platform/config/default?ref=main"
+kubectl -n kap-system rollout status deployment/kap-controller
+```
+
+Run a minimal task agent and watch its task complete:
+
+```sh
+kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/main/config/samples/quickstart.yaml
+kubectl get agenttask hello-world --watch
+```
+
+See [Getting started](docs/getting-started.md) for a complete walkthrough on a
+local kind cluster.
+
+## Example
+
+```yaml
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: ticket-triage
+spec:
+  mode: Task
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: ghcr.io/example/ticket-triage:0.9.2
+  runtime:
+    runtimeClassName: gvisor
+  models:
+    - provider: openai
+      allow: ["gpt-5-mini"]
+  tools:
+    - server: tickets
+      allow: ["search_*", "create_ticket"]
+  egress:
+    allowedHosts: ["status.example.com"]
+  limits:
+    maxSteps: 50
+    maxCost: "2.00"
+    maxDuration: 10m
+    loopDetection:
+      maxIdenticalToolCalls: 3
+---
+apiVersion: kap.dev/v1alpha1
+kind: AgentPolicy
+metadata:
+  name: ticket-guardrails
+spec:
+  rules:
+    - name: no-destructive-tools
+      action: Deny
+      match:
+        tools: ["*/delete_*", "tickets/close_ticket"]
+      message: Destructive ticket operations require a human operator.
+```
+
+## Documentation
+
+- [Getting started](docs/getting-started.md)
+- [Concepts](docs/concepts.md)
+- [Architecture](docs/architecture.md)
+- [Policy reference](docs/reference/policy.md)
+- [Architecture decision records](docs/adr/README.md)
+- [Roadmap](docs/roadmap.md)
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the
+development setup and workflow, and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Report security issues as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+Kube Agent Platform is licensed under the [Apache License 2.0](LICENSE).
