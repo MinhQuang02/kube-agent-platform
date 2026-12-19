@@ -11,6 +11,8 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	eventsv1 "k8s.io/api/events/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
@@ -143,6 +145,85 @@ func probeContainer(env []corev1.EnvVar) corev1.Container {
 			RunAsUser:                ptr.To[int64](65532),
 		},
 	}
+}
+
+// spoofScript runs as root, adds a user with the sidecar's user ID and holds a
+// connection to the sink as that user, which the redirection rules exempt.
+const spoofScript = `
+echo 'spoof:x:15337:15337::/tmp:/bin/sh' >> /etc/passwd
+exec su -s /bin/sh spoof -c "while true; do sleep 600 | nc $SINK 53; sleep 1; done"
+`
+
+// TestSidecarUserSpoofing checks that a container that changes to the
+// sidecar's user at runtime, which admission cannot see, is detected and its
+// agent quarantined.
+func TestSidecarUserSpoofing(t *testing.T) {
+	ns := namespace(t)
+	ctx := context.Background()
+	sinkIP, _, sinkPod := deploySink(t, ns)
+
+	agent := &kapv1alpha1.Agent{
+		ObjectMeta: metav1.ObjectMeta{Name: "spoofer", Namespace: ns},
+		Spec: kapv1alpha1.AgentSpec{
+			Mode: kapv1alpha1.AgentModeService,
+			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{Containers: []corev1.Container{{
+					Name:    "agent",
+					Image:   busyboxImage,
+					Command: []string{"sh", "-c", spoofScript},
+					Env:     []corev1.EnvVar{{Name: "SINK", Value: sinkIP}},
+					SecurityContext: &corev1.SecurityContext{
+						RunAsUser: ptr.To[int64](0),
+					},
+				}}},
+			}},
+		},
+	}
+	if err := c.Create(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+
+	// The connection gets around the sidecar until the agent is quarantined.
+	eventually(t, "the spoofed connection to reach the sink", func(ctx context.Context) error {
+		logs, err := podLogs(ctx, ns, sinkPod.Name, "mockllm")
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(logs, "sink: tcp connection") {
+			return fmt.Errorf("sink logs: %s", logs)
+		}
+		return nil
+	})
+
+	eventually(t, "the agent to be quarantined", func(ctx context.Context) error {
+		current := &kapv1alpha1.Agent{}
+		if err := c.Get(ctx, client.ObjectKeyFromObject(agent), current); err != nil {
+			return err
+		}
+		q := current.Spec.Quarantine
+		if q == nil {
+			return fmt.Errorf("agent is not quarantined")
+		}
+		if !strings.Contains(q.Reason, "Traffic around the sidecar") || !strings.Contains(q.Reason, sinkIP+":53") {
+			return fmt.Errorf("quarantine reason = %q", q.Reason)
+		}
+		return nil
+	})
+	eventually(t, "a BypassDetected event", func(ctx context.Context) error {
+		list := &eventsv1.EventList{}
+		if err := c.List(ctx, list, client.InNamespace(ns)); err != nil {
+			return err
+		}
+		for i := range list.Items {
+			if e := &list.Items[i]; e.Reason == "BypassDetected" && e.Regarding.Name == agent.Name && e.Type == corev1.EventTypeWarning {
+				return nil
+			}
+		}
+		return fmt.Errorf("no BypassDetected event among %d events", len(list.Items))
+	})
+	eventually(t, "the quarantine NetworkPolicy", func(ctx context.Context) error {
+		return c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "kap-quarantine-" + agent.Name}, &networkingv1.NetworkPolicy{})
+	})
 }
 
 // capRaw reports whether the CapBnd line of the logs includes CAP_NET_RAW.

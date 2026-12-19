@@ -64,7 +64,7 @@ func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request) {
 	step.Model, step.Stream = req.Model, req.Stream
 	step.Request = capture(s, body)
 
-	if d, denied := stateDenial(s); denied {
+	if d, denied := p.stateDenial(s); denied {
 		deny(llm.ErrorDenied, d)
 		return
 	}

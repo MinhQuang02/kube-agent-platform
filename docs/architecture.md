@@ -90,6 +90,12 @@ from agent containers, and reject agent containers that run as the sidecar's
 user ID, keep `NET_RAW` or request `NET_ADMIN`, run privileged, use the host
 network, or share the process namespace with the sidecar.
 
+A container can still take the sidecar's user ID without declaring it, through
+its image or by changing its user at runtime. The sidecar watches the pod's
+socket table for sockets of its user that it does not own; when it finds one,
+it denies every further request of the pod and reports the pod to the server,
+which quarantines the agent.
+
 ### Model traffic
 
 The platform injects environment variables such as `OPENAI_BASE_URL` and

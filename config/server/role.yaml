@@ -50,7 +50,6 @@ rules:
   resources:
   - agentbudgets
   - agentpolicies
-  - agents
   - modelproviders
   - toolservers
   verbs:
@@ -64,6 +63,15 @@ rules:
   verbs:
   - get
   - patch
+- apiGroups:
+  - kap.dev
+  resources:
+  - agents
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
 - apiGroups:
   - rbac.authorization.k8s.io
   resources:

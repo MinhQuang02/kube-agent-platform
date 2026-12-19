@@ -73,6 +73,17 @@ spec:
           annotations:
             summary: "Budget {{ $labels.namespace }}/{{ $labels.budget }} is nearly exhausted"
             description: "{{ $value | humanizePercentage }} of the {{ $labels.dimension }} limit is used in the current period."
+        - alert: KapSidecarBypassDetected
+          expr: sum by (namespace, agent) (increase(kap_bypass_detections_total[10m])) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: "A container of agent {{ $labels.namespace }}/{{ $labels.agent }} reached the network around its sidecar"
+            description: >-
+              The sidecar found sockets of its own user that it does not own: another container of the pod runs as
+              the sidecar's user and is exempt from traffic redirection. The sidecar denies every further request of
+              the pod and, unless the server runs with --quarantine-on-bypass=false, the agent is quarantined.
+              Inspect the agent's events and the pod's images before releasing the quarantine.
         - alert: KapServerDown
           expr: absent(up{job="kap-server-metrics"} == 1)
           for: 5m
