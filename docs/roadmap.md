@@ -46,7 +46,7 @@ tested increment. Items may move between milestones as the design evolves; the
 
 ## Milestone 5: Console and CLI
 
-- [ ] `kubectl agent` plugin: runs, kill, quarantine, audit verification
+- [x] `kubectl kap` plugin: runs, run timelines, run stop, suspend, quarantine, audit verification
 - [ ] Web console: fleet, agent details, run timelines, policies, budgets, blast radius, audit
 
 ## Later

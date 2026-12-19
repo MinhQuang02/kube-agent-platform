@@ -1,0 +1,335 @@
+package cli
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
+	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
+	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
+)
+
+const records = "/apis/records.kap.dev/v1alpha1"
+
+var started = time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+
+// fakeAPI serves the parts of the Kubernetes API and the records API that
+// the plugin uses.
+type fakeAPI struct {
+	t       *testing.T
+	mu      sync.Mutex
+	queries []string
+	patches []string
+	chain   []audit.Record
+	cps     []audit.Checkpoint
+	pubPEM  string
+	deny    bool
+}
+
+func newFakeAPI(t *testing.T) *fakeAPI {
+	t.Helper()
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, _ := x509.MarshalPKIXPublicKey(pub)
+	f := &fakeAPI{t: t, pubPEM: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}
+	var prev audit.Hash
+	for i := int64(1); i <= 3; i++ {
+		data, _ := json.Marshal(event.Step{ID: fmt.Sprintf("s%d", i), Kind: event.KindModelCall, RunID: "run-1"})
+		hash, err := audit.RecordHash(prev, i, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.chain = append(f.chain, audit.Record{Seq: i, PrevHash: prev, Hash: hash, StepTime: started, Data: data})
+		prev = hash
+	}
+	cp := audit.Checkpoint{Namespace: "team-a", Agent: "triage", Seq: 3, Hash: prev, Time: started.Add(time.Minute)}
+	cp.Sign(key)
+	f.cps = []audit.Checkpoint{cp}
+	return f
+}
+
+func run1() recordsv1alpha1.Run {
+	ended := started.Add(1500 * time.Millisecond)
+	return recordsv1alpha1.Run{
+		TypeMeta:   metav1.TypeMeta{Kind: "Run", APIVersion: "records.kap.dev/v1alpha1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "run-1", Namespace: "team-a"},
+		Agent:      "triage", Mode: "Service", StartedAt: started, LastStepAt: ended, EndedAt: &ended,
+		Summary: recordsv1alpha1.RunSummary{Steps: 2, ModelCalls: 1, ToolCalls: 1, Denials: 1, InputTokens: 900, OutputTokens: 100, CostMicros: 3155},
+	}
+}
+
+func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	f.queries = append(f.queries, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+	f.mu.Unlock()
+	if f.deny {
+		writeTestJSON(w, http.StatusForbidden, metav1.Status{TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
+			Status: metav1.StatusFailure, Reason: metav1.StatusReasonForbidden, Code: 403,
+			Message: `runs.records.kap.dev is forbidden: User "bob" cannot list resource "runs"`})
+		return
+	}
+	q := r.URL.Query()
+	switch r.Method + " " + r.URL.Path {
+	case "GET " + records + "/namespaces/team-a/runs", "GET " + records + "/runs":
+		list := recordsv1alpha1.RunList{TypeMeta: metav1.TypeMeta{Kind: "RunList", APIVersion: "records.kap.dev/v1alpha1"}}
+		if q.Get("continue") == "" {
+			list.Items, list.Continue = []recordsv1alpha1.Run{run1()}, "page-2"
+		} else {
+			second := run1()
+			second.Name, second.Agent, second.EndedAt = "run-2", "billing", nil
+			list.Items = []recordsv1alpha1.Run{second}
+		}
+		writeTestJSON(w, http.StatusOK, list)
+	case "GET " + records + "/namespaces/team-a/runs/run-1":
+		writeTestJSON(w, http.StatusOK, run1())
+	case "GET " + records + "/namespaces/team-a/agents/triage/runs/run-1":
+		run := run1()
+		run.Steps = []event.Step{
+			{Time: started, Kind: event.KindModelCall, Provider: "openai", Model: "gpt-4.1-mini", StatusCode: 200, DurationMS: 830,
+				Usage: &event.Usage{InputTokens: 900, OutputTokens: 100, CostMicros: 3155}, Decision: event.Decision{Allowed: true}},
+			{Time: started.Add(time.Second), Kind: event.KindToolCall, Server: "tickets", Tool: "close_ticket",
+				Decision: event.Decision{Source: policy.SourcePolicy, Policy: "ticket-safety", Rule: "no-bulk-close", Reason: "bulk close requires review"}},
+		}
+		writeTestJSON(w, http.StatusOK, run)
+	case "GET " + records + "/namespaces/team-a/agents/triage/audit":
+		page := recordsv1alpha1.AuditChain{
+			TypeMeta:   metav1.TypeMeta{Kind: "AuditChain", APIVersion: "records.kap.dev/v1alpha1"},
+			ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a"},
+		}
+		if q.Get("from") == "" {
+			page.Records, page.Checkpoints, page.Next = f.chain[:2], f.cps, 3
+		} else {
+			page.Records = f.chain[2:]
+		}
+		writeTestJSON(w, http.StatusOK, page)
+	case "GET /api/v1/namespaces/kap-system/configmaps/" + certs.AuditPublicKeysConfigMapName:
+		writeTestJSON(w, http.StatusOK, corev1.ConfigMap{
+			TypeMeta:   metav1.TypeMeta{Kind: "ConfigMap", APIVersion: "v1"},
+			ObjectMeta: metav1.ObjectMeta{Name: certs.AuditPublicKeysConfigMapName, Namespace: "kap-system"},
+			Data:       map[string]string{"key.pem": f.pubPEM},
+		})
+	case "PATCH /apis/kap.dev/v1alpha1/namespaces/team-a/agents/triage":
+		body, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.patches = append(f.patches, r.Header.Get("Content-Type")+" "+string(body))
+		f.mu.Unlock()
+		agent := kapv1alpha1.Agent{TypeMeta: metav1.TypeMeta{Kind: "Agent", APIVersion: "kap.dev/v1alpha1"},
+			ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a"}}
+		writeTestJSON(w, http.StatusOK, agent)
+	default:
+		writeTestJSON(w, http.StatusNotFound, metav1.Status{TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
+			Status: metav1.StatusFailure, Reason: metav1.StatusReasonNotFound, Code: 404, Message: "not found: " + r.URL.Path})
+	}
+}
+
+func writeTestJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// setup starts the fake API and returns a function that runs the plugin
+// against it.
+func setup(t *testing.T) (*fakeAPI, func(args ...string) (int, string, string)) {
+	t.Helper()
+	api := newFakeAPI(t)
+	srv := httptest.NewServer(api)
+	t.Cleanup(srv.Close)
+	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
+	cfg := fmt.Sprintf(`apiVersion: v1
+kind: Config
+clusters:
+- name: test
+  cluster:
+    server: %s
+users:
+- name: test
+  user:
+    token: test-token
+contexts:
+- name: test
+  context:
+    cluster: test
+    user: test
+    namespace: team-a
+current-context: test
+`, srv.URL)
+	if err := os.WriteFile(kubeconfig, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return api, func(args ...string) (int, string, string) {
+		var out, errOut bytes.Buffer
+		code := Execute(append(args, "--kubeconfig", kubeconfig), &out, &errOut)
+		return code, out.String(), errOut.String()
+	}
+}
+
+func TestListRuns(t *testing.T) {
+	api, kap := setup(t)
+	code, out, errOut := kap("runs", "--agent", "triage", "--since", "1h")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{"NAME", "COST", "run-1", "triage", "Ended", "$0.003155", "1.5s", "run-2", "Running"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if q := api.queries[0]; !strings.Contains(q, "labelSelector=kap.dev%2Fagent%3Dtriage") || !strings.Contains(q, "since=1h") || !strings.Contains(q, "limit=50") {
+		t.Errorf("query = %s", q)
+	}
+	if len(api.queries) != 2 || !strings.Contains(api.queries[1], "continue=page-2") {
+		t.Errorf("pages were not followed: %v", api.queries)
+	}
+
+	_, out, _ = kap("runs", "-A", "--limit", "1", "-o", "json")
+	var list recordsv1alpha1.RunList
+	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list.Items) != 1 || list.Continue != "page-2" {
+		t.Errorf("limited JSON list = %s, %v", out, err)
+	}
+	if q := api.queries[len(api.queries)-1]; !strings.HasPrefix(q, "GET "+records+"/runs?") || !strings.Contains(q, "limit=1") {
+		t.Errorf("all-namespaces query = %s", q)
+	}
+	if _, out, _ := kap("runs", "-A"); !strings.HasPrefix(out, "NAMESPACE") {
+		t.Errorf("all-namespaces table lacks the namespace column:\n%s", out)
+	}
+}
+
+func TestShowRun(t *testing.T) {
+	api, kap := setup(t)
+	code, out, errOut := kap("runs", "show", "run-1")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		"Agent:     team-a/triage (Service)", "1 model call, 1 tool call, 0 egress connections", "Cost:      $0.003155",
+		"+0.000s  ModelCall  openai/gpt-4.1-mini", "900/100 tokens, $0.003155, HTTP 200, 0.830s",
+		"+1.000s  ToolCall   tickets/close_ticket", "denied (Policy ticket-safety/no-bulk-close)", "bulk close requires review",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	// The agent was looked up by run ID first.
+	if !strings.Contains(api.queries[0], records+"/namespaces/team-a/runs/run-1") {
+		t.Errorf("queries = %v", api.queries)
+	}
+
+	_, out, _ = kap("runs", "show", "run-1", "--agent", "triage", "-o", "yaml")
+	if !strings.Contains(out, "kind: Run") || !strings.Contains(out, "tool: close_ticket") {
+		t.Errorf("YAML output:\n%s", out)
+	}
+	if code, _, errOut := kap("runs", "show", "missing"); code != 1 || !strings.Contains(errOut, "not found") {
+		t.Errorf("missing run: exit %d: %s", code, errOut)
+	}
+}
+
+func TestControlCommands(t *testing.T) {
+	api, kap := setup(t)
+	for _, tc := range []struct {
+		args  []string
+		out   string
+		patch string
+	}{
+		{[]string{"runs", "stop", "run-1", "--reason", "loop"}, "run run-1 of agent team-a/triage stopped",
+			`{"metadata":{"annotations":{"stop.kap.dev/run-1":"loop"}}}`},
+		{[]string{"suspend", "triage"}, "agent team-a/triage suspended", `{"spec":{"suspend":true}}`},
+		{[]string{"resume", "triage"}, "agent team-a/triage resumed", `{"spec":{"suspend":null}}`},
+		{[]string{"quarantine", "triage", "--reason", "exfiltration"}, "agent team-a/triage quarantined",
+			`{"spec":{"quarantine":{"reason":"exfiltration"}}}`},
+		{[]string{"release", "triage"}, "agent team-a/triage released from quarantine", `{"spec":{"quarantine":null}}`},
+	} {
+		code, out, errOut := kap(tc.args...)
+		if code != 0 || strings.TrimSpace(out) != tc.out {
+			t.Errorf("%v: exit %d, %q, %s", tc.args, code, out, errOut)
+			continue
+		}
+		last := api.patches[len(api.patches)-1]
+		if last != "application/merge-patch+json "+tc.patch {
+			t.Errorf("%v: patch = %s", tc.args, last)
+		}
+	}
+	if code, _, errOut := kap("runs", "stop", "run/1", "--agent", "triage"); code != 1 || !strings.Contains(errOut, "cannot be stopped") {
+		t.Errorf("invalid run ID: exit %d: %s", code, errOut)
+	}
+}
+
+func TestAuditCommands(t *testing.T) {
+	api, kap := setup(t)
+	code, out, errOut := kap("audit", "verify", "triage")
+	if code != 0 || !strings.Contains(out, "Audit chain of team-a/triage: verified") ||
+		!strings.Contains(out, "1 to 3 (3 records)") || !strings.Contains(out, "latest attests record 3") {
+		t.Fatalf("verify: exit %d:\n%s%s", code, out, errOut)
+	}
+
+	dir := t.TempDir()
+	export := filepath.Join(dir, "triage.json")
+	if code, out, errOut := kap("audit", "export", "triage", "-f", export); code != 0 || !strings.Contains(out, "exported 3 records") {
+		t.Fatalf("export: exit %d: %s%s", code, out, errOut)
+	}
+	keys := filepath.Join(dir, "keys.pem")
+	if err := os.WriteFile(keys, []byte(api.pubPEM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// An export verifies offline with keys kept outside the cluster.
+	before := len(api.queries)
+	if code, out, errOut := kap("audit", "verify", "-f", export, "--keys", keys); code != 0 || !strings.Contains(out, "verified") {
+		t.Errorf("offline verify: exit %d: %s%s", code, out, errOut)
+	}
+	if len(api.queries) != before {
+		t.Errorf("offline verification contacted the cluster: %v", api.queries[before:])
+	}
+
+	// A modified export fails.
+	data, _ := os.ReadFile(export)
+	tampered := strings.Replace(string(data), `"s2"`, `"s9"`, 1)
+	if err := os.WriteFile(export, []byte(tampered), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = kap("audit", "verify", "-f", export, "--keys", keys, "-o", "json")
+	var report audit.Report
+	if code != 1 || json.Unmarshal([]byte(out), &report) != nil || report.OK() {
+		t.Errorf("tampered export: exit %d:\n%s", code, out)
+	}
+
+	if code, _, errOut := kap("audit", "verify"); code != 1 || !strings.Contains(errOut, "name an agent or an export") {
+		t.Errorf("no target: exit %d: %s", code, errOut)
+	}
+}
+
+func TestErrorsAndVersion(t *testing.T) {
+	api, kap := setup(t)
+	api.deny = true
+	code, _, errOut := kap("runs")
+	if code != 1 || !strings.Contains(errOut, `User "bob" cannot list resource "runs"`) {
+		t.Errorf("forbidden: exit %d: %s", code, errOut)
+	}
+	if code, out, _ := kap("version"); code != 0 || !strings.HasPrefix(out, "kubectl-kap dev") {
+		t.Errorf("version: exit %d: %s", code, out)
+	}
+	if code, _, errOut := kap("runs", "-o", "xml"); code != 1 || errOut == "" {
+		t.Errorf("forbidden before output: exit %d", code)
+	}
+}

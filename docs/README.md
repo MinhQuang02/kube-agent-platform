@@ -9,6 +9,7 @@
 - [Sidecar reference](reference/sidecar.md): listeners, endpoints, run attribution and denial responses of the data plane
 - [Metrics reference](reference/metrics.md): agent metrics, recording rules and alerts
 - [Records API reference](reference/api.md): recorded runs and audit chains, authorization and database setup
+- [kubectl plugin reference](reference/kubectl-plugin.md): installation and commands of `kubectl kap`
 
 ## Architecture
 

@@ -43,7 +43,8 @@ flowchart TB
 | Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | Available |
 | Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | Available |
 | Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them as the aggregated `records.kap.dev` API; allocates budget leases from its ledger; chains recorded steps into a signed audit log | Available |
-| Web console and `kubectl` plugin | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
+| `kubectl kap` plugin | Run lists and timelines, run stop, suspend and quarantine, audit export and verification | Available |
+| Web console | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
 
 ## Resource model
 

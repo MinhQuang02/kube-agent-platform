@@ -1,0 +1,137 @@
+# kubectl plugin reference
+
+`kubectl kap` inspects and controls the agents that the platform governs. It
+reads recorded runs and audit chains from the `records.kap.dev` API and changes
+agents through the `kap.dev` API, with the credentials and context of your
+kubeconfig.
+
+## Installation
+
+Download the archive for your platform from the
+[releases](https://github.com/MinhQuang02/kube-agent-platform/releases), verify
+it against `checksums.txt`, and put `kubectl-kap` on your `PATH`:
+
+```sh
+tar -xzf kubectl-kap_linux_amd64.tar.gz kubectl-kap
+sudo install kubectl-kap /usr/local/bin/
+kubectl kap version
+```
+
+Or build it from source:
+
+```sh
+go install github.com/MinhQuang02/kube-agent-platform/cmd/kubectl-kap@latest
+```
+
+## Global flags
+
+| Flag | Description |
+|---|---|
+| `--kubeconfig` | Path to the kubeconfig file. Defaults to `$KUBECONFIG` or `~/.kube/config`. |
+| `--context` | The kubeconfig context to use. |
+| `-n`, `--namespace` | The namespace of the agents. Defaults to the context's namespace. |
+| `--platform-namespace` | The namespace in which the platform is installed, `kap-system` by default. |
+
+## Runs
+
+### `kubectl kap runs`
+
+Lists recorded runs, most recently started first.
+
+| Flag | Description |
+|---|---|
+| `-A`, `--all-namespaces` | List the runs of all namespaces. |
+| `--agent` | List only the runs of one agent. |
+| `--since` | List only runs started within a duration, such as `1h`, or since an RFC 3339 time. |
+| `--limit` | Maximum number of runs, 50 by default; `0` lists all. |
+| `-o`, `--output` | `json` or `yaml` instead of a table. |
+
+```text
+$ kubectl kap runs --since 1h
+NAME                   AGENT    STATUS    STEPS   DENIALS   TOKENS   COST        DURATION   AGE
+run-7f3a9c2e1b4d6a80   triage   Ended     4       1         2052     $0.00631    3.9s       5m
+run-1c0d8e2f4a6b9375   triage   Running   12      0         8810     $0.0274     2m10s      3m
+```
+
+### `kubectl kap runs show RUN_ID`
+
+Shows a run and the timeline of its steps. The agent is looked up by run ID
+unless `--agent` names it.
+
+```text
+$ kubectl kap runs show run-7f3a9c2e1b4d6a80
+Run:       run-7f3a9c2e1b4d6a80
+Agent:     team-a/triage (Service)
+Status:    Ended
+Started:   2026-12-19T10:00:00Z (5m ago)
+Duration:  3.900s
+Steps:     4 (2 model calls, 1 tool call, 0 egress connections)
+Denials:   1
+Tokens:    1840 input, 212 output
+Cost:      $0.00631
+
+TIME     KIND       TARGET                DECISION                                     DETAILS
++0.000s  ModelCall  openai/gpt-4.1-mini   allowed                                      920/106 tokens, $0.003155, HTTP 200, 1.830s
++1.900s  ToolCall   tickets/close_ticket  denied (Policy ticket-safety/no-bulk-close)  closing more than 10 tickets requires review
++2.100s  ModelCall  openai/gpt-4.1-mini   allowed                                      920/106 tokens, $0.003155, HTTP 200, 1.790s
++3.900s  RunEnded   -                     -
+```
+
+### `kubectl kap runs stop RUN_ID`
+
+Stops a run by annotating its agent with `stop.kap.dev/<run ID>`. The sidecars
+of the agent deny all further requests of the run; other runs continue. Use
+`--reason` to set the reason reported to the agent.
+
+## Agents
+
+| Command | Effect |
+|---|---|
+| `kubectl kap suspend AGENT` | Sets `spec.suspend`: managed workloads scale to zero and no new runs start. |
+| `kubectl kap resume AGENT` | Clears `spec.suspend`. |
+| `kubectl kap quarantine AGENT [--reason R]` | Sets `spec.quarantine`: a NetworkPolicy blocks all traffic of the agent's pods. |
+| `kubectl kap release AGENT` | Clears `spec.quarantine`. |
+
+## Audit chains
+
+### `kubectl kap audit export AGENT`
+
+Writes the agent's whole audit chain, with the recorded steps and the signed
+checkpoints, as JSON to the standard output or to the file named by `-f`.
+
+### `kubectl kap audit verify [AGENT]`
+
+Verifies the audit chain of an agent read from the cluster, or an export named
+by `-f`. Public keys are read from the `kap-audit-public-keys` ConfigMap of the
+platform namespace, or from a file of PEM-encoded keys named by `--keys`; with
+`-f` and `--keys`, verification does not contact the cluster. The command exits
+with status 1 if the chain fails verification.
+
+```text
+$ kubectl kap audit verify triage
+Audit chain of team-a/triage: verified
+
+Records:      1 to 1204 (1204 records)
+Checkpoints:  96 valid, the latest attests record 1204 at 2026-12-19T10:05:00Z
+```
+
+To verify independently of the cluster, keep a copy of the public keys:
+
+```sh
+kubectl -n kap-system get configmap kap-audit-public-keys -o go-template='{{range .data}}{{.}}{{end}}' > audit-keys.pem
+kubectl kap audit export triage -f triage-audit.json
+kubectl kap audit verify -f triage-audit.json --keys audit-keys.pem
+```
+
+## Permissions
+
+| Command | Required permission |
+|---|---|
+| `runs` | `list` on `runs.records.kap.dev` in the namespace, or cluster-wide with `-A` |
+| `runs show`, `runs stop` without `--agent` | `get` on `runs.records.kap.dev` |
+| `runs show` | `get` on `agents/runs` in `records.kap.dev` for the agent |
+| `runs stop`, `suspend`, `resume`, `quarantine`, `release` | `patch` on `agents.kap.dev` |
+| `audit export`, `audit verify` | `get` on `agents/audit` in `records.kap.dev`; `get` on the `kap-audit-public-keys` ConfigMap without `--keys` |
+
+The built-in `view` role grants reading runs, `edit` and `admin` also grant the
+agent commands and audit exports.
