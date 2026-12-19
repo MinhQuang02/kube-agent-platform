@@ -58,6 +58,17 @@ governance:
 Runs and steps are high-volume records, so they are stored by the KAP server
 rather than as Kubernetes objects.
 
+### Audit log
+
+The recorded steps of each agent form an append-only **audit chain**: every
+step is linked to the previous one by a cryptographic hash, and the server
+periodically signs the latest hash of each chain. An exported chain can be
+verified independently of the server, so modifications, deletions and
+reordering of recorded steps are detectable, also when they are made directly
+in the database. Exporting a chain requires `get` on the `agents/audit`
+subresource, which the built-in `admin` and `edit` roles grant. See the
+[API reference](reference/api.md#audit-export).
+
 ### Stopping a run
 
 To stop a run, annotate its agent with `stop.kap.dev/<run ID>`; the value is the

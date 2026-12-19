@@ -81,6 +81,15 @@ func (h *RunsHandler) authorize(w http.ResponseWriter, r *http.Request, verb, na
 		writeError(w, http.StatusServiceUnavailable, "run recording is not configured on this server")
 		return false
 	}
+	return authorizeAgentAccess(w, r, h.Users, h.Access, h.log(), verb, RunsSubresource, namespace, agent)
+}
+
+// authorizeAgentAccess authenticates the request and checks access to a
+// subresource of an agent, or of all agents in the namespace if agent is
+// empty. It writes the error response and returns false if access is not
+// granted.
+func authorizeAgentAccess(w http.ResponseWriter, r *http.Request, users *UserAuthenticator, access *AccessAuthorizer,
+	log *slog.Logger, verb, subresource, namespace, agent string) bool {
 	if msgs := validation.IsDNS1123Label(namespace); len(msgs) > 0 {
 		writeError(w, http.StatusBadRequest, "invalid namespace: "+strings.Join(msgs, "; "))
 		return false
@@ -95,12 +104,12 @@ func (h *RunsHandler) authorize(w http.ResponseWriter, r *http.Request, verb, na
 	if !ok {
 		token = ""
 	}
-	user, err := h.Users.Authenticate(r.Context(), token)
+	user, err := users.Authenticate(r.Context(), token)
 	if err != nil {
 		if errors.Is(err, ErrUnauthenticated) {
 			writeError(w, http.StatusUnauthorized, err.Error())
 		} else {
-			h.log().Error("authenticating API request failed", "error", err)
+			log.Error("authenticating API request failed", "error", err)
 			writeError(w, http.StatusServiceUnavailable, "the request could not be authenticated")
 		}
 		return false
@@ -111,19 +120,19 @@ func (h *RunsHandler) authorize(w http.ResponseWriter, r *http.Request, verb, na
 		Group:       kapv1alpha1.GroupVersion.Group,
 		Version:     kapv1alpha1.GroupVersion.Version,
 		Resource:    "agents",
-		Subresource: RunsSubresource,
+		Subresource: subresource,
 		Name:        agent,
 	}
-	allowed, err := h.Access.Allowed(r.Context(), user, attrs)
+	allowed, err := access.Allowed(r.Context(), user, attrs)
 	if err != nil {
-		h.log().Error("authorizing API request failed", "error", err)
+		log.Error("authorizing API request failed", "error", err)
 		writeError(w, http.StatusServiceUnavailable, "the request could not be authorized")
 		return false
 	}
 	if !allowed {
-		target := "agents/runs"
+		target := "agents/" + subresource
 		if agent != "" {
-			target = "agents/" + agent + "/runs"
+			target = "agents/" + agent + "/" + subresource
 		}
 		writeError(w, http.StatusForbidden, "user "+user.Name+" cannot "+verb+" "+target+" in namespace "+namespace)
 		return false

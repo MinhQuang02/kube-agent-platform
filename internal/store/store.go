@@ -34,6 +34,7 @@ var migrations embed.FS
 const (
 	migrationLockKey   = 0x6b61700001
 	maintenanceLockKey = 0x6b61700002
+	checkpointLockKey  = 0x6b61700003
 )
 
 const (
@@ -260,6 +261,9 @@ func (s *Store) Maintain(ctx context.Context, retention time.Duration) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM kap_runs WHERE last_step_at < $1`, cutoff); err != nil {
 			return err
 		}
+		if err := pruneAudit(ctx, tx, cutoff); err != nil {
+			return err
+		}
 		// Ledgers are kept for a month beyond the retention period, so that
 		// the ledger of a period in progress is never removed.
 		_, err = tx.Exec(ctx, `DELETE FROM kap_budget_ledgers WHERE period_start < $1`, cutoff.AddDate(0, 0, -31))
@@ -292,6 +296,9 @@ func (s *Store) Record(ctx context.Context, steps []event.Step) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TEMPORARY TABLE kap_incoming_steps (
 			time timestamptz, id text, namespace text, agent text, run_id text, kind text, allowed boolean, data jsonb
+		) ON COMMIT DROP;
+		CREATE TEMPORARY TABLE kap_inserted_steps (
+			time timestamptz, id text, namespace text, agent text, run_id text, kind text, allowed boolean, data jsonb
 		) ON COMMIT DROP`); err != nil {
 			return err
 		}
@@ -299,20 +306,35 @@ func (s *Store) Record(ctx context.Context, steps []event.Step) error {
 			[]string{"time", "id", "namespace", "agent", "run_id", "kind", "allowed", "data"}, pgx.CopyFromRows(rows)); err != nil {
 			return fmt.Errorf("copying steps: %w", err)
 		}
-		_, err := tx.Exec(ctx, recordSQL)
-		return err
+		// Locking the audit chains first, in a fixed order, serializes
+		// batches of the same agent and prevents deadlocks between them.
+		heads, err := lockChains(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, insertStepsSQL); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, updateRunsSQL); err != nil {
+			return err
+		}
+		return appendToChains(ctx, tx, heads)
 	})
 }
 
-// recordSQL inserts the incoming steps that are not recorded yet and adds
-// exactly those to the totals of their runs.
-const recordSQL = `
+// insertStepsSQL inserts the incoming steps that are not recorded yet and
+// keeps exactly those for the run totals and the audit chains.
+const insertStepsSQL = `
 WITH inserted AS (
     INSERT INTO kap_steps (time, id, namespace, agent, run_id, kind, allowed, data)
     SELECT DISTINCT ON (time, id) time, id, namespace, agent, run_id, kind, allowed, data FROM kap_incoming_steps
     ON CONFLICT DO NOTHING
-    RETURNING time, namespace, agent, run_id, kind, allowed, data
+    RETURNING time, id, namespace, agent, run_id, kind, allowed, data
 )
+INSERT INTO kap_inserted_steps SELECT * FROM inserted`
+
+// updateRunsSQL adds the inserted steps to the totals of their runs.
+const updateRunsSQL = `
 INSERT INTO kap_runs AS r (namespace, agent, run_id, mode, started_at, last_step_at, ended_at,
     steps, model_calls, tool_calls, egress, denials, input_tokens, output_tokens, cost_micros)
 SELECT namespace, agent, run_id,
@@ -328,9 +350,10 @@ SELECT namespace, agent, run_id,
     coalesce(sum((data->'usage'->>'inputTokens')::bigint), 0),
     coalesce(sum((data->'usage'->>'outputTokens')::bigint), 0),
     coalesce(sum((data->'usage'->>'costMicros')::bigint), 0)
-FROM inserted
+FROM kap_inserted_steps
 WHERE run_id <> ''
 GROUP BY namespace, agent, run_id
+ORDER BY namespace, agent, run_id
 ON CONFLICT (namespace, agent, run_id) DO UPDATE SET
     mode          = CASE WHEN r.mode = '' THEN EXCLUDED.mode ELSE r.mode END,
     started_at    = least(r.started_at, EXCLUDED.started_at),

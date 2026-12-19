@@ -142,3 +142,55 @@ func TestManagerLifecycle(t *testing.T) {
 		t.Error("serving certificate is not signed by the new authority")
 	}
 }
+
+func TestAuditKeys(t *testing.T) {
+	c := fake.NewClientBuilder().Build()
+	a := &AuditKeys{Client: c, Namespace: "kap-system"}
+	ctx := context.Background()
+	id, err := a.Ensure(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Ensuring again keeps the key.
+	again, err := a.Ensure(ctx)
+	if err != nil || again != id {
+		t.Fatalf("key changed: %s, %s, %v", id, again, err)
+	}
+
+	secret := &corev1.Secret{}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "kap-system", Name: AuditKeySecretName}, secret); err != nil {
+		t.Fatal(err)
+	}
+	key, err := ParseAuditKey(secret.Data[KeyAuditPrivateKey])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm := &corev1.ConfigMap{}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "kap-system", Name: AuditPublicKeysConfigMapName}, cm); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := ParseAuditPublicKeys(cm.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pub := keys[id]; !pub.Equal(key.Public()) {
+		t.Errorf("published keys %v do not contain the signing key %s", keys, id)
+	}
+
+	// After a rotation, the earlier public key stays published.
+	if err := c.Delete(ctx, secret); err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := a.Ensure(ctx)
+	if err != nil || rotated == id {
+		t.Fatalf("rotation: %s, %v", rotated, err)
+	}
+	_ = c.Get(ctx, types.NamespacedName{Namespace: "kap-system", Name: AuditPublicKeysConfigMapName}, cm)
+	if keys, _ := ParseAuditPublicKeys(cm.Data); len(keys) != 2 {
+		t.Errorf("published keys after rotation = %d", len(keys))
+	}
+
+	if _, err := ParseAuditKey([]byte("not pem")); err == nil {
+		t.Error("invalid key accepted")
+	}
+}

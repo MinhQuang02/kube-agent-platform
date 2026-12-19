@@ -38,11 +38,13 @@ func (u *userReviews) Create(_ context.Context, r *authenticationv1.TokenReview,
 	return r, nil
 }
 
-// rbac allows the requests it lists, keyed by user, verb and agent.
+// rbac allows the requests it lists, keyed by user, verb and agent, on the
+// agents/runs subresource, or on the subresource it names.
 type rbac struct {
-	allowed map[string]bool
-	reviews []authorizationv1.SubjectAccessReviewSpec
-	err     error
+	allowed     map[string]bool
+	subresource string
+	reviews     []authorizationv1.SubjectAccessReviewSpec
+	err         error
 }
 
 func (a *rbac) Create(_ context.Context, r *authorizationv1.SubjectAccessReview, _ metav1.CreateOptions) (*authorizationv1.SubjectAccessReview, error) {
@@ -51,8 +53,12 @@ func (a *rbac) Create(_ context.Context, r *authorizationv1.SubjectAccessReview,
 	}
 	a.reviews = append(a.reviews, r.Spec)
 	ra := r.Spec.ResourceAttributes
+	sub := a.subresource
+	if sub == "" {
+		sub = RunsSubresource
+	}
 	r.Status.Allowed = a.allowed[r.Spec.User+" "+ra.Verb+" "+ra.Namespace+"/"+ra.Name] &&
-		ra.Group == "kap.dev" && ra.Resource == "agents" && ra.Subresource == "runs"
+		ra.Group == "kap.dev" && ra.Resource == "agents" && ra.Subresource == sub
 	return r, nil
 }
 

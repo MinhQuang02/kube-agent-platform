@@ -192,6 +192,7 @@ func run(o options) error {
 		rotator.ValidatingWebhook = validatingWebhookName
 	}
 	rotator.Certs = &certs.Manager{Client: direct, Namespace: o.namespace, DNSNames: dnsNames}
+	rotator.AuditKeys = &certs.AuditKeys{Client: direct, Namespace: o.namespace}
 	// The webhook server needs its certificate before it starts.
 	if err := syncWithRetry(ctx, rotator); err != nil {
 		return fmt.Errorf("preparing certificates: %w", err)

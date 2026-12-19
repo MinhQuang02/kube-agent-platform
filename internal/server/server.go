@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
 // +kubebuilder:rbac:groups=kap.dev,resources=agents;agentpolicies;agentbudgets;modelproviders;toolservers,verbs=get;list;watch
@@ -52,6 +53,16 @@ type Options struct {
 	Ledger Ledger
 	// Metrics registers the budget metrics if set.
 	Metrics prometheus.Registerer
+	// Audit exports audit chains; nil if recording is not configured.
+	Audit AuditStore
+	// Checkpoints signs audit checkpoints if set, with the key in the audit
+	// key Secret of Namespace.
+	Checkpoints interface {
+		Checkpoint(ctx context.Context, sign store.Signer) (int, error)
+	}
+	CheckpointInterval time.Duration
+	// Namespace is the platform's namespace.
+	Namespace string
 	// AccessReviews authorizes users of the runs API.
 	AccessReviews AccessReviewer
 	Logger        *slog.Logger
@@ -108,13 +119,16 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 			return nil, err
 		}
 	}
+	if o.Checkpoints != nil {
+		if err := mgr.Add(&Checkpointer{Store: o.Checkpoints, Reader: mgr.GetAPIReader(), Namespace: o.Namespace,
+			Interval: o.CheckpointInterval, Logger: o.Logger}); err != nil {
+			return nil, err
+		}
+	}
 	if o.AccessReviews != nil {
-		(&RunsHandler{
-			Users:  &UserAuthenticator{Reviews: reviews},
-			Access: &AccessAuthorizer{Reviews: o.AccessReviews},
-			Store:  o.Runs,
-			Logger: o.Logger,
-		}).Register(mux)
+		users, access := &UserAuthenticator{Reviews: reviews}, &AccessAuthorizer{Reviews: o.AccessReviews}
+		(&RunsHandler{Users: users, Access: access, Store: o.Runs, Logger: o.Logger}).Register(mux)
+		(&AuditHandler{Users: users, Access: access, Store: o.Audit, Logger: o.Logger}).Register(mux)
 	}
 	if err := mgr.Add(&httpsServer{opts: o, handler: mux}); err != nil {
 		return nil, err

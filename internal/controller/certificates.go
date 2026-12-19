@@ -21,16 +21,20 @@ import (
 )
 
 // +kubebuilder:rbac:groups="",namespace=kap-system,resources=secrets,verbs=get;create;update
+// +kubebuilder:rbac:groups="",namespace=kap-system,resources=configmaps,verbs=get;create;update
 // +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=mutatingwebhookconfigurations,resourceNames=kap-sidecar-injector,verbs=get;update
 // +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingwebhookconfigurations,resourceNames=kap-pod-validator,verbs=get;update
 
-// CertificateRotator keeps the platform's certificates valid and distributes
-// them: it renews the certificate authority and serving certificate in their
-// Secrets, writes the serving certificate for the webhook server, and keeps
-// the CA bundle of the webhook configurations current. It runs in every
-// replica, since every replica serves webhooks.
+// CertificateRotator keeps the platform's certificates and keys valid and
+// distributes them: it renews the certificate authority and serving
+// certificate in their Secrets, writes the serving certificate for the webhook
+// server, keeps the CA bundle of the webhook configurations current, and
+// provisions the audit signing key. It runs in every replica, since every
+// replica serves webhooks.
 type CertificateRotator struct {
 	Certs *certs.Manager
+	// AuditKeys provisions the audit signing key if set.
+	AuditKeys *certs.AuditKeys
 	// Client reads and updates webhook configurations. It should not be
 	// backed by a cache.
 	Client client.Client
@@ -69,7 +73,11 @@ func (r *CertificateRotator) Sync(ctx context.Context) error {
 	}
 	ca := mat.CACert
 	r.ca.Store(&ca)
-	return errors.Join(r.patchMutating(ctx, ca), r.patchValidating(ctx, ca))
+	var auditErr error
+	if r.AuditKeys != nil {
+		_, auditErr = r.AuditKeys.Ensure(ctx)
+	}
+	return errors.Join(r.patchMutating(ctx, ca), r.patchValidating(ctx, ca), auditErr)
 }
 
 func (r *CertificateRotator) patchMutating(ctx context.Context, ca []byte) error {

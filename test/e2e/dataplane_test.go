@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -20,6 +21,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
+	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
 )
 
 const (
@@ -216,6 +219,10 @@ func TestDataPlane(t *testing.T) {
 		}
 	}
 
+	// The recorded steps form the agent's audit chain, which the server
+	// signs and exports for verification.
+	verifyAuditChain(t, ns, "caller")
+
 	// The sidecar reports its steps to the server, which exposes them as
 	// metrics.
 	metrics := scrapeServerMetrics(t, ns)
@@ -338,6 +345,59 @@ echo "other namespace: $code"
 		}
 		return nil
 	})
+}
+
+// verifyAuditChain exports the audit chain of an agent as a user that holds
+// the built-in admin role in the namespace, once a checkpoint covers it, and
+// verifies it with the published public keys.
+func verifyAuditChain(t *testing.T, ns, agent string) {
+	t.Helper()
+	bindClusterRole(t, ns, "auditor", "admin", true)
+	url := "https://kap-server.kap-system.svc/v1/namespaces/" + ns + "/agents/" + agent + "/audit"
+	script := fmt.Sprintf(`set -e
+curl -sS -k -f -H "Authorization: Bearer $TOKEN" %q
+`, url)
+	var export struct {
+		Records       []audit.Record     `json:"records"`
+		Checkpoints   []audit.Checkpoint `json:"checkpoints"`
+		RetainedSince time.Time          `json:"retainedSince"`
+	}
+	runScript(t, ns, "auditor", "a checkpoint to cover the audit chain", script, func(out string) error {
+		export.Records, export.Checkpoints = nil, nil
+		if err := json.Unmarshal([]byte(out), &export); err != nil {
+			return fmt.Errorf("decoding the export: %w: %s", err, out)
+		}
+		if len(export.Records) == 0 || len(export.Checkpoints) == 0 ||
+			export.Checkpoints[len(export.Checkpoints)-1].Seq < export.Records[len(export.Records)-1].Seq {
+			return fmt.Errorf("%d records, %d checkpoints", len(export.Records), len(export.Checkpoints))
+		}
+		return nil
+	})
+
+	cm := &corev1.ConfigMap{}
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "kap-system", Name: certs.AuditPublicKeysConfigMapName}, cm); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := certs.ParseAuditPublicKeys(cm.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := audit.Verify(export.Records, export.Checkpoints, audit.VerifyOptions{
+		Namespace: ns, Agent: agent, Keys: keys, RetainedSince: export.RetainedSince,
+	})
+	if !report.OK() || report.FirstSeq != 1 || report.AttestedSeq != report.LastSeq {
+		t.Errorf("audit chain does not verify: %+v", report)
+	}
+
+	// The built-in view role does not grant exporting audit chains.
+	runScript(t, ns, "viewer", "the audit export to be denied to viewers",
+		fmt.Sprintf(`curl -sS -k -o /dev/null -w '%%{http_code}' -H "Authorization: Bearer $TOKEN" %q`, url),
+		func(out string) error {
+			if strings.TrimSpace(out) != "403" {
+				return fmt.Errorf("status %s", out)
+			}
+			return nil
+		})
 }
 
 func TestAdmissionRejectsBypass(t *testing.T) {
