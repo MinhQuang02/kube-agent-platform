@@ -8,6 +8,7 @@
 - [Sidecar injection reference](reference/injection.md): governed pods, injected containers and environment, pod requirements
 - [Sidecar reference](reference/sidecar.md): listeners, endpoints, run attribution and denial responses of the data plane
 - [Metrics reference](reference/metrics.md): agent metrics, recording rules and alerts
+- [Tracing reference](reference/tracing.md): OpenTelemetry export of runs, span model and trace context
 - [Records API reference](reference/api.md): recorded runs and audit chains, authorization and database setup
 - [kubectl plugin reference](reference/kubectl-plugin.md): installation and commands of `kubectl kap`
 

@@ -29,6 +29,7 @@ import (
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/server"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
+	"github.com/MinhQuang02/kube-agent-platform/internal/traces"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
 )
 
@@ -138,6 +139,20 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		}
 	} else {
 		o.Logger.Warn("no database is configured; runs are not recorded and enforced budgets block model calls")
+	}
+	spanExporter, err := traces.NewOTLPExporter(context.Background())
+	if err != nil {
+		return fmt.Errorf("configuring the OTLP exporter: %w", err)
+	}
+	if spanExporter != nil {
+		// Spans are queued last, once the batch is recorded, so that batches
+		// that sidecars send again are not exported twice.
+		tracer := traces.New(spanExporter, traces.Options{Logger: o.Logger, Metrics: ctrlmetrics.Registry})
+		if err := mgr.Add(tracer); err != nil {
+			return err
+		}
+		o.Recorder = server.Recorders{o.Recorder, tracer}
+		o.Logger.Info("exporting runs as OpenTelemetry traces")
 	}
 	ready, err := server.Setup(mgr, clientset.AuthenticationV1().TokenReviews(), o)
 	if err != nil {

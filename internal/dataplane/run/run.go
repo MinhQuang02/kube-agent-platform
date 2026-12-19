@@ -101,6 +101,11 @@ type Usage struct {
 	ToolCalls int64
 	Tokens    int64
 	Cost      money.Micros
+	// Started is when the run was first seen.
+	Started time.Time
+	// TraceParent is the W3C trace context of the request that started the
+	// run, if it carried one.
+	TraceParent string
 }
 
 // Run is the state of one run.
@@ -113,6 +118,7 @@ type Run struct {
 	lastActive     time.Time
 	identicalCalls map[[sha256.Size]byte]int64
 	stopReason     string
+	traceParent    string
 }
 
 // ID returns the run ID.
@@ -269,7 +275,37 @@ func (t *Tracker) StopReason(r *Run) string {
 func (t *Tracker) Usage(r *Run) Usage {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.usage
+	return r.usageLocked()
+}
+
+func (r *Run) usageLocked() Usage {
+	u := r.usage
+	u.Started, u.TraceParent = r.started, r.traceParent
+	return u
+}
+
+// SetTraceParent records the trace context of the request that started a run,
+// starting the run if it is not active. The first trace context is kept.
+func (t *Tracker) SetTraceParent(id, traceParent string) {
+	r := t.Run(id)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.traceParent == "" {
+		r.traceParent = traceParent
+	}
+}
+
+// TraceParent returns the trace context of an active run, if any.
+func (t *Tracker) TraceParent(id string) string {
+	t.mu.Lock()
+	r, ok := t.runs[id]
+	t.mu.Unlock()
+	if !ok {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.traceParent
 }
 
 // End removes a run from the tracker and returns its usage. It is used when a
@@ -296,7 +332,7 @@ func (t *Tracker) Expire(idle time.Duration) map[string]Usage {
 	for id, r := range t.runs {
 		r.mu.Lock()
 		inactive := now.Sub(r.lastActive) > idle
-		usage := r.usage
+		usage := r.usageLocked()
 		r.mu.Unlock()
 		if inactive {
 			delete(t.runs, id)

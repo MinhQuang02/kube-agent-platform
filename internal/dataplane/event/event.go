@@ -69,6 +69,9 @@ type Step struct {
 	Mode      kapv1alpha1.AgentMode `json:"mode,omitempty"`
 	Pod       string                `json:"pod,omitempty"`
 	RunID     string                `json:"runID"`
+	// TraceParent is the W3C trace context of the inbound request that
+	// started the run, so that the run's spans join the caller's trace.
+	TraceParent string `json:"traceParent,omitempty"`
 
 	// Model calls.
 	Provider string `json:"provider,omitempty"`
@@ -105,6 +108,8 @@ type RunUsage struct {
 	ToolCalls  int64 `json:"toolCalls"`
 	Tokens     int64 `json:"tokens"`
 	CostMicros int64 `json:"costMicros"`
+	// StartedAt is when the sidecar first saw the run.
+	StartedAt time.Time `json:"startedAt,omitzero"`
 }
 
 // Sink receives step events. Emit must not block the request path.

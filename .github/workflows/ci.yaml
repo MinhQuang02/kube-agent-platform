@@ -235,6 +235,13 @@ jobs:
           make deploy CONTROLLER_IMG="$CONTROLLER_IMG" SERVER_IMG="$SERVER_IMG" SIDECAR_IMG="$SIDECAR_IMG" INIT_IMG="$INIT_IMG"
           kubectl apply -k config/postgres
           kubectl -n kap-system rollout status deployment/kap-postgres --timeout=180s
+          # An OTLP receiver for the trace export tests.
+          kubectl create namespace kap-e2e-otlp
+          kubectl -n kap-e2e-otlp create deployment otlp-receiver --image="$MOCKLLM_IMG" --port=8080
+          kubectl -n kap-e2e-otlp expose deployment otlp-receiver --port=8080
+          kubectl -n kap-e2e-otlp rollout status deployment/otlp-receiver --timeout=120s
+          kubectl -n kap-system create configmap kap-otel \
+            --from-literal=OTEL_EXPORTER_OTLP_ENDPOINT=http://otlp-receiver.kap-e2e-otlp.svc:8080
           # Restarts the server, which then connects to the database, and
           # signs audit checkpoints often enough for the tests.
           kubectl -n kap-system patch deployment kap-server --type=json \
@@ -243,6 +250,8 @@ jobs:
           kubectl -n kap-system rollout status deployment/kap-server --timeout=180s
           kubectl wait --for=condition=Available apiservice/v1alpha1.records.kap.dev --timeout=120s
       - name: Run end-to-end tests
+        env:
+          KAP_E2E_OTLP_RECEIVER: kap-e2e-otlp/otlp-receiver
         run: make test-e2e
       - name: Collect diagnostics
         if: failure()
@@ -253,6 +262,7 @@ jobs:
           kubectl -n kap-system describe deployment kap-server
           kubectl -n kap-system logs deployment/kap-server --tail=200
           kubectl get apiservice v1alpha1.records.kap.dev -o yaml
+          kubectl -n kap-e2e-otlp logs deployment/otlp-receiver --tail=50
           kubectl -n kap-system logs deployment/kap-postgres --tail=50
           kubectl get agents,agenttasks,agentpolicies -A -o yaml
           for pod in $(kubectl get pods -A -l kap.dev/agent -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{" "}{end}'); do
