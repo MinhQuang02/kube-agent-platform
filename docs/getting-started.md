@@ -17,21 +17,22 @@ kind create cluster --name kap
 
 ## Install the platform
 
-Install the custom resource definitions and the controller:
+Install the custom resource definitions, the controller and the server:
 
 ```sh
 kubectl apply --server-side -k "https://github.com/MinhQuang02/kube-agent-platform/config/default?ref=main"
 kubectl -n kap-system rollout status deployment/kap-controller
+kubectl -n kap-system rollout status deployment/kap-server
 ```
 
 Server-side apply is required because the CRDs are larger than the annotation
 size limit of client-side apply.
 
-To build and run the controller from a local checkout instead:
+To build and run the platform from a local checkout instead:
 
 ```sh
 make kind-create KIND_CLUSTER=kap
-make kind-load deploy KIND_CLUSTER=kap CONTROLLER_IMG=kap-controller:dev
+make kind-load deploy KIND_CLUSTER=kap TAG=dev
 ```
 
 ## Run a task agent

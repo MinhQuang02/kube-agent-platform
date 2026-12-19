@@ -1,0 +1,152 @@
+package server
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"sync/atomic"
+	"time"
+
+	toolscache "k8s.io/client-go/tools/cache"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
+
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+)
+
+// +kubebuilder:rbac:groups=kap.dev,resources=agents;agentpolicies;modelproviders;toolservers,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get
+// +kubebuilder:rbac:groups=authentication.k8s.io,resources=tokenreviews,verbs=create
+
+// Options configure the server.
+type Options struct {
+	// Address is the address of the HTTPS listener.
+	Address  string
+	CertFile string
+	KeyFile  string
+	// Audience is the audience that sidecar tokens must be issued for.
+	Audience string
+	// MaxWait caps the long-polling duration of configuration requests.
+	MaxWait time.Duration
+	// SecretTTL is how long credentials are cached; configurations are
+	// rebuilt at this interval to pick up rotated credentials.
+	SecretTTL time.Duration
+	Logger    *slog.Logger
+}
+
+// Setup registers the server with a manager whose cache holds platform
+// resources and governed pods. It returns a check that reports readiness once
+// the caches are synced.
+func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Request) error, error) {
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	if o.SecretTTL <= 0 {
+		o.SecretTTL = time.Minute
+	}
+	notifier := &Notifier{}
+	notify := toolscache.ResourceEventHandlerFuncs{
+		AddFunc:    func(any) { notifier.Notify() },
+		UpdateFunc: func(any, any) { notifier.Notify() },
+		DeleteFunc: func(any) { notifier.Notify() },
+	}
+	for _, obj := range []client.Object{&kapv1alpha1.Agent{}, &kapv1alpha1.AgentPolicy{}, &kapv1alpha1.ModelProvider{}, &kapv1alpha1.ToolServer{}} {
+		informer, err := mgr.GetCache().GetInformer(context.Background(), obj)
+		if err != nil {
+			return nil, fmt.Errorf("creating informer: %w", err)
+		}
+		if _, err := informer.AddEventHandler(notify); err != nil {
+			return nil, fmt.Errorf("watching changes: %w", err)
+		}
+	}
+
+	handler := &ConfigHandler{
+		Auth:      &TokenReviewAuthenticator{Reviews: reviews, Audience: o.Audience},
+		Builder:   &BundleBuilder{Reader: mgr.GetClient(), Secrets: mgr.GetAPIReader(), SecretTTL: o.SecretTTL},
+		Notifier:  notifier,
+		Reader:    mgr.GetClient(),
+		APIReader: mgr.GetAPIReader(),
+		MaxWait:   o.MaxWait,
+		Logger:    o.Logger,
+	}
+	mux := http.NewServeMux()
+	mux.Handle(ConfigPath, handler)
+	if err := mgr.Add(&httpsServer{opts: o, handler: mux}); err != nil {
+		return nil, err
+	}
+
+	var synced atomic.Bool
+	err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		if !mgr.GetCache().WaitForCacheSync(ctx) {
+			return nil
+		}
+		synced.Store(true)
+		t := time.NewTicker(o.SecretTTL)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-t.C:
+				notifier.Notify()
+			}
+		}
+	}))
+	if err != nil {
+		return nil, err
+	}
+	return func(*http.Request) error {
+		if !synced.Load() {
+			return errors.New("caches are not synced")
+		}
+		return nil
+	}, nil
+}
+
+// httpsServer serves the API over TLS and reloads its certificate when the
+// files change.
+type httpsServer struct {
+	opts    Options
+	handler http.Handler
+}
+
+func (s *httpsServer) Start(ctx context.Context) error {
+	watcher, err := certwatcher.New(s.opts.CertFile, s.opts.KeyFile)
+	if err != nil {
+		return fmt.Errorf("loading serving certificate: %w", err)
+	}
+	go func() {
+		if err := watcher.Start(ctx); err != nil {
+			s.opts.Logger.Error("watching serving certificate failed", "error", err)
+		}
+	}()
+	l, err := net.Listen("tcp", s.opts.Address)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{
+		Handler:           s.handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: watcher.GetCertificate},
+		ErrorLog:          slog.NewLogLogger(s.opts.Logger.Handler(), slog.LevelDebug),
+	}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+	}()
+	s.opts.Logger.Info("serving", "address", l.Addr().String())
+	if err := srv.ServeTLS(l, "", ""); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}

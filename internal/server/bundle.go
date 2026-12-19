@@ -1,0 +1,154 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"sync"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
+)
+
+// BundleBuilder assembles the configuration bundle of an agent from the
+// cluster's resources.
+type BundleBuilder struct {
+	// Reader reads platform resources, typically from an informer cache.
+	Reader client.Reader
+	// Secrets reads Secrets directly from the API server. Values are cached
+	// in memory for SecretTTL.
+	Secrets   client.Reader
+	SecretTTL time.Duration
+	now       func() time.Time
+
+	mu      sync.Mutex
+	secrets map[types.NamespacedName]cachedSecret
+}
+
+type cachedSecret struct {
+	data    map[string][]byte
+	found   bool
+	fetched time.Time
+}
+
+// Build returns the bundle of an agent. It returns a NotFound error if the
+// agent does not exist.
+func (b *BundleBuilder) Build(ctx context.Context, namespace, name string) (*config.Bundle, error) {
+	agent := &kapv1alpha1.Agent{}
+	if err := b.Reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, agent); err != nil {
+		return nil, err
+	}
+	bundle := &config.Bundle{Agent: kapv1alpha1.Agent{ObjectMeta: trimMeta(&agent.ObjectMeta), Spec: agent.Spec}}
+
+	policies := &kapv1alpha1.AgentPolicyList{}
+	if err := b.Reader.List(ctx, policies, client.InNamespace(namespace)); err != nil {
+		return nil, fmt.Errorf("listing agent policies: %w", err)
+	}
+	agentLabels := labels.Set(agent.Labels)
+	for i := range policies.Items {
+		p := &policies.Items[i]
+		selector, err := metav1.LabelSelectorAsSelector(&p.Spec.AgentSelector)
+		// Invalid selectors are passed on so that the data plane fails closed.
+		if err != nil || selector.Matches(agentLabels) {
+			bundle.Policies = append(bundle.Policies, kapv1alpha1.AgentPolicy{ObjectMeta: trimMeta(&p.ObjectMeta), Spec: p.Spec})
+		}
+	}
+
+	var refs []*kapv1alpha1.SecretKeyReference
+	for _, m := range agent.Spec.Models {
+		mp := &kapv1alpha1.ModelProvider{}
+		if err := b.Reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: m.Provider}, mp); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, fmt.Errorf("reading model provider %s: %w", m.Provider, err)
+		}
+		bundle.Providers = append(bundle.Providers, kapv1alpha1.ModelProvider{ObjectMeta: trimMeta(&mp.ObjectMeta), Spec: mp.Spec})
+		refs = append(refs, mp.Spec.CredentialsRef)
+	}
+	for _, t := range agent.Spec.Tools {
+		ts := &kapv1alpha1.ToolServer{}
+		if err := b.Reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: t.Server}, ts); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, fmt.Errorf("reading tool server %s: %w", t.Server, err)
+		}
+		bundle.ToolServers = append(bundle.ToolServers, kapv1alpha1.ToolServer{ObjectMeta: trimMeta(&ts.ObjectMeta), Spec: ts.Spec})
+		refs = append(refs, ts.Spec.CredentialsRef)
+	}
+
+	for _, ref := range refs {
+		if ref == nil {
+			continue
+		}
+		data, err := b.secret(ctx, types.NamespacedName{Namespace: namespace, Name: ref.Name})
+		if err != nil {
+			return nil, err
+		}
+		if v, ok := data[ref.Key]; ok {
+			if bundle.Credentials == nil {
+				bundle.Credentials = map[string]string{}
+			}
+			bundle.Credentials[config.CredentialKey(ref)] = string(v)
+		}
+	}
+
+	encoded, err := json.Marshal(bundle)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(encoded)
+	bundle.Version = hex.EncodeToString(sum[:8])
+	return bundle, nil
+}
+
+// secret returns the data of a Secret, or nil if it does not exist.
+func (b *BundleBuilder) secret(ctx context.Context, key types.NamespacedName) (map[string][]byte, error) {
+	now := time.Now
+	if b.now != nil {
+		now = b.now
+	}
+	ttl := b.SecretTTL
+	if ttl <= 0 {
+		ttl = time.Minute
+	}
+	b.mu.Lock()
+	if c, ok := b.secrets[key]; ok && now().Sub(c.fetched) < ttl {
+		b.mu.Unlock()
+		return c.data, nil
+	}
+	b.mu.Unlock()
+
+	s := &corev1.Secret{}
+	err := b.Secrets.Get(ctx, key, s)
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("reading secret %s: %w", key.Name, err)
+	}
+	entry := cachedSecret{found: err == nil, fetched: now()}
+	if entry.found {
+		entry.data = s.Data
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.secrets == nil {
+		b.secrets = map[types.NamespacedName]cachedSecret{}
+	}
+	b.secrets[key] = entry
+	return entry.data, nil
+}
+
+// trimMeta keeps only the metadata the data plane uses.
+func trimMeta(m *metav1.ObjectMeta) metav1.ObjectMeta {
+	return metav1.ObjectMeta{Name: m.Name, Namespace: m.Namespace, Labels: m.Labels, Generation: m.Generation}
+}

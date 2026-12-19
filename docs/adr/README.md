@@ -15,6 +15,7 @@ decision that changes is superseded by a new record.
 | [0007](0007-store-runs-outside-etcd.md) | Store runs and steps outside etcd | Accepted |
 | [0008](0008-budget-ledger-with-leases.md) | Budget ledger with leases | Proposed |
 | [0009](0009-tamper-evident-audit-log.md) | Tamper-evident audit log | Proposed |
+| [0010](0010-configuration-distribution.md) | Configuration distribution by authenticated long polling | Accepted |
 
 ## Template
 

@@ -38,11 +38,11 @@ flowchart TB
 
 | Component | Responsibility | Status |
 |---|---|---|
-| Controller manager | Reconciles the custom resources: agent workloads and identities, task Jobs, quarantine NetworkPolicies, status of providers, tool servers, policies and budgets | Available |
+| Controller manager | Reconciles the custom resources: agent workloads and identities, task Jobs, quarantine NetworkPolicies, status of providers, tool servers, policies and budgets; issues and renews the platform's certificates | Available |
 | Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | In development |
 | Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | In development |
 | Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | In development |
-| Server | Distributes compiled configuration to sidecars, holds budget ledgers, brokers credentials, records runs and audit events, serves the API | Planned |
+| Server (`kap-server`) | Distributes configuration and credentials to sidecars; later holds budget ledgers, records runs and audit events and serves the API | Configuration distribution available; other functions planned |
 | Web console and `kubectl` plugin | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
 
 ## Resource model
@@ -132,6 +132,28 @@ Other outbound connections are authorized by host. For TLS connections the host
 is taken from the Server Name Indication of the ClientHello, so no decryption is
 needed. Connections to hosts outside `spec.egress.allowedHosts` are refused and
 recorded.
+
+### Configuration distribution
+
+Each sidecar receives a configuration bundle from the server: its Agent, the
+AgentPolicies that select it, the ModelProviders and ToolServers it uses, and
+the credentials they reference. The sidecar long-polls the server over HTTPS
+with the version of the bundle it enforces; the server answers as soon as the
+version changes, so updates such as a quarantine take effect within seconds.
+
+The sidecar authenticates with a projected service account token issued for the
+`kap-server` audience and bound to its pod. The server validates the token with
+the TokenReview API, verifies that the pod still exists and runs as the expected
+service account, and serves only the bundle of the pod's agent. Credentials
+therefore reach only sidecars of agents granted the corresponding provider or
+server, and they are held only in memory.
+
+A sidecar is not ready, and denies all requests, until it has received a
+bundle. When the server becomes unreachable, it keeps enforcing the last bundle
+it received. The controller issues the certificate authority and the server's
+serving certificate into the `kap-ca` and `kap-tls` Secrets of the platform
+namespace and renews them before they expire. See
+[ADR 0010](adr/0010-configuration-distribution.md).
 
 ## Runs
 

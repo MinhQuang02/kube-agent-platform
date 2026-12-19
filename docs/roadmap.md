@@ -28,7 +28,7 @@ tested increment. Items may move between milestones as the design evolves; the
 
 ## Milestone 3: Server, budgets and recording
 
-- [ ] Configuration distribution to sidecars
+- [x] Configuration distribution to sidecars
 - [ ] Budget ledger with leases and alert thresholds
 - [ ] Run and step recording in PostgreSQL with retention
 - [ ] Tamper-evident audit log with signed checkpoints and verification
