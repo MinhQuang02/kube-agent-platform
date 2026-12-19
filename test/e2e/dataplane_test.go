@@ -204,6 +204,18 @@ func TestDataPlane(t *testing.T) {
 		t.Error("sidecar logs contain the provider key")
 	}
 
+	// The sidecar reports its steps to the server, which records the run and
+	// exposes the steps as metrics.
+	recorded := readRecordedRun(t, ns, "caller", string(pod.UID))
+	for _, want := range []string{
+		`"id":"` + string(pod.UID) + `"`, `"modelCalls":1`, `"egressConnections":1`, `"denials":1`, `"costMicros":22`,
+		`"kind":"ModelCall"`, `"host":"example.com"`, "other namespace: 403",
+	} {
+		if !strings.Contains(recorded, want) {
+			t.Errorf("recorded run lacks %s:\n%s", want, recorded)
+		}
+	}
+
 	// The sidecar reports its steps to the server, which exposes them as
 	// metrics.
 	metrics := scrapeServerMetrics(t, ns)
@@ -219,44 +231,42 @@ func TestDataPlane(t *testing.T) {
 	}
 }
 
-// scrapeServerMetrics reads the server's metrics with a service account that
-// is granted the metrics reader role. The server runs two replicas, so the
-// metrics of both are collected through their pod IPs.
-func scrapeServerMetrics(t *testing.T, ns string) string {
+// bindClusterRole binds a ClusterRole to a new service account in ns,
+// cluster-wide if namespaced is false.
+func bindClusterRole(t *testing.T, ns, sa, role string, namespaced bool) {
 	t.Helper()
 	ctx := context.Background()
-	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "scraper", Namespace: ns}}
-	binding := &rbacv1.ClusterRoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "kap-e2e-scraper-" + ns},
-		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "kap-metrics-reader"},
-		Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: sa.Name, Namespace: ns}},
-	}
-	for _, obj := range []client.Object{sa, binding} {
-		if err := c.Create(ctx, obj); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Cleanup(func() { _ = c.Delete(context.Background(), binding) })
-
-	servers := &corev1.PodList{}
-	if err := c.List(ctx, servers, client.InNamespace("kap-system"), client.MatchingLabels{"app.kubernetes.io/component": "server"}); err != nil {
+	if err := c.Create(ctx, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: sa, Namespace: ns}}); err != nil {
 		t.Fatal(err)
 	}
-	var script strings.Builder
-	script.WriteString(`TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)` + "\n")
-	for i := range servers.Items {
-		fmt.Fprintf(&script, "curl -sS -k -f -H \"Authorization: Bearer $TOKEN\" https://%s:9090/metrics || exit 1\n", servers.Items[i].Status.PodIP)
+	ref := rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role}
+	subjects := []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: sa, Namespace: ns}}
+	if namespaced {
+		if err := c.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: sa, Namespace: ns}, RoleRef: ref, Subjects: subjects}); err != nil {
+			t.Fatal(err)
+		}
+		return
 	}
+	binding := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "kap-e2e-" + sa + "-" + ns}, RoleRef: ref, Subjects: subjects}
+	if err := c.Create(ctx, binding); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Delete(context.Background(), binding) })
+}
 
+// runScript runs a shell script with curl as the service account sa in ns,
+// which is not governed by an agent, until check accepts its output.
+func runScript(t *testing.T, ns, sa, what, script string, check func(out string) error) string {
+	t.Helper()
 	var out string
-	eventually(t, "server metrics to include the agent's steps", func(ctx context.Context) error {
-		name := fmt.Sprintf("scrape-%d", time.Now().UnixNano())
+	eventually(t, what, func(ctx context.Context) error {
 		pod := &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("%s-%d", sa, time.Now().UnixNano()), Namespace: ns},
 			Spec: corev1.PodSpec{
-				ServiceAccountName: sa.Name,
+				ServiceAccountName: sa,
 				RestartPolicy:      corev1.RestartPolicyNever,
-				Containers:         []corev1.Container{container(curlImage, "sh", "-c", script.String())},
+				Containers: []corev1.Container{container(curlImage, "sh", "-c",
+					"TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\n"+script)},
 			},
 		}
 		if err := c.Create(ctx, pod); err != nil {
@@ -271,20 +281,63 @@ func scrapeServerMetrics(t *testing.T, ns string) string {
 				break
 			}
 		}
-		logs, err := podLogs(ctx, ns, name, "agent")
+		logs, err := podLogs(ctx, ns, pod.Name, "agent")
 		if err != nil {
 			return err
 		}
 		if pod.Status.Phase != corev1.PodSucceeded {
-			return fmt.Errorf("scrape pod %s: %s", pod.Status.Phase, logs)
+			return fmt.Errorf("script pod %s: %s", pod.Status.Phase, logs)
 		}
 		out = logs
-		if !strings.Contains(logs, fmt.Sprintf(`kap_runs_completed_total{agent="caller",namespace=%q}`, ns)) {
+		return check(logs)
+	})
+	return out
+}
+
+// scrapeServerMetrics reads the server's metrics with a service account that
+// is granted the metrics reader role. The server runs two replicas, so the
+// metrics of both are collected through their pod IPs.
+func scrapeServerMetrics(t *testing.T, ns string) string {
+	t.Helper()
+	bindClusterRole(t, ns, "scraper", "kap-metrics-reader", false)
+	servers := &corev1.PodList{}
+	if err := c.List(context.Background(), servers, client.InNamespace("kap-system"),
+		client.MatchingLabels{"app.kubernetes.io/component": "server"}); err != nil {
+		t.Fatal(err)
+	}
+	var script strings.Builder
+	for i := range servers.Items {
+		fmt.Fprintf(&script, "curl -sS -k -f -H \"Authorization: Bearer $TOKEN\" https://%s:9090/metrics || exit 1\n", servers.Items[i].Status.PodIP)
+	}
+	return runScript(t, ns, "scraper", "server metrics to include the agent's steps", script.String(), func(out string) error {
+		if !strings.Contains(out, fmt.Sprintf(`kap_runs_completed_total{agent="caller",namespace=%q}`, ns)) {
 			return fmt.Errorf("the run of the agent is not reported yet")
 		}
 		return nil
 	})
-	return out
+}
+
+// readRecordedRun reads a run from the server's API as a user that holds the
+// built-in view role in the namespace.
+func readRecordedRun(t *testing.T, ns, agent, runID string) string {
+	t.Helper()
+	bindClusterRole(t, ns, "viewer", "view", true)
+	api := "https://kap-server.kap-system.svc/v1/namespaces/" + ns
+	script := fmt.Sprintf(`set -e
+curl -sS -k -f -H "Authorization: Bearer $TOKEN" "%[1]s/runs?agent=%[2]s"
+echo
+curl -sS -k -f -H "Authorization: Bearer $TOKEN" "%[1]s/agents/%[2]s/runs/%[3]s"
+echo
+# Access to another namespace is denied.
+code=$(curl -sS -k -o /dev/null -w '%%{http_code}' -H "Authorization: Bearer $TOKEN" "https://kap-server.kap-system.svc/v1/namespaces/kap-system/runs")
+echo "other namespace: $code"
+`, api, agent, runID)
+	return runScript(t, ns, "viewer", "the run to be recorded", script, func(out string) error {
+		if !strings.Contains(out, `"kind":"RunEnded"`) {
+			return fmt.Errorf("the run is not recorded completely yet: %s", out)
+		}
+		return nil
+	})
 }
 
 func TestAdmissionRejectsBypass(t *testing.T) {

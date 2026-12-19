@@ -163,6 +163,7 @@ func (p *Proxy) resolveRun(h http.Header, s *config.Snapshot) runRef {
 
 func (p *Proxy) newStep(s *config.Snapshot, kind event.Kind, start time.Time) *event.Step {
 	return &event.Step{
+		ID:        randomID(),
 		Time:      start,
 		Kind:      kind,
 		Namespace: s.Agent.Namespace,

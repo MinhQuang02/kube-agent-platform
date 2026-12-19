@@ -111,14 +111,22 @@ func TestEventsHandlerRejections(t *testing.T) {
 	}
 }
 
-func TestRecordersJoinsErrors(t *testing.T) {
-	ok, failing := &memoryRecorder{}, &memoryRecorder{err: errors.New("down")}
-	err := Recorders{failing, ok}.Record(context.Background(), []event.Step{{Kind: event.KindEgress}})
-	if err == nil {
+func TestRecordersStopAtFirstError(t *testing.T) {
+	first, later := &memoryRecorder{}, &memoryRecorder{}
+	steps := []event.Step{{Kind: event.KindEgress}}
+	if err := (Recorders{first, later}).Record(context.Background(), steps); err != nil {
+		t.Fatal(err)
+	}
+	if len(first.steps) != 1 || len(later.steps) != 1 {
+		t.Error("events did not reach every recorder")
+	}
+
+	failing, skipped := &memoryRecorder{err: errors.New("down")}, &memoryRecorder{}
+	if err := (Recorders{failing, skipped}).Record(context.Background(), steps); err == nil {
 		t.Error("error of a recorder was lost")
 	}
-	if len(ok.steps) != 1 {
-		t.Error("a failing recorder stopped the others")
+	if len(skipped.steps) != 0 {
+		t.Error("a recorder after a failing one received the batch, which the sidecar will send again")
 	}
 }
 

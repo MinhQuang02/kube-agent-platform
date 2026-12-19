@@ -42,7 +42,7 @@ flowchart TB
 | Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | Available |
 | Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | Available |
 | Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | Available |
-| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events and exposes agent metrics; later holds budget ledgers, records runs and audit events and serves the API | Configuration distribution and metrics available; other functions planned |
+| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them through its API; later holds budget ledgers and the audit log | Configuration distribution, metrics and run recording available; other functions planned |
 | Web console and `kubectl` plugin | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
 
 ## Resource model
@@ -195,10 +195,18 @@ buffer events in memory while the server is unreachable and drop the oldest
 when the buffer is full; event delivery never delays the agent's requests.
 
 The server derives Prometheus metrics from the events; see the
-[metrics reference](reference/metrics.md). In addition, the server will:
+[metrics reference](reference/metrics.md). When connected to PostgreSQL, it
+also records every step and maintains a summary of each run: its time span,
+step counts by kind, denials, tokens and cost. Steps are stored in daily
+partitions that are dropped after the retention period, and steps carry IDs, so
+a batch that a sidecar delivers again after a failure is recorded once. Users
+read runs through the server's API, which authorizes them with the cluster's
+RBAC rules on the `agents/runs` subresource; see the
+[API reference](reference/api.md) and
+[ADR 0011](adr/0011-runs-api-authorization.md).
 
-- store runs and steps in PostgreSQL, partitioned by time and pruned by a
-  retention policy;
+In addition, the server will:
+
 - chain audit records per agent with cryptographic hashes and periodically sign
   checkpoints, so that modification or deletion of records is detectable;
 - export spans that follow the OpenTelemetry semantic conventions for

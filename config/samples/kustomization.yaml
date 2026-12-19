@@ -10,3 +10,4 @@ resources:
   - agentpolicy.yaml
   - agentbudget.yaml
   - quickstart.yaml
+  - egress.yaml

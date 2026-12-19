@@ -1,0 +1,20 @@
+# A single-instance PostgreSQL for development and evaluation. Its data is
+# lost when the pod is deleted. Use a managed or operator-run PostgreSQL in
+# production and store its connection string in the kap-database Secret.
+#
+#   kubectl apply -k config/postgres
+#   kubectl -n kap-system rollout restart deployment/kap-server
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kap-system
+resources:
+  - postgres.yaml
+secretGenerator:
+  - name: kap-database
+    literals:
+      - url=postgres://kap:kap@kap-postgres.kap-system.svc:5432/kap?sslmode=disable
+  - name: kap-postgres
+    literals:
+      - password=kap
+generatorOptions:
+  disableNameSuffixHash: true

@@ -70,9 +70,15 @@ func writeBundle(t *testing.T, path, version, quarantine, baseURL string) {
 	if err := os.WriteFile(tmp, fmt.Appendf(nil, bundleTemplate, version, quarantine, baseURL), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		t.Fatal(err)
+	// On Windows, replacing a file fails while the poller has it open.
+	var err error
+	for range 50 {
+		if err = os.Rename(tmp, path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
+	t.Fatal(err)
 }
 
 func eventually(t *testing.T, what string, cond func() bool) {

@@ -1,0 +1,41 @@
+# A runnable Task agent that may connect to kubernetes.io only. Its first
+# request is allowed; the second, to a host it is not granted, is refused by
+# the sidecar. Both appear as steps of the run.
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: fetcher
+spec:
+  mode: Task
+  owner: quickstart
+  egress:
+    allowedHosts: ["kubernetes.io"]
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: curlimages/curl:8.17.0
+            command:
+              - sh
+              - -c
+              - |
+                curl -sS -o /dev/null -w "kubernetes.io: %{http_code}\n" https://kubernetes.io
+                curl -sS -o /dev/null -m 10 https://example.com || echo "example.com: refused"
+            securityContext:
+              allowPrivilegeEscalation: false
+              runAsNonRoot: true
+              runAsUser: 65532
+              capabilities:
+                drop: ["ALL"]
+              seccompProfile:
+                type: RuntimeDefault
+  limits:
+    maxDuration: 2m
+---
+apiVersion: kap.dev/v1alpha1
+kind: AgentTask
+metadata:
+  name: fetch
+spec:
+  agent: fetcher

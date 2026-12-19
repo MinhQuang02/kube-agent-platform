@@ -27,6 +27,14 @@ spec:
             - --address=:8443
             - --health-probe-bind-address=:8081
             - --metrics-bind-address=:9090
+          env:
+            # Runs and steps are recorded if the kap-database Secret exists.
+            - name: KAP_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: kap-database
+                  key: url
+                  optional: true
           ports:
             - name: https
               containerPort: 8443
