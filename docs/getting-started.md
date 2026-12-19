@@ -189,6 +189,31 @@ kubectl get agentsummaries
 
 See the [records API reference](reference/api.md).
 
+## Record runtime events
+
+With [Tetragon](https://tetragon.io) installed, the platform also records the
+programs that agents execute, the connections they open and the credential
+files they read. Install Tetragon and the node agent:
+
+```sh
+helm repo add cilium https://helm.cilium.io
+helm install tetragon cilium/tetragon --namespace kube-system --wait
+kubectl apply --server-side -k "https://github.com/MinhQuang02/kube-agent-platform/config/tetragon?ref=main"
+kubectl -n kap-node rollout status daemonset/kap-node-agent
+```
+
+Run the egress task again and show its run: the timeline now holds a
+`ProcessExec` and a `NetworkConnect` step for each `curl` command, next to the
+allowed and the denied egress steps:
+
+```sh
+kubectl delete agenttask fetch
+kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/main/config/samples/egress.yaml
+kubectl kap runs show <run ID>
+```
+
+See the [runtime events reference](reference/runtime-events.md).
+
 ## Clean up
 
 ```sh

@@ -10,6 +10,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
@@ -167,4 +168,41 @@ func (m *Manager) newSecret(name string, typ corev1.SecretType, data map[string]
 		Type: typ,
 		Data: data,
 	}
+}
+
+// CABundleConfigMapName is the ConfigMap that publishes the certificate
+// authority's certificate, in KeyCACert, to clients that do not receive it
+// at injection, such as node agents.
+const CABundleConfigMapName = "kap-server-ca"
+
+// PublishCA writes the certificate authority's certificate to the CA bundle
+// ConfigMap.
+func (m *Manager) PublishCA(ctx context.Context, caCert []byte) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		cm := &corev1.ConfigMap{}
+		err := m.Client.Get(ctx, types.NamespacedName{Namespace: m.Namespace, Name: CABundleConfigMapName}, cm)
+		if apierrors.IsNotFound(err) {
+			cm = &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: CABundleConfigMapName, Namespace: m.Namespace,
+					Labels: map[string]string{kapv1alpha1.LabelManagedBy: kapv1alpha1.ManagedByValue}},
+				Data: map[string]string{KeyCACert: string(caCert)},
+			}
+			err = m.Client.Create(ctx, cm)
+			if apierrors.IsAlreadyExists(err) {
+				return apierrors.NewConflict(corev1.Resource("configmaps"), cm.Name, err)
+			}
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		if cm.Data[KeyCACert] == string(caCert) {
+			return nil
+		}
+		if cm.Data == nil {
+			cm.Data = map[string]string{}
+		}
+		cm.Data[KeyCACert] = string(caCert)
+		return m.Client.Update(ctx, cm)
+	})
 }

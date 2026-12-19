@@ -27,6 +27,7 @@ jobs:
           - component: sidecar
           - component: init
             target: init
+          - component: node-agent
     env:
       IMAGE: ghcr.io/minhquang02/kap-${{ matrix.component }}
     steps:

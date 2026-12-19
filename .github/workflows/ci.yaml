@@ -167,6 +167,15 @@ jobs:
           push: false
           cache-from: type=gha,scope=init
           cache-to: type=gha,mode=max,scope=init
+      - name: Build multi-architecture node agent image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: BINARY=node-agent
+          push: false
+          cache-from: type=gha,scope=node-agent
+          cache-to: type=gha,mode=max,scope=node-agent
 
   e2e:
     name: End-to-end tests
@@ -271,3 +280,98 @@ jobs:
             echo "--- sidecar logs of $pod"
             kubectl -n "${pod%%/*}" logs "${pod##*/}" -c kap-sidecar --tail=100 || true
           done
+
+  e2e-runtime:
+    name: End-to-end tests (runtime events)
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    env:
+      CONTROLLER_IMG: ghcr.io/minhquang02/kap-controller:e2e
+      SERVER_IMG: ghcr.io/minhquang02/kap-server:e2e
+      SIDECAR_IMG: ghcr.io/minhquang02/kap-sidecar:e2e
+      INIT_IMG: ghcr.io/minhquang02/kap-init:e2e
+      NODE_AGENT_IMG: ghcr.io/minhquang02/kap-node-agent:e2e
+      TETRAGON_VERSION: 1.8.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build controller image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-args: BINARY=controller
+          tags: ${{ env.CONTROLLER_IMG }}
+          load: true
+          cache-from: type=gha,scope=controller
+      - name: Build server image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-args: BINARY=server
+          tags: ${{ env.SERVER_IMG }}
+          load: true
+          cache-from: type=gha,scope=server
+      - name: Build sidecar image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-args: BINARY=sidecar
+          tags: ${{ env.SIDECAR_IMG }}
+          load: true
+          cache-from: type=gha,scope=sidecar
+      - name: Build init image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: init
+          build-args: BINARY=init
+          tags: ${{ env.INIT_IMG }}
+          load: true
+          cache-from: type=gha,scope=init
+      - name: Build node agent image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-args: BINARY=node-agent
+          tags: ${{ env.NODE_AGENT_IMG }}
+          load: true
+          cache-from: type=gha,scope=node-agent
+      - name: Create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: kap-e2e-runtime
+      - name: Load images into kind
+        run: kind load docker-image "$CONTROLLER_IMG" "$SERVER_IMG" "$SIDECAR_IMG" "$INIT_IMG" "$NODE_AGENT_IMG" --name kap-e2e-runtime
+      - name: Install Tetragon
+        run: |
+          helm repo add cilium https://helm.cilium.io
+          helm install tetragon cilium/tetragon --version "$TETRAGON_VERSION" --namespace kube-system --wait --timeout 6m
+      - name: Deploy platform
+        run: |
+          make deploy CONTROLLER_IMG="$CONTROLLER_IMG" SERVER_IMG="$SERVER_IMG" SIDECAR_IMG="$SIDECAR_IMG" INIT_IMG="$INIT_IMG"
+          kubectl apply -k config/postgres
+          kubectl -n kap-system rollout status deployment/kap-postgres --timeout=180s
+          kubectl -n kap-system rollout restart deployment/kap-server
+          kubectl -n kap-system rollout status deployment/kap-controller --timeout=180s
+          kubectl -n kap-system rollout status deployment/kap-server --timeout=180s
+          kubectl wait --for=condition=Available apiservice/v1alpha1.records.kap.dev --timeout=120s
+          make deploy-tetragon NODE_AGENT_IMG="$NODE_AGENT_IMG"
+          kubectl -n kap-node rollout status daemonset/kap-node-agent --timeout=180s
+      - name: Run end-to-end tests
+        env:
+          KAP_E2E_TETRAGON: "1"
+        run: go test ./test/e2e/... -tags e2e -v -count=1 -timeout 15m -run TestRuntimeEvents
+      - name: Collect diagnostics
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide
+          kubectl get tracingpolicies -o yaml
+          kubectl -n kube-system logs daemonset/tetragon -c tetragon --tail=200
+          kubectl -n kap-node logs daemonset/kap-node-agent --tail=200
+          kubectl -n kap-system logs deployment/kap-server --tail=200
+          kubectl -n kap-system logs deployment/kap-controller --tail=200

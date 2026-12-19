@@ -39,7 +39,9 @@ type Run struct {
 	Steps []event.Step `json:"steps,omitempty"`
 }
 
-// RunSummary counts the steps of a run and totals their usage.
+// RunSummary counts the steps of a run and totals their usage. Steps count
+// the run's governed requests; runtime events observed in the run's pod are
+// counted apart.
 type RunSummary struct {
 	Steps             int64 `json:"steps"`
 	ModelCalls        int64 `json:"modelCalls"`
@@ -51,6 +53,9 @@ type RunSummary struct {
 	// CostMicros is the cost of the run's model calls in millionths of a US
 	// dollar.
 	CostMicros int64 `json:"costMicros"`
+	// RuntimeEvents counts the process executions, network connections and
+	// file accesses observed in the run's pod.
+	RuntimeEvents int64 `json:"runtimeEvents,omitempty"`
 }
 
 // RunList is a page of runs, most recently started first.

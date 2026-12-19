@@ -42,6 +42,7 @@ All agent metrics carry the `namespace` and `agent` labels.
 | `kap_run_cost_dollars` | Histogram | | Cost of completed runs in US dollars. |
 | `kap_run_steps` | Histogram | | Number of steps of completed runs. |
 | `kap_agent_last_event_timestamp_seconds` | Gauge | | Time of the most recent step event of the agent. |
+| `kap_runtime_events_total` | Counter | `kind` | [Runtime events](runtime-events.md) observed in the agent's containers: `ProcessExec`, `NetworkConnect`, `FileAccess`. They are not counted in `kap_steps_total`. |
 
 Requests denied before they reach an upstream, and egress connections, are not
 included in `kap_step_duration_seconds`.
@@ -59,6 +60,17 @@ per-agent budgets.
 | `kap_budget_limit` | Gauge | `namespace`, `budget`, `subject`, `dimension` | Limit per period; `subject` is empty. |
 
 Every server replica exposes the same values, so aggregate them with `max`.
+
+## Runtime event metrics
+
+The server counts runtime events from node agents that it did not record:
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `kap_runtime_events_rejected_total` | Counter | `reason` | Rejected runtime events: `unknown_pod`, `unknown_agent`, `other_node`, `unknown_container` or `invalid_kind`. |
+
+Node agents expose their own metrics on port `9090`; see the
+[runtime events reference](runtime-events.md#node-agent).
 
 ## Trace export metrics
 

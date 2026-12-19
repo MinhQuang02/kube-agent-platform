@@ -101,6 +101,18 @@ Kubernetes API, so they can be listed like other resources:
 kubectl get runs.records.kap.dev -n team-a -l kap.dev/agent=triage
 ```
 
+### Runtime events
+
+The sidecar sees an agent's network requests, but not what happens inside its
+container. On clusters that run Tetragon, the optional node agent adds
+**runtime events** to the record: the programs an agent executes, the network
+connections it opens, and its reads of credentials such as mounted Secrets and
+service account tokens. Runtime events of task and scheduled agents appear in
+the timeline of their run, between the model and tool calls that led to them.
+Service agents handle many runs in one pod, so their runtime events are
+recorded for the agent and pod. See the
+[runtime events reference](reference/runtime-events.md).
+
 ### Audit log
 
 The recorded steps of each agent form an append-only **audit chain**: every

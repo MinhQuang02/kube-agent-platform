@@ -43,11 +43,11 @@ INSERT INTO kap_agent_hourly AS h (namespace, agent, hour, runs_ended, steps, mo
     input_tokens, output_tokens, cost_micros, last_step_at)
 SELECT namespace, agent, date_trunc('hour', time, 'UTC'),
     count(*) FILTER (WHERE kind = 'RunEnded'),
-    count(*) FILTER (WHERE kind <> 'RunEnded'),
+    count(*) FILTER (WHERE kind IN ` + governedKinds + `),
     count(*) FILTER (WHERE kind = 'ModelCall'),
     count(*) FILTER (WHERE kind = 'ToolCall'),
     count(*) FILTER (WHERE kind = 'Egress'),
-    count(*) FILTER (WHERE kind <> 'RunEnded' AND NOT allowed),
+    count(*) FILTER (WHERE kind IN ` + governedKinds + ` AND NOT allowed),
     coalesce(sum((data->'usage'->>'inputTokens')::bigint), 0),
     coalesce(sum((data->'usage'->>'outputTokens')::bigint), 0),
     coalesce(sum((data->'usage'->>'costMicros')::bigint), 0),

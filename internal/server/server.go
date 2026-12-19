@@ -13,6 +13,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/types"
 	toolscache "k8s.io/client-go/tools/cache"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
@@ -70,6 +71,9 @@ type Options struct {
 	CheckpointInterval time.Duration
 	// Namespace is the platform's namespace.
 	Namespace string
+	// NodeAgent is the service account of node agents, which may report
+	// runtime events. Runtime events are not accepted if it is empty.
+	NodeAgent types.NamespacedName
 	// AccessReviews authorizes users of the records API, which is served
 	// only if it is set.
 	AccessReviews AccessReviewer
@@ -124,6 +128,14 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 	})
 	if o.Recorder != nil {
 		mux.Handle(EventsPath, &EventsHandler{Auth: auth, Pods: pods, Recorder: o.Recorder, Logger: o.Logger})
+		if o.NodeAgent.Name != "" {
+			runtime := &RuntimeEventsHandler{Auth: auth, NodeAgent: o.NodeAgent, Reader: mgr.GetClient(),
+				APIReader: mgr.GetAPIReader(), Recorder: o.Recorder, Logger: o.Logger}
+			if o.Metrics != nil {
+				runtime.RegisterMetrics(o.Metrics)
+			}
+			mux.Handle(RuntimeEventsPath, runtime)
+		}
 	}
 	mux.Handle(LeasesPath, &LeasesHandler{Auth: auth, Pods: pods, Reader: mgr.GetClient(), Ledger: o.Ledger, Logger: o.Logger})
 	if o.Ledger != nil {

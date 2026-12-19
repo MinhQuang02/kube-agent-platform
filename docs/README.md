@@ -10,6 +10,7 @@
 - [Metrics reference](reference/metrics.md): agent metrics, recording rules and alerts
 - [Tracing reference](reference/tracing.md): OpenTelemetry export of runs, span model and trace context
 - [SLO reference](reference/slos.md): service level objectives, generated rules and burn rate alerts
+- [Runtime events reference](reference/runtime-events.md): process, network and file events of agent containers from Tetragon
 - [Records API reference](reference/api.md): recorded runs and audit chains, authorization and database setup
 - [kubectl plugin reference](reference/kubectl-plugin.md): installation and commands of `kubectl kap`
 

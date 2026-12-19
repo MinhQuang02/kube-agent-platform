@@ -194,3 +194,34 @@ func TestAuditKeys(t *testing.T) {
 		t.Error("invalid key accepted")
 	}
 }
+
+func TestPublishCA(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	ctx := context.Background()
+	m := newManager(c, time.Now())
+	read := func() string {
+		t.Helper()
+		cm := &corev1.ConfigMap{}
+		if err := c.Get(ctx, types.NamespacedName{Namespace: "kap-system", Name: CABundleConfigMapName}, cm); err != nil {
+			t.Fatal(err)
+		}
+		return cm.Data[KeyCACert]
+	}
+	if err := m.PublishCA(ctx, []byte("first")); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "first" {
+		t.Errorf("published %q", got)
+	}
+	if err := m.PublishCA(ctx, []byte("first")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.PublishCA(ctx, []byte("rotated")); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "rotated" {
+		t.Errorf("published %q after rotation", got)
+	}
+}

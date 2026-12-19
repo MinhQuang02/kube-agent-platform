@@ -32,8 +32,8 @@ import (
 // CertificateRotator keeps the platform's certificates and keys valid and
 // distributes them: it renews the certificate authority and serving
 // certificate in their Secrets, writes the serving certificate for the webhook
-// server, keeps the CA bundle of the webhook configurations current, and
-// provisions the audit signing key. It runs in every replica, since every
+// server, publishes the CA certificate in a ConfigMap, keeps the CA bundle of
+// the webhook configurations current, and provisions the audit signing key. It runs in every replica, since every
 // replica serves webhooks.
 type CertificateRotator struct {
 	Certs *certs.Manager
@@ -84,7 +84,8 @@ func (r *CertificateRotator) Sync(ctx context.Context) error {
 	if r.AuditKeys != nil {
 		_, auditErr = r.AuditKeys.Ensure(ctx)
 	}
-	return errors.Join(r.patchMutating(ctx, ca), r.patchValidating(ctx, ca), r.patchAPIService(ctx, ca), auditErr)
+	return errors.Join(r.Certs.PublishCA(ctx, ca), r.patchMutating(ctx, ca), r.patchValidating(ctx, ca),
+		r.patchAPIService(ctx, ca), auditErr)
 }
 
 // APIServiceGVK is the kind of aggregated API registrations, which are handled

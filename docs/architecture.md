@@ -22,9 +22,12 @@ flowchart TB
         agent[Agent container]
         sidecar[kap-sidecar<br/>data plane]
     end
+    subgraph node [Each node, optional]
+        tetragon[Tetragon]
+        nodeagent[kap-node-agent]
+    end
     kube[(Kubernetes API)]
     db[(PostgreSQL)]
-    tetragon[Tetragon<br/>optional]
 
     controller <--> kube
     controller -- "inject" --> pod
@@ -32,7 +35,8 @@ flowchart TB
     ui --> server
     agent -- "all TCP traffic" --> sidecar
     sidecar <-- "policies, limits, credentials,<br/>budget leases, events" --> server
-    tetragon -- "runtime events" --> server
+    tetragon -- "exec, connect,<br/>file events" --> nodeagent
+    nodeagent -- "runtime events" --> server
     sidecar --> ext[Model providers, MCP servers, allowed hosts]
 ```
 
@@ -42,7 +46,8 @@ flowchart TB
 | Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | Available |
 | Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | Available |
 | Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | Available |
-| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them, with summaries and access graphs of the fleet, as the aggregated `records.kap.dev` API; exports runs as OpenTelemetry traces; allocates budget leases from its ledger; chains recorded steps into a signed audit log | Available |
+| Node agent (`kap-node-agent`) | Optional DaemonSet for clusters that run Tetragon: reports the process executions, network connections and file accesses observed in governed pods | Available |
+| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events and runtime events, exposes agent metrics, records runs and serves them, with summaries and access graphs of the fleet, as the aggregated `records.kap.dev` API; exports runs as OpenTelemetry traces; allocates budget leases from its ledger; chains recorded steps into a signed audit log | Available |
 | `kubectl kap` plugin | Run lists and timelines, run stop, suspend and quarantine, audit export and verification | Available |
 | Web console | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
 
@@ -275,9 +280,22 @@ By default only metadata is recorded: models, tools, token counts, decisions and
 timings. Recording of prompts, completions and tool arguments is enabled per
 agent with `spec.observability.payloadCapture: Full` and is subject to redaction.
 
-When Tetragon is installed, the server also ingests process, file and network
-events of governed pods and attaches them to runs. For task and scheduled agents
-the correlation is exact, because each pod executes one run.
+### Runtime events
+
+On clusters that run Tetragon, the optional node agent records what agents do
+inside their containers. It follows Tetragon's JSON export on its node and
+keeps the program executions of governed pods, and the network connections
+and credential and system file accesses traced by the platform's
+`kap-agent-runtime` TracingPolicy. It sends them in batches to the server,
+authenticated as the node agent's service account. The server accepts events
+only for governed pods on the caller's node and attributes them to the pod's
+agent: for task and scheduled agents to the pod's run, since each pod executes
+one run, and for service agents to the pod. Runtime events are recorded as
+steps of the kinds `ProcessExec`, `NetworkConnect` and `FileAccess`, so they
+appear in run timelines, audit chains and traces, but they are counted apart
+from the governed requests that run limits and SLOs measure. See the
+[runtime events reference](reference/runtime-events.md) and
+[ADR 0016](adr/0016-runtime-events.md).
 
 ## Security model
 
@@ -295,4 +313,6 @@ prompt injection, or compromised. The design therefore:
 
 The controller and server run with the minimum RBAC permissions they need, as
 non-root users with read-only root filesystems, in a namespace that enforces the
-`restricted` Pod Security Standard.
+`restricted` Pod Security Standard. The optional node agent reads Tetragon's
+root-owned export files, so it runs as root, without capabilities and with a
+read-only root filesystem, in a separate namespace.

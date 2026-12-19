@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kap-node-agent
+  namespace: kap-node
+  labels:
+    app.kubernetes.io/component: node-agent
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: node-agent
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 10%
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: node-agent
+    spec:
+      serviceAccountName: kap-node-agent
+      # Agents may run on any node, including tainted ones.
+      tolerations:
+        - operator: Exists
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: node-agent
+          image: node-agent:latest
+          args:
+            - --export-file=/var/run/cilium/tetragon/tetragon.log
+            - --server-url=https://kap-server.kap-system.svc
+            - --ca-configmap=kap-system/kap-server-ca
+            - --token-file=/var/run/secrets/kap.dev/token
+          ports:
+            - name: metrics
+              containerPort: 9090
+          securityContext:
+            # Tetragon's export files are readable by root only. The agent
+            # holds no capabilities and cannot write to its file system.
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: tetragon-export
+              mountPath: /var/run/cilium/tetragon
+              readOnly: true
+            - name: kap-token
+              mountPath: /var/run/secrets/kap.dev
+              readOnly: true
+      volumes:
+        - name: tetragon-export
+          hostPath:
+            path: /var/run/cilium/tetragon
+            type: DirectoryOrCreate
+        # Authenticates the agent to the server, which accepts runtime events
+        # from this service account for pods on the agent's own node.
+        - name: kap-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: kap-server
+                  expirationSeconds: 3600
+                  path: token
+      terminationGracePeriodSeconds: 10

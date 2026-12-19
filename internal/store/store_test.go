@@ -299,7 +299,50 @@ func TestOpenIsIdempotent(t *testing.T) {
 	if err := s.pool.QueryRow(context.Background(), `SELECT count(*) FROM kap_schema_migrations`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 6 {
+	if versions != 7 {
 		t.Errorf("migrations recorded = %d", versions)
+	}
+}
+
+func TestRecordCountsRuntimeEventsApart(t *testing.T) {
+	s := testStore(t, func() time.Time { return base.Add(time.Minute) })
+	ctx := context.Background()
+	runtime := func(id string, kind event.Kind, at time.Time) event.Step {
+		return event.Step{ID: id, Time: at, Kind: kind, Namespace: "team-a", Agent: "builder", Mode: "Task", RunID: "pod-uid",
+			Pod: "builder-x", Decision: event.Decision{Allowed: true}, Process: &event.Process{Binary: "/bin/sh"}}
+	}
+	call := model("s1", "pod-uid", base.Add(time.Second), 1000)
+	call.Agent = "builder"
+	steps := []event.Step{
+		runtime("rt-1", event.KindProcessExec, base),
+		call,
+		runtime("rt-2", event.KindNetworkConnect, base.Add(2*time.Second)),
+		runtime("rt-3", event.KindFileAccess, base.Add(3*time.Second)),
+	}
+	if err := s.Record(ctx, steps); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.GetRun(ctx, "team-a", "builder", "pod-uid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Steps != 1 || r.ModelCalls != 1 || r.RuntimeEvents != 3 || r.Denials != 0 {
+		t.Errorf("run = %+v", r)
+	}
+	// The run starts with its pod's first process.
+	if !r.StartedAt.Equal(base) || !r.LastStepAt.Equal(base.Add(3*time.Second)) {
+		t.Errorf("times = %v %v", r.StartedAt, r.LastStepAt)
+	}
+	recorded, err := s.Steps(ctx, r, 0)
+	if err != nil || len(recorded) != 4 || recorded[0].Process == nil || recorded[0].Process.Binary != "/bin/sh" {
+		t.Errorf("steps = %+v, %v", recorded, err)
+	}
+
+	activity, err := s.RecentActivity(ctx, "team-a", "builder")
+	if err != nil || len(activity) != 1 {
+		t.Fatalf("activity = %+v, %v", activity, err)
+	}
+	if day := activity[0].Day; day.Steps != 1 || day.ModelCalls != 1 {
+		t.Errorf("activity counts runtime events as steps: %+v", day)
 	}
 }
