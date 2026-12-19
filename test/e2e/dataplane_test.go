@@ -9,9 +9,11 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
@@ -201,6 +203,88 @@ func TestDataPlane(t *testing.T) {
 	if strings.Contains(sidecarLogs, providerKey) {
 		t.Error("sidecar logs contain the provider key")
 	}
+
+	// The sidecar reports its steps to the server, which exposes them as
+	// metrics.
+	metrics := scrapeServerMetrics(t, ns)
+	for _, want := range []string{
+		fmt.Sprintf(`kap_steps_total{agent="caller",decision="allowed",kind="ModelCall",namespace=%q} 1`, ns),
+		fmt.Sprintf(`kap_denials_total{agent="caller",kind="Egress",namespace=%q,source="Capability"} 1`, ns),
+		fmt.Sprintf(`kap_model_cost_dollars_total{agent="caller",model="mock-1",namespace=%q,provider="mock"} 2.2e-05`, ns),
+		fmt.Sprintf(`kap_runs_completed_total{agent="caller",namespace=%q} 1`, ns),
+	} {
+		if !strings.Contains(metrics, want) {
+			t.Errorf("server metrics lack %s", want)
+		}
+	}
+}
+
+// scrapeServerMetrics reads the server's metrics with a service account that
+// is granted the metrics reader role. The server runs two replicas, so the
+// metrics of both are collected through their pod IPs.
+func scrapeServerMetrics(t *testing.T, ns string) string {
+	t.Helper()
+	ctx := context.Background()
+	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "scraper", Namespace: ns}}
+	binding := &rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "kap-e2e-scraper-" + ns},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "kap-metrics-reader"},
+		Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: sa.Name, Namespace: ns}},
+	}
+	for _, obj := range []client.Object{sa, binding} {
+		if err := c.Create(ctx, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { _ = c.Delete(context.Background(), binding) })
+
+	servers := &corev1.PodList{}
+	if err := c.List(ctx, servers, client.InNamespace("kap-system"), client.MatchingLabels{"app.kubernetes.io/component": "server"}); err != nil {
+		t.Fatal(err)
+	}
+	var script strings.Builder
+	script.WriteString(`TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)` + "\n")
+	for i := range servers.Items {
+		fmt.Fprintf(&script, "curl -sS -k -f -H \"Authorization: Bearer $TOKEN\" https://%s:9090/metrics || exit 1\n", servers.Items[i].Status.PodIP)
+	}
+
+	var out string
+	eventually(t, "server metrics to include the agent's steps", func(ctx context.Context) error {
+		name := fmt.Sprintf("scrape-%d", time.Now().UnixNano())
+		pod := &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+			Spec: corev1.PodSpec{
+				ServiceAccountName: sa.Name,
+				RestartPolicy:      corev1.RestartPolicyNever,
+				Containers:         []corev1.Container{container(curlImage, "sh", "-c", script.String())},
+			},
+		}
+		if err := c.Create(ctx, pod); err != nil {
+			return err
+		}
+		defer func() { _ = c.Delete(context.Background(), pod) }()
+		for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(interval) {
+			if err := c.Get(ctx, client.ObjectKeyFromObject(pod), pod); err != nil {
+				return err
+			}
+			if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+				break
+			}
+		}
+		logs, err := podLogs(ctx, ns, name, "agent")
+		if err != nil {
+			return err
+		}
+		if pod.Status.Phase != corev1.PodSucceeded {
+			return fmt.Errorf("scrape pod %s: %s", pod.Status.Phase, logs)
+		}
+		out = logs
+		if !strings.Contains(logs, fmt.Sprintf(`kap_runs_completed_total{agent="caller",namespace=%q}`, ns)) {
+			return fmt.Errorf("the run of the agent is not reported yet")
+		}
+		return nil
+	})
+	return out
 }
 
 func TestAdmissionRejectsBypass(t *testing.T) {

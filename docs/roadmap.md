@@ -29,12 +29,13 @@ tested increment. Items may move between milestones as the design evolves; the
 ## Milestone 3: Server, budgets and recording
 
 - [x] Configuration distribution to sidecars
-- [ ] Run kill switch for individual runs
+- [x] Run kill switch for individual runs
 - [ ] Budget ledger with leases and alert thresholds
 - [ ] Run and step recording in PostgreSQL with retention
 - [ ] Tamper-evident audit log with signed checkpoints and verification
 - [ ] OpenTelemetry export following the generative AI semantic conventions
-- [ ] Prometheus metrics, SLOs and alerting rules
+- [x] Prometheus metrics and alerting rules derived from step events
+- [ ] SLOs declared per agent
 
 ## Milestone 4: Fleet visibility
 

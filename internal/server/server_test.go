@@ -210,6 +210,21 @@ func TestBundleBuilder(t *testing.T) {
 		t.Error("version did not change with the agent")
 	}
 
+	// Stop annotations become stopped runs.
+	_ = c.Get(ctx, types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent)
+	agent.Annotations[kapv1alpha1.AnnotationStopRunPrefix+"run-1"] = "runaway refunds"
+	agent.Annotations[kapv1alpha1.AnnotationStopRunPrefix+"run-2"] = ""
+	if err := c.Update(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	stopped, _ := b.Build(ctx, "team-a", "triage")
+	if len(stopped.StoppedRuns) != 2 || stopped.StoppedRuns["run-1"] != "runaway refunds" || stopped.StoppedRuns["run-2"] == "" {
+		t.Errorf("stopped runs = %v", stopped.StoppedRuns)
+	}
+	if stopped.Agent.Annotations != nil {
+		t.Error("annotations were copied into the bundle")
+	}
+
 	if _, err := b.Build(ctx, "team-a", "absent"); err == nil {
 		t.Error("bundle built for an absent agent")
 	}
@@ -263,7 +278,7 @@ func newHandler(t *testing.T) (*ConfigHandler, client.Client) {
 		},
 		Builder:  &BundleBuilder{Reader: c, Secrets: c},
 		Notifier: &Notifier{},
-		Reader:   c,
+		Pods:     &PodVerifier{Reader: c},
 		MaxWait:  2 * time.Second,
 	}
 	return h, c

@@ -26,11 +26,14 @@ spec:
           args:
             - --address=:8443
             - --health-probe-bind-address=:8081
+            - --metrics-bind-address=:9090
           ports:
             - name: https
               containerPort: 8443
             - name: health
               containerPort: 8081
+            - name: metrics
+              containerPort: 9090
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -97,3 +100,18 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/component: server
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kap-server-metrics
+  namespace: system
+  labels:
+    app.kubernetes.io/component: server
+spec:
+  selector:
+    app.kubernetes.io/component: server
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: metrics

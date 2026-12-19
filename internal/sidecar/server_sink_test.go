@@ -1,0 +1,190 @@
+package sidecar
+
+import (
+	"context"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
+)
+
+type eventServer struct {
+	mu       sync.Mutex
+	received []event.Step
+	tokens   []string
+	fail     atomic.Bool
+	status   int
+}
+
+func (e *eventServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != EventsPath || r.Method != http.MethodPost {
+		http.NotFound(w, r)
+		return
+	}
+	if e.fail.Load() {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if e.status != 0 {
+		http.Error(w, "rejected", e.status)
+		return
+	}
+	var steps []event.Step
+	if err := json.NewDecoder(r.Body).Decode(&steps); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	e.mu.Lock()
+	e.received = append(e.received, steps...)
+	e.tokens = append(e.tokens, r.Header.Get("Authorization"))
+	e.mu.Unlock()
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (e *eventServer) count() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.received)
+}
+
+func newTestSink(t *testing.T, srv *httptest.Server, o ServerSinkOptions) *ServerSink {
+	t.Helper()
+	token := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(token, []byte("sidecar-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o.URL, o.TokenFile, o.CA = srv.URL, token, caPEM(srv)
+	if o.FlushInterval == 0 {
+		o.FlushInterval = 10 * time.Millisecond
+	}
+	sink, err := NewServerSink(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sink
+}
+
+func caPEM(srv *httptest.Server) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func step(run string) event.Step {
+	return event.Step{Time: time.Now(), Kind: event.KindModelCall, RunID: run}
+}
+
+func TestServerSinkSendsBatches(t *testing.T) {
+	es := &eventServer{}
+	srv := httptest.NewTLSServer(es)
+	defer srv.Close()
+	sink := newTestSink(t, srv, ServerSinkOptions{BatchSize: 3})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { sink.Run(ctx); close(done) }()
+
+	for i := range 7 {
+		sink.Emit(step(string(rune('a' + i))))
+	}
+	waitFor(t, "all events", func() bool { return es.count() == 7 })
+	cancel()
+	<-done
+
+	es.mu.Lock()
+	defer es.mu.Unlock()
+	for i, s := range es.received {
+		if s.RunID != string(rune('a'+i)) {
+			t.Errorf("event %d has run %q; order was not preserved", i, s.RunID)
+		}
+	}
+	for _, tok := range es.tokens {
+		if tok != "Bearer sidecar-token" {
+			t.Errorf("authorization = %q", tok)
+		}
+	}
+}
+
+func TestServerSinkRetriesAndDrains(t *testing.T) {
+	es := &eventServer{}
+	es.fail.Store(true)
+	srv := httptest.NewTLSServer(es)
+	defer srv.Close()
+	sink := newTestSink(t, srv, ServerSinkOptions{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { sink.Run(ctx); close(done) }()
+
+	sink.Emit(step("r1"))
+	sink.Emit(step("r2"))
+	time.Sleep(50 * time.Millisecond)
+	if es.count() != 0 {
+		t.Fatal("events accepted by a failing server")
+	}
+	// Events kept while the server failed are sent at shutdown.
+	es.fail.Store(false)
+	cancel()
+	<-done
+	if es.count() != 2 {
+		t.Errorf("received %d events after shutdown, want 2", es.count())
+	}
+}
+
+func TestServerSinkDropsOldestWhenFull(t *testing.T) {
+	es := &eventServer{}
+	srv := httptest.NewTLSServer(es)
+	defer srv.Close()
+	sink := newTestSink(t, srv, ServerSinkOptions{BufferSize: 3})
+	for _, id := range []string{"r1", "r2", "r3", "r4", "r5"} {
+		sink.Emit(step(id))
+	}
+	if sink.Dropped() != 2 {
+		t.Errorf("dropped = %d, want 2", sink.Dropped())
+	}
+	if err := sink.flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	es.mu.Lock()
+	defer es.mu.Unlock()
+	if len(es.received) != 3 || es.received[0].RunID != "r3" || es.received[2].RunID != "r5" {
+		t.Errorf("received = %+v", es.received)
+	}
+}
+
+func TestServerSinkDiscardsRejectedBatches(t *testing.T) {
+	es := &eventServer{status: http.StatusBadRequest}
+	srv := httptest.NewTLSServer(es)
+	defer srv.Close()
+	sink := newTestSink(t, srv, ServerSinkOptions{})
+	sink.Emit(step("bad"))
+	if err := sink.flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if len(sink.buf) != 0 {
+		t.Error("a rejected batch stayed in the buffer")
+	}
+}
+
+func TestServerSinkRequiresHTTPS(t *testing.T) {
+	if _, err := NewServerSink(ServerSinkOptions{URL: "http://kap-server"}); err == nil {
+		t.Error("plain HTTP server URL accepted")
+	}
+}

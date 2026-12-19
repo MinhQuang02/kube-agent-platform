@@ -50,12 +50,33 @@ governance:
 
 - limits (`spec.limits`) apply per run: steps, tool calls, tokens, cost,
   wall-clock duration and repeated identical tool calls;
-- a run can be stopped individually without affecting other runs of the agent;
+- a run can be stopped individually without affecting other runs of the agent
+  (see [Stopping a run](#stopping-a-run));
 - every model call, tool call, egress connection and policy decision of a run is
   recorded as a **step** in the run's timeline.
 
 Runs and steps are high-volume records, so they are stored by the KAP server
 rather than as Kubernetes objects.
+
+### Stopping a run
+
+To stop a run, annotate its agent with `stop.kap.dev/<run ID>`; the value is the
+reason reported to the agent:
+
+```sh
+kubectl annotate agent refunds stop.kap.dev/run-7f3a9c2e1b4d6a80="refund loop under investigation"
+```
+
+Every sidecar of the agent receives the annotation within seconds and denies
+all further model calls, tool calls and egress connections of the run with the
+`kap_run_limit_exceeded` error. Other runs of the agent are not affected.
+Stopping is final for the run; removing the annotation only prevents the stop
+from applying to runs that have not been seen yet. Remove stop annotations once
+the run has ended. Run IDs appear in step events, and callers of a Service
+agent receive the ID of the run that handled their request in the
+`X-Kap-Run-Id` response header.
+
+To stop all runs of an agent at once, suspend or quarantine the agent instead.
 
 ## Capabilities and guardrails
 

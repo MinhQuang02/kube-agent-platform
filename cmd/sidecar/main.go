@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/proxy"
 	"github.com/MinhQuang02/kube-agent-platform/internal/sidecar"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
@@ -32,6 +33,8 @@ func run() error {
 		tokenFile  string
 		logLevel   string
 		showVer    bool
+		sendEvents bool
+		sink       *sidecar.ServerSink
 	)
 	flag.StringVar(&o.ProxyAddr, "proxy-address", sidecar.DefaultProxyAddr, "Address of the model and tool proxy.")
 	flag.StringVar(&o.OutboundAddr, "outbound-address", sidecar.DefaultOutboundAddr,
@@ -46,6 +49,7 @@ func run() error {
 		"Projected service account token used to authenticate to the server.")
 	flag.StringVar(&bundleFile, "bundle-file", os.Getenv("KAP_BUNDLE_FILE"),
 		"Path of a configuration bundle file, used instead of the server.")
+	flag.BoolVar(&sendEvents, "send-events", true, "Send step events to the server, in addition to logging them.")
 	flag.DurationVar(&o.RunIdleTimeout, "run-idle-timeout", 15*time.Minute, "End runs that have made no request for this long.")
 	flag.StringVar(&logLevel, "log-level", "info", "Log level: debug, info, warn or error.")
 	flag.BoolVar(&showVer, "version", false, "Print the version and exit.")
@@ -76,6 +80,14 @@ func run() error {
 			}
 		}
 		o.Source = &sidecar.ServerSource{URL: serverURL, TokenFile: tokenFile, CA: ca, Logger: log}
+		if sendEvents {
+			var err error
+			sink, err = sidecar.NewServerSink(sidecar.ServerSinkOptions{URL: serverURL, TokenFile: tokenFile, CA: ca, Logger: log})
+			if err != nil {
+				return err
+			}
+			o.Sink = event.Sinks{event.LogSink{Logger: log}, sink}
+		}
 	default:
 		return fmt.Errorf("one of --server-url or --bundle-file is required")
 	}
@@ -92,7 +104,21 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return s.Run(ctx)
+	if sink == nil {
+		return s.Run(ctx)
+	}
+	// The sink outlives the sidecar so that events emitted during shutdown,
+	// such as the end of a task's run, are still sent.
+	sinkCtx, stopSink := context.WithCancel(context.Background())
+	sinkDone := make(chan struct{})
+	go func() {
+		defer close(sinkDone)
+		sink.Run(sinkCtx)
+	}()
+	err = s.Run(ctx)
+	stopSink()
+	<-sinkDone
+	return err
 }
 
 func envOr(key, fallback string) string {
