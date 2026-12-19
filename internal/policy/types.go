@@ -67,6 +67,12 @@ const (
 
 	// SourcePolicy means a guardrail rule denied the request.
 	SourcePolicy Source = "Policy"
+
+	// SourceLimit means a limit of the run rejected the request.
+	SourceLimit Source = "Limit"
+
+	// SourceAgentState means the agent is suspended or quarantined.
+	SourceAgentState Source = "AgentState"
 )
 
 // RuleMatch records a guardrail rule that matched a request.

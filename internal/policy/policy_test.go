@@ -78,6 +78,30 @@ func TestZeroCapabilitiesDenyEverything(t *testing.T) {
 	}
 }
 
+func TestGrantHelpers(t *testing.T) {
+	caps := NewCapabilities(testSpec())
+	checks := []struct {
+		name string
+		got  bool
+		want bool
+	}{
+		{"granted provider", caps.GrantsProvider("openai"), true},
+		{"provider not granted", caps.GrantsProvider("gemini"), false},
+		{"granted server", caps.GrantsServer("jira"), true},
+		{"server not granted", caps.GrantsServer("slack"), false},
+		{"model in allow list", caps.GrantsModel("openai", "gpt-5-mini"), true},
+		{"model outside allow list", caps.GrantsModel("openai", "gpt-4o"), false},
+		{"tool in allow list", caps.GrantsTool("jira", "create_issue"), true},
+		{"tool outside allow list", caps.GrantsTool("jira", "delete_project"), false},
+		{"tool of server without allow list", caps.GrantsTool("github", "anything"), true},
+	}
+	for _, c := range checks {
+		if c.got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, c.got, c.want)
+		}
+	}
+}
+
 func compile(t *testing.T, name string, mode kapv1alpha1.PolicyMode, selector map[string]string, rules ...kapv1alpha1.PolicyRule) *CompiledPolicy {
 	t.Helper()
 	c, err := NewCompiler()

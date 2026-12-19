@@ -1,0 +1,150 @@
+// Package event defines the step events that the data plane emits for every
+// governed request, which make up the flight recorder of a run.
+package event
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"time"
+
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
+)
+
+// Kind is the kind of a step.
+type Kind string
+
+// Step kinds.
+const (
+	KindModelCall Kind = "ModelCall"
+	KindToolCall  Kind = "ToolCall"
+	KindEgress    Kind = "Egress"
+	KindRunEnded  Kind = "RunEnded"
+)
+
+// Decision is the authorization outcome of a step.
+type Decision struct {
+	Allowed bool               `json:"allowed"`
+	Source  policy.Source      `json:"source,omitempty"`
+	Reason  string             `json:"reason,omitempty"`
+	Policy  string             `json:"policy,omitempty"`
+	Rule    string             `json:"rule,omitempty"`
+	Limit   string             `json:"limit,omitempty"`
+	Matches []policy.RuleMatch `json:"matches,omitempty"`
+}
+
+// FromPolicy converts a policy decision.
+func FromPolicy(d policy.Decision) Decision {
+	return Decision{
+		Allowed: d.Allowed,
+		Source:  d.Source,
+		Reason:  d.Reason,
+		Policy:  d.Policy,
+		Rule:    d.Rule,
+		Matches: d.Matches,
+	}
+}
+
+// Usage is the token usage and cost of a model call.
+type Usage struct {
+	InputTokens       int64 `json:"inputTokens"`
+	CachedInputTokens int64 `json:"cachedInputTokens,omitempty"`
+	CacheWriteTokens  int64 `json:"cacheWriteTokens,omitempty"`
+	OutputTokens      int64 `json:"outputTokens"`
+	// CostMicros is the cost in millionths of a US dollar.
+	CostMicros int64 `json:"costMicros"`
+}
+
+// Step is one governed request of a run.
+type Step struct {
+	Time      time.Time             `json:"time"`
+	Kind      Kind                  `json:"kind"`
+	Namespace string                `json:"namespace"`
+	Agent     string                `json:"agent"`
+	Mode      kapv1alpha1.AgentMode `json:"mode,omitempty"`
+	Pod       string                `json:"pod,omitempty"`
+	RunID     string                `json:"runID"`
+
+	// Model calls.
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Stream   bool   `json:"stream,omitempty"`
+	Usage    *Usage `json:"usage,omitempty"`
+
+	// Tool calls.
+	Server        string `json:"server,omitempty"`
+	Tool          string `json:"tool,omitempty"`
+	ToolResultErr bool   `json:"toolResultError,omitempty"`
+
+	// Egress connections.
+	Host string `json:"host,omitempty"`
+	Port int    `json:"port,omitempty"`
+
+	Decision   Decision `json:"decision"`
+	StatusCode int      `json:"statusCode,omitempty"`
+	DurationMS int64    `json:"durationMs"`
+	Error      string   `json:"error,omitempty"`
+
+	// Request and Response hold redacted payloads when payload capture is Full.
+	Request  json.RawMessage `json:"request,omitempty"`
+	Response json.RawMessage `json:"response,omitempty"`
+
+	// RunUsage summarizes a finished run in RunEnded steps.
+	RunUsage *RunUsage `json:"runUsage,omitempty"`
+}
+
+// RunUsage summarizes a finished run.
+type RunUsage struct {
+	Steps      int64 `json:"steps"`
+	ToolCalls  int64 `json:"toolCalls"`
+	Tokens     int64 `json:"tokens"`
+	CostMicros int64 `json:"costMicros"`
+}
+
+// Sink receives step events. Emit must not block the request path.
+type Sink interface {
+	Emit(Step)
+}
+
+// SinkFunc adapts a function to the Sink interface.
+type SinkFunc func(Step)
+
+// Emit calls f.
+func (f SinkFunc) Emit(s Step) { f(s) }
+
+// LogSink writes steps as structured log records.
+type LogSink struct {
+	Logger *slog.Logger
+}
+
+// Emit logs the step.
+func (l LogSink) Emit(s Step) {
+	attrs := []slog.Attr{
+		slog.String("kind", string(s.Kind)),
+		slog.String("agent", s.Namespace+"/"+s.Agent),
+		slog.String("run", s.RunID),
+		slog.Bool("allowed", s.Decision.Allowed),
+		slog.Int64("durationMs", s.DurationMS),
+	}
+	switch s.Kind {
+	case KindModelCall:
+		attrs = append(attrs, slog.String("provider", s.Provider), slog.String("model", s.Model))
+	case KindToolCall:
+		attrs = append(attrs, slog.String("server", s.Server), slog.String("tool", s.Tool))
+	case KindEgress:
+		attrs = append(attrs, slog.String("host", s.Host), slog.Int("port", s.Port))
+	}
+	if s.Usage != nil {
+		attrs = append(attrs, slog.Int64("inputTokens", s.Usage.InputTokens+s.Usage.CachedInputTokens+s.Usage.CacheWriteTokens),
+			slog.Int64("outputTokens", s.Usage.OutputTokens), slog.Int64("costMicros", s.Usage.CostMicros))
+	}
+	if !s.Decision.Allowed && s.Decision.Reason != "" {
+		attrs = append(attrs, slog.String("reason", s.Decision.Reason))
+	}
+	if s.Error != "" {
+		attrs = append(attrs, slog.String("error", s.Error))
+	}
+	l.Logger.LogAttrs(context.Background(), slog.LevelInfo, "step", attrs...)
+}
