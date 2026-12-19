@@ -42,7 +42,7 @@ flowchart TB
 | Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | Available |
 | Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | Available |
 | Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | Available |
-| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them through its API; allocates budget leases from its ledger; later holds the audit log | Available, except the audit log |
+| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them through its API; allocates budget leases from its ledger; chains recorded steps into a signed audit log | Available |
 | Web console and `kubectl` plugin | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
 
 ## Resource model
@@ -211,10 +211,28 @@ RBAC rules on the `agents/runs` subresource; see the
 [API reference](reference/api.md) and
 [ADR 0011](adr/0011-runs-api-authorization.md).
 
+### Audit log
+
+Recorded steps form a tamper-evident audit log. In the transaction that records
+a step, the server appends it to the hash chain of its agent: each record holds
+a sequence number, the hash of the previous record and the SHA-256 hash of the
+step's canonical JSON encoding chained to it. Every five minutes the server
+signs the head of each chain that advanced with an Ed25519 key, which the
+controller keeps in the `kap-audit-key` Secret and whose public keys it
+publishes, including those of earlier rotations, in the `kap-audit-public-keys`
+ConfigMap of the platform namespace.
+
+Users who may get the `agents/audit` subresource, granted by the built-in
+`admin` and `edit` roles, export an agent's chain with its steps and
+checkpoints. Verification recomputes the chain and checks the checkpoint
+signatures, which detects steps or records that were modified, deleted,
+inserted or reordered, including by someone with write access to the database.
+Retention removes the oldest records of each chain, so the remaining records
+stay verifiable. See [ADR 0009](adr/0009-tamper-evident-audit-log.md) and the
+[API reference](reference/api.md#audit-export).
+
 In addition, the server will:
 
-- chain audit records per agent with cryptographic hashes and periodically sign
-  checkpoints, so that modification or deletion of records is detectable;
 - export spans that follow the OpenTelemetry semantic conventions for
   generative AI (`invoke_agent`, `chat`, `execute_tool`) to any OTLP backend;
 - derive alerting rules from SLOs declared per agent.

@@ -233,7 +233,10 @@ jobs:
           make deploy CONTROLLER_IMG="$CONTROLLER_IMG" SERVER_IMG="$SERVER_IMG" SIDECAR_IMG="$SIDECAR_IMG" INIT_IMG="$INIT_IMG"
           kubectl apply -k config/postgres
           kubectl -n kap-system rollout status deployment/kap-postgres --timeout=180s
-          kubectl -n kap-system rollout restart deployment/kap-server
+          # Restarts the server, which then connects to the database, and
+          # signs audit checkpoints often enough for the tests.
+          kubectl -n kap-system patch deployment kap-server --type=json \
+            -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--audit-checkpoint-interval=10s"}]'
           kubectl -n kap-system rollout status deployment/kap-controller --timeout=180s
           kubectl -n kap-system rollout status deployment/kap-server --timeout=180s
       - name: Run end-to-end tests

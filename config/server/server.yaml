@@ -28,6 +28,10 @@ spec:
             - --health-probe-bind-address=:8081
             - --metrics-bind-address=:9090
           env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
             # Runs and steps are recorded if the kap-database Secret exists.
             - name: KAP_DATABASE_URL
               valueFrom:

@@ -72,7 +72,8 @@ flowchart LR
 | Daily, weekly and monthly budgets per team or agent, enforced with leases | Available |
 | Prometheus metrics and alerting rules per agent | Available |
 | Flight recorder: every run and step recorded in PostgreSQL, served by an RBAC-authorized API | Available |
-| OpenTelemetry export and tamper-evident audit log | Planned |
+| Tamper-evident audit log: per-agent hash chains with signed checkpoints, exportable for verification | Available |
+| OpenTelemetry export | Planned |
 | Fleet inventory and blast-radius analysis | Planned |
 | Correlation of eBPF runtime events with runs | Planned |
 | Web console and `kubectl` plugin | Planned |
