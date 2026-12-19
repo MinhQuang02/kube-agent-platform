@@ -1,0 +1,132 @@
+package proxy
+
+import (
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"sync"
+	"time"
+
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
+)
+
+// inflight counts the inbound requests being served per run.
+type inflight struct {
+	mu   sync.Mutex
+	runs map[string]int
+}
+
+func (f *inflight) add(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.runs == nil {
+		f.runs = map[string]int{}
+	}
+	f.runs[id]++
+}
+
+func (f *inflight) done(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.runs[id]--; f.runs[id] <= 0 {
+		delete(f.runs, id)
+	}
+}
+
+// single returns the run of the inbound requests in flight if they all belong
+// to the same run, and an empty string otherwise.
+func (f *inflight) single() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.runs) != 1 {
+		return ""
+	}
+	for id := range f.runs {
+		return id
+	}
+	return ""
+}
+
+// Inbound returns a handler that relays inbound requests to the agent at
+// target.
+//
+// For service agents each request is attributed to a run: the run named by the
+// request's X-Kap-Run-Id header or kap.run.id baggage member, or otherwise a new
+// run that ends when the response is complete. The run ID is passed to the
+// agent in both forms, so that agents that propagate either attribute their
+// outbound calls to the run.
+func (p *Proxy) Inbound(target *url.URL) http.Handler {
+	rp := &httputil.ReverseProxy{
+		Transport:     p.inboundTransport,
+		FlushInterval: -1,
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme = target.Scheme
+			pr.Out.URL.Host = target.Host
+			pr.Out.Host = pr.In.Host
+			pr.SetXForwarded()
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			p.log.Debug("relaying inbound request failed", "error", err)
+			http.Error(w, "the agent could not be reached", http.StatusBadGateway)
+		},
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s := p.cfg.Load()
+		if s == nil || s.Agent.Mode != kapv1alpha1.AgentModeService {
+			rp.ServeHTTP(w, r)
+			return
+		}
+		id := r.Header.Get(HeaderRunID)
+		fromBaggage := false
+		if id == "" {
+			id = baggageValue(r.Header.Values("Baggage"), BaggageRunID)
+			fromBaggage = id != ""
+		}
+		minted := id == ""
+		if minted {
+			id = "run-" + randomID()
+		}
+		r.Header.Set(HeaderRunID, id)
+		if !fromBaggage {
+			r.Header.Add("Baggage", BaggageRunID+"="+id)
+		}
+
+		p.inflight.add(id)
+		defer func() {
+			p.inflight.done(id)
+			if minted {
+				p.EndRun(id)
+			}
+		}()
+		rp.ServeHTTP(w, r)
+	})
+}
+
+// EndRun ends a run and emits a RunEnded step if the run made any governed
+// request.
+func (p *Proxy) EndRun(id string) {
+	if usage, ok := p.tracker.End(id); ok {
+		p.emitRunEnded(id, usage.Steps, usage.ToolCalls, usage.Tokens, int64(usage.Cost))
+	}
+}
+
+// ExpireRuns ends runs that have been inactive for longer than idle.
+func (p *Proxy) ExpireRuns(idle time.Duration) {
+	for id, usage := range p.tracker.Expire(idle) {
+		p.emitRunEnded(id, usage.Steps, usage.ToolCalls, usage.Tokens, int64(usage.Cost))
+	}
+}
+
+func (p *Proxy) emitRunEnded(id string, steps, toolCalls, tokens, costMicros int64) {
+	s := p.cfg.Load()
+	if s == nil || steps == 0 {
+		return
+	}
+	now := p.now()
+	step := p.newStep(s, event.KindRunEnded, now)
+	step.RunID = id
+	step.Decision = event.Decision{Allowed: true}
+	step.RunUsage = &event.RunUsage{Steps: steps, ToolCalls: toolCalls, Tokens: tokens, CostMicros: costMicros}
+	p.emit(step, now)
+}

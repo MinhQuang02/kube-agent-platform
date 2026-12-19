@@ -188,8 +188,20 @@ func TestEndAndExpire(t *testing.T) {
 	active := tr.Run("active")
 	_ = tr.AdmitModelCall(active)
 	expired := tr.Expire(5 * time.Minute)
-	if len(expired) != 1 || expired[0] != "idle" || tr.Len() != 1 {
+	if _, ok := expired["idle"]; len(expired) != 1 || !ok || tr.Len() != 1 {
 		t.Errorf("Expire() = %v, %d runs left", expired, tr.Len())
+	}
+}
+
+func TestStopReason(t *testing.T) {
+	tr, _ := newTracker(Limits{})
+	r := tr.Run("r")
+	if got := tr.StopReason(r); got != "" {
+		t.Errorf("StopReason() = %q before stop", got)
+	}
+	tr.Stop("r", "operator request")
+	if got := tr.StopReason(r); got != "operator request" {
+		t.Errorf("StopReason() = %q", got)
 	}
 }
 

@@ -5,6 +5,7 @@
 - [Getting started](getting-started.md): install the platform and run a first agent
 - [Concepts](concepts.md): agents, runs, capabilities, guardrails, budgets and tasks
 - [Policy reference](reference/policy.md): how requests are authorized
+- [Sidecar reference](reference/sidecar.md): listeners, endpoints, run attribution and denial responses of the data plane
 
 ## Architecture
 

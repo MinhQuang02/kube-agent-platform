@@ -1,0 +1,151 @@
+# Sidecar reference
+
+The sidecar (`kap-sidecar`) is the data plane of a governed pod. It authorizes
+the agent's model calls, tool calls and outbound connections, enforces run
+limits, accounts tokens and cost, and emits a step event for every governed
+request. This page describes its listeners, endpoints, configuration and the
+responses agents receive when a request is denied.
+
+## Listeners
+
+| Default address | Purpose |
+|---|---|
+| `127.0.0.1:15000` | Explicit proxy for model providers and tool servers. Agents reach it through `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` and MCP server URLs. |
+| `127.0.0.1:15001` | Receives the pod's redirected outbound TCP connections. |
+| `:15006` | Receives the pod's redirected inbound TCP connections and relays them to the agent. |
+| `:15020` | Health and status endpoints. |
+
+The explicit proxy and the outbound listener bind to the loopback interface, so
+only containers of the pod can use them. The outbound listener refuses
+connections that were not redirected to it.
+
+## Explicit proxy endpoints
+
+### `/llm/<provider>/<path>`
+
+Forwards a call to the API of the ModelProvider named `<provider>`. The path is
+appended to the provider's base URL, so `OPENAI_BASE_URL` is set to
+`http://127.0.0.1:15000/llm/<provider>` for OpenAI-compatible providers and
+`ANTHROPIC_BASE_URL` to the same form for Anthropic providers.
+
+| Provider type | Governed endpoints |
+|---|---|
+| `OpenAI` | `POST /chat/completions`, `POST /responses`, `POST /embeddings`, `GET /models` |
+| `Anthropic` | `POST /v1/messages`, `POST /v1/messages/count_tokens`, `GET /v1/models` |
+
+Other endpoints are rejected. The sidecar removes credentials sent by the agent
+and authenticates with the ModelProvider's credential. For streamed OpenAI chat
+completions it requests usage reporting in the final stream event, so that token
+usage is available for every call. Model listings contain only the models
+granted to the agent.
+
+### `/mcp/<server>[/<path>]`
+
+Relays the MCP Streamable HTTP transport of the ToolServer named `<server>`.
+`tools/call` requests are authorized individually, `tools/list` results are
+filtered to the granted tools, and other messages are relayed unchanged.
+
+## Run attribution
+
+Each model call, tool call and egress connection belongs to a run:
+
+1. the run named by the `X-Kap-Run-Id` request header;
+2. otherwise the run named by the `kap.run.id` member of the W3C `baggage`
+   header;
+3. otherwise, for service agents, the run of the inbound requests in flight, if
+   they all belong to one run;
+4. otherwise, for task and scheduled agents, the run of the pod, identified by
+   the pod UID;
+5. otherwise a run of its own.
+
+For service agents the inbound listener creates a run for every HTTP request
+that does not name one, and passes its ID to the agent in the `X-Kap-Run-Id`
+header and in `baggage`. A run created for a request ends when the response is
+complete. Runs named by the caller end after `--run-idle-timeout` without
+requests. The run of a task or scheduled pod ends when the sidecar stops.
+
+## Denials
+
+| Cause | Model calls | Tool calls | Plain HTTP egress | Other egress |
+|---|---|---|---|---|
+| Capability, guardrail or agent state | `403` in the provider's error format | Tool result with `isError: true` | `403` | Connection closed |
+| Run limit or stopped run | `403` in the provider's error format | Tool result with `isError: true` | `403` | Connection closed |
+| Malformed request | `400` | JSON-RPC error | — | — |
+| Upstream unreachable | `502` | JSON-RPC error | `502` | Connection closed |
+
+The `X-Kap-Error` response header identifies the cause:
+
+| Value | Meaning |
+|---|---|
+| `kap_denied` | A capability, a guardrail or the agent's state denied the request. |
+| `kap_run_limit_exceeded` | The run reached a limit or was stopped. |
+| `kap_bad_request` | The request could not be parsed or targets an unsupported endpoint. |
+| `kap_upstream_error` | The upstream server could not be reached. |
+
+## Egress authorization
+
+Outbound connections are authorized by host name against
+`spec.egress.allowedHosts` and guardrails with `Egress` rules:
+
+- for TLS, the host is the server name of the ClientHello, and the sidecar
+  connects to that name rather than to the original destination address;
+- for plain HTTP/1.x, every request is authorized by its `Host` header;
+- for other protocols, and TLS without a server name, the host is the
+  destination IP address.
+
+The sidecar waits up to one second for the first bytes of a connection. A
+connection on which the client sends nothing, as in protocols where the server
+speaks first, is then authorized by its destination address.
+
+## Admin endpoints
+
+| Endpoint | Response |
+|---|---|
+| `GET /healthz/live` | `200` while the process runs. |
+| `GET /healthz/ready` | `200` once a configuration is in force, `503` before. |
+| `GET /status` | JSON with the sidecar version, readiness, configuration version, agent, mode, number of active runs and the last configuration error. |
+
+## Configuration bundle
+
+The sidecar enforces a configuration bundle: the Agent and the AgentPolicies,
+ModelProviders and ToolServers that apply to it, the referenced credentials and
+the IDs of stopped runs. The bundle is read from `--bundle-file` as JSON or YAML
+and reloaded whenever the file changes. A bundle that fails to compile is
+rejected and the previous configuration stays in force; the error is reported in
+`/status`.
+
+```yaml
+version: "42"
+agent:
+  metadata: {name: triage, namespace: team-a, labels: {tier: prod}}
+  spec:
+    mode: Service
+    models: [{provider: openai, allow: ["gpt-5*"]}]
+    tools: [{server: tickets}]
+policies: []        # AgentPolicy objects
+providers: []       # ModelProvider objects
+toolServers: []     # ToolServer objects
+credentials:
+  openai/api-key: "..."   # "<secret>/<key>" to value
+stoppedRuns:
+  run-1234: "stopped by operator"
+```
+
+## Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `--bundle-file` | `$KAP_BUNDLE_FILE` | Path of the configuration bundle. |
+| `--proxy-address` | `127.0.0.1:15000` | Address of the explicit proxy. |
+| `--outbound-address` | `127.0.0.1:15001` | Outbound interception address; empty disables it. |
+| `--inbound-address` | `:15006` | Inbound interception address; empty disables it. |
+| `--admin-address` | `:15020` | Address of the admin endpoints. |
+| `--run-idle-timeout` | `15m` | End runs that have made no request for this long. |
+| `--log-level` | `info` | `debug`, `info`, `warn` or `error`. |
+| `--version` | | Print the version and exit. |
+
+The pod identity is read from the `POD_NAMESPACE`, `POD_NAME` and `POD_UID`
+environment variables.
+
+Step events are written to standard error as structured JSON log records with
+the message `step`.

@@ -50,9 +50,10 @@ type Options struct {
 	Logger    *slog.Logger
 	// MaxRequestBody limits the size of request bodies. Defaults to 32 MiB.
 	MaxRequestBody int64
-	// ActiveRun returns the run of the inbound request being served, if exactly
-	// one is in flight. It attributes requests of service agents that do not
-	// propagate the run ID.
+	// ActiveRun returns the run of the inbound requests being served, if they
+	// all belong to one run. It attributes requests of service agents that do
+	// not propagate the run ID. Defaults to the runs of requests relayed by
+	// Inbound.
 	ActiveRun func() string
 }
 
@@ -66,8 +67,10 @@ type Proxy struct {
 	activeRun func() string
 	now       func() time.Time
 
-	cfg     atomic.Pointer[config.Snapshot]
-	tracker *run.Tracker
+	cfg              atomic.Pointer[config.Snapshot]
+	tracker          *run.Tracker
+	inflight         inflight
+	inboundTransport http.RoundTripper
 }
 
 // New returns a proxy. It rejects requests until Update provides a configuration.
@@ -94,6 +97,12 @@ func New(o Options) *Proxy {
 	if p.maxBody <= 0 {
 		p.maxBody = defaultMaxRequestBody
 	}
+	if p.activeRun == nil {
+		p.activeRun = p.inflight.single
+	}
+	inbound := http.DefaultTransport.(*http.Transport).Clone()
+	inbound.Proxy = nil
+	p.inboundTransport = inbound
 	return p
 }
 

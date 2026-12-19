@@ -258,6 +258,13 @@ func (t *Tracker) Stop(id, reason string) bool {
 	return true
 }
 
+// StopReason returns why a run was stopped, or an empty string if it was not.
+func (t *Tracker) StopReason(r *Run) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stopReason
+}
+
 // Usage returns the usage of a run.
 func (t *Tracker) Usage(r *Run) Usage {
 	r.mu.Lock()
@@ -279,20 +286,21 @@ func (t *Tracker) End(id string) (Usage, bool) {
 }
 
 // Expire removes runs that have been inactive for longer than idle and
-// returns their IDs. Stopped runs are kept for at least the same period so that
-// late requests are still rejected.
-func (t *Tracker) Expire(idle time.Duration) []string {
+// returns their usage by run ID. Stopped runs are kept for at least the same
+// period so that late requests are still rejected.
+func (t *Tracker) Expire(idle time.Duration) map[string]Usage {
 	now := t.now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	var expired []string
+	expired := map[string]Usage{}
 	for id, r := range t.runs {
 		r.mu.Lock()
 		inactive := now.Sub(r.lastActive) > idle
+		usage := r.usage
 		r.mu.Unlock()
 		if inactive {
 			delete(t.runs, id)
-			expired = append(expired, id)
+			expired[id] = usage
 		}
 	}
 	return expired

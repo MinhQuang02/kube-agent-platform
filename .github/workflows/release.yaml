@@ -17,7 +17,7 @@ jobs:
       id-token: write
     strategy:
       matrix:
-        component: [controller]
+        component: [controller, sidecar]
     env:
       IMAGE: ghcr.io/minhquang02/kap-${{ matrix.component }}
     steps:
