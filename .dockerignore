@@ -5,3 +5,8 @@
 !cmd/
 !internal/
 !test/e2e/mockllm/
+!web/
+web/node_modules/
+web/dist/
+web/playwright-report/
+web/test-results/

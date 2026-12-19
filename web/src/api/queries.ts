@@ -1,0 +1,276 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { KAP, RECORDS, kubeGet, kubeMergePatch, kubePost, request, scoped } from "./client";
+import type {
+  Agent,
+  AgentAccess,
+  AgentBudget,
+  AgentPolicy,
+  AgentSummary,
+  AuditReport,
+  ConsoleConfig,
+  KubeEvent,
+  List,
+  Namespace,
+  Pod,
+  Run,
+  StepObject,
+  User,
+} from "./types";
+
+/** How often lists and details are refreshed. Records cannot be watched. */
+export const POLL_INTERVAL = 15_000;
+
+const live = { refetchInterval: POLL_INTERVAL, placeholderData: keepPreviousData } as const;
+
+export function useConfig() {
+  return useQuery({ queryKey: ["config"], queryFn: () => request<ConsoleConfig>("/api/config"), staleTime: Infinity });
+}
+
+export function useSession() {
+  return useQuery({
+    queryKey: ["session"],
+    queryFn: () => request<User>("/api/session"),
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useNamespaces() {
+  return useQuery({
+    queryKey: ["namespaces"],
+    queryFn: () => kubeGet<List<Namespace>>("/api/v1/namespaces"),
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+export function useAgentSummaries(namespace: string | undefined) {
+  return useQuery({
+    queryKey: ["agentsummaries", namespace],
+    queryFn: () => kubeGet<List<AgentSummary>>(scoped(RECORDS, namespace, "agentsummaries")),
+    ...live,
+  });
+}
+
+export function useAgentSummary(namespace: string, name: string) {
+  return useQuery({
+    queryKey: ["agentsummary", namespace, name],
+    queryFn: () => kubeGet<AgentSummary>(`${RECORDS}/namespaces/${namespace}/agentsummaries/${name}`),
+    ...live,
+  });
+}
+
+export function useAgent(namespace: string, name: string) {
+  return useQuery({
+    queryKey: ["agent", namespace, name],
+    queryFn: () => kubeGet<Agent>(`${KAP}/namespaces/${namespace}/agents/${name}`),
+    ...live,
+  });
+}
+
+export interface RunFilter {
+  namespace?: string;
+  agent?: string;
+  since?: string;
+  limit?: number;
+}
+
+export function useRuns(f: RunFilter) {
+  const path =
+    f.namespace && f.agent
+      ? `${RECORDS}/namespaces/${f.namespace}/agents/${f.agent}/runs`
+      : scoped(RECORDS, f.namespace, "runs");
+  return useQuery({
+    queryKey: ["runs", f],
+    queryFn: () =>
+      kubeGet<List<Run>>(path, {
+        labelSelector: f.agent && !f.namespace ? `kap.dev/agent=${f.agent}` : undefined,
+        since: f.since,
+        limit: f.limit ?? 200,
+      }),
+    ...live,
+  });
+}
+
+export function useRun(namespace: string, agent: string, run: string) {
+  return useQuery({
+    queryKey: ["run", namespace, agent, run],
+    queryFn: () => kubeGet<Run>(`${RECORDS}/namespaces/${namespace}/agents/${agent}/runs/${run}`),
+    refetchInterval: (q) => (q.state.data?.endedAt ? false : POLL_INTERVAL),
+  });
+}
+
+export interface StepFilter {
+  namespace?: string;
+  agent?: string;
+  run?: string;
+  pod?: string;
+  kind?: string;
+  denied?: boolean;
+  since?: string;
+  limit?: number;
+}
+
+/** Returns the field selector of a step filter. */
+export function stepFieldSelector(f: StepFilter): string | undefined {
+  const fields: string[] = [];
+  if (f.run) fields.push(`step.runID=${f.run}`);
+  if (f.pod) fields.push(`step.pod=${f.pod}`);
+  if (f.kind) fields.push(`step.kind=${f.kind}`);
+  if (f.denied) fields.push("step.decision.allowed=false");
+  return fields.length ? fields.join(",") : undefined;
+}
+
+export function useSteps(f: StepFilter, enabled = true) {
+  const path =
+    f.namespace && f.agent
+      ? `${RECORDS}/namespaces/${f.namespace}/agents/${f.agent}/steps`
+      : scoped(RECORDS, f.namespace, "steps");
+  return useQuery({
+    queryKey: ["steps", f],
+    queryFn: () =>
+      kubeGet<List<StepObject>>(path, {
+        labelSelector: f.agent && !f.namespace ? `kap.dev/agent=${f.agent}` : undefined,
+        fieldSelector: stepFieldSelector(f),
+        since: f.since,
+        limit: f.limit ?? 200,
+      }),
+    enabled,
+    ...live,
+  });
+}
+
+export function useAccesses(namespace: string | undefined, fieldSelector?: string) {
+  return useQuery({
+    queryKey: ["agentaccesses", namespace, fieldSelector],
+    queryFn: () => kubeGet<List<AgentAccess>>(scoped(RECORDS, namespace, "agentaccesses"), { fieldSelector }),
+    ...live,
+  });
+}
+
+export function useAccess(namespace: string, name: string) {
+  return useQuery({
+    queryKey: ["agentaccess", namespace, name],
+    queryFn: () => kubeGet<AgentAccess>(`${RECORDS}/namespaces/${namespace}/agentaccesses/${name}`),
+    ...live,
+  });
+}
+
+export function usePolicies(namespace: string | undefined) {
+  return useQuery({
+    queryKey: ["agentpolicies", namespace],
+    queryFn: () => kubeGet<List<AgentPolicy>>(scoped(KAP, namespace, "agentpolicies")),
+    ...live,
+  });
+}
+
+export function usePolicy(namespace: string, name: string) {
+  return useQuery({
+    queryKey: ["agentpolicy", namespace, name],
+    queryFn: () => kubeGet<AgentPolicy>(`${KAP}/namespaces/${namespace}/agentpolicies/${name}`),
+    ...live,
+  });
+}
+
+export function useBudgets(namespace: string | undefined) {
+  return useQuery({
+    queryKey: ["agentbudgets", namespace],
+    queryFn: () => kubeGet<List<AgentBudget>>(scoped(KAP, namespace, "agentbudgets")),
+    ...live,
+  });
+}
+
+export function useAgentPods(namespace: string, agent: string) {
+  return useQuery({
+    queryKey: ["pods", namespace, agent],
+    queryFn: () =>
+      kubeGet<List<Pod>>(`/api/v1/namespaces/${namespace}/pods`, { labelSelector: `kap.dev/agent=${agent}` }),
+    ...live,
+  });
+}
+
+export function useAgentEvents(namespace: string, agent: string) {
+  return useQuery({
+    queryKey: ["events", namespace, agent],
+    queryFn: () =>
+      kubeGet<List<KubeEvent>>(`/api/v1/namespaces/${namespace}/events`, {
+        fieldSelector: `involvedObject.kind=Agent,involvedObject.name=${agent}`,
+      }),
+    ...live,
+  });
+}
+
+export interface AccessAttributes {
+  verb: string;
+  group: string;
+  resource: string;
+  namespace?: string;
+  name?: string;
+  subresource?: string;
+}
+
+/** Reports whether the user may perform an action, to show only the actions they may take. */
+export function useCan(attrs: AccessAttributes) {
+  return useQuery({
+    queryKey: ["can", attrs],
+    queryFn: async () => {
+      const review = await kubePost<{ status?: { allowed?: boolean } }>(
+        "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews",
+        {
+          apiVersion: "authorization.k8s.io/v1",
+          kind: "SelfSubjectAccessReview",
+          spec: { resourceAttributes: attrs },
+        },
+      );
+      return review.status?.allowed === true;
+    },
+    staleTime: 60_000,
+  });
+}
+
+export type AgentAction = "suspend" | "resume" | "quarantine" | "release";
+
+export function agentPatch(action: AgentAction, reason?: string): unknown {
+  switch (action) {
+    case "suspend":
+      return { spec: { suspend: true } };
+    case "resume":
+      return { spec: { suspend: null } };
+    case "quarantine":
+      return { spec: { quarantine: { reason: reason ?? "" } } };
+    case "release":
+      return { spec: { quarantine: null } };
+  }
+}
+
+export function useAgentAction(namespace: string, name: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ action, reason }: { action: AgentAction; reason?: string }) =>
+      kubeMergePatch<Agent>(`${KAP}/namespaces/${namespace}/agents/${name}`, agentPatch(action, reason)),
+    onSuccess: () => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "can" }),
+  });
+}
+
+/** The annotation prefix that stops a run of an agent. */
+export const STOP_RUN_PREFIX = "stop.kap.dev/";
+
+export function useStopRun(namespace: string, agent: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ run, reason }: { run: string; reason: string }) =>
+      kubeMergePatch<Agent>(`${KAP}/namespaces/${namespace}/agents/${agent}`, {
+        metadata: { annotations: { [STOP_RUN_PREFIX + run]: reason } },
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["agent", namespace, agent] }),
+  });
+}
+
+export function useAuditVerify() {
+  return useMutation({
+    mutationFn: ({ namespace, agent }: { namespace: string; agent: string }) =>
+      request<AuditReport>(
+        `/api/audit/verify?namespace=${encodeURIComponent(namespace)}&agent=${encodeURIComponent(agent)}`,
+      ),
+  });
+}

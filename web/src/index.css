@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --kap-page: #f9f9f9;
+  --kap-surface: #ffffff;
+  --kap-raised: #f4f4f4;
+  --kap-ink: #191919;
+  --kap-ink-2: #666666;
+  --kap-line: #e7e7e7;
+  --kap-line-strong: #c2c2c2;
+  --kap-accent: #1b64be;
+  --kap-accent-strong: #1757ac;
+  --kap-accent-ink: #ffffff;
+  --kap-link: #1b64be;
+  --kap-good: #0aac23;
+  --kap-warning: #fbb315;
+  --kap-serious: #f18a59;
+  --kap-critical: #dc3c3d;
+  --kap-critical-ink: #b42a2b;
+  --kap-series-1: #257de0;
+  --kap-series-2: #f47230;
+  --kap-series-3: #00b894;
+  --kap-series-4: #f2a600;
+  --kap-series-5: #ee7fac;
+  --kap-series-6: #008a17;
+  --kap-series-7: #6a4ce2;
+  --kap-series-8: #ec4647;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --kap-page: #0b0b0b;
+    --kap-surface: #191919;
+    --kap-raised: #222222;
+    --kap-ink: #efefef;
+    --kap-ink-2: #9c9c9c;
+    --kap-line: #303030;
+    --kap-line-strong: #474747;
+    --kap-accent: #2370cd;
+    --kap-accent-strong: #338ced;
+    --kap-accent-ink: #ffffff;
+    --kap-link: #6aabf1;
+    --kap-critical-ink: #eb6263;
+    --kap-series-1: #338ced;
+    --kap-series-2: #e76624;
+    --kap-series-3: #00a888;
+    --kap-series-4: #d28e05;
+    --kap-series-5: #e24d8b;
+    --kap-series-6: #0aac23;
+    --kap-series-7: #9887ef;
+    --kap-series-8: #eb6263;
+  }
+}
+
+@theme inline {
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
+  --color-page: var(--kap-page);
+  --color-surface: var(--kap-surface);
+  --color-raised: var(--kap-raised);
+  --color-ink: var(--kap-ink);
+  --color-muted: var(--kap-ink-2);
+  --color-line: var(--kap-line);
+  --color-line-strong: var(--kap-line-strong);
+  --color-accent: var(--kap-accent);
+  --color-accent-strong: var(--kap-accent-strong);
+  --color-accent-ink: var(--kap-accent-ink);
+  --color-link: var(--kap-link);
+  --color-good: var(--kap-good);
+  --color-warning: var(--kap-warning);
+  --color-serious: var(--kap-serious);
+  --color-critical: var(--kap-critical);
+  --color-critical-ink: var(--kap-critical-ink);
+  --color-series-1: var(--kap-series-1);
+  --color-series-2: var(--kap-series-2);
+  --color-series-3: var(--kap-series-3);
+  --color-series-4: var(--kap-series-4);
+  --color-series-5: var(--kap-series-5);
+  --color-series-6: var(--kap-series-6);
+  --color-series-7: var(--kap-series-7);
+  --color-series-8: var(--kap-series-8);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-page text-ink font-sans text-sm antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--kap-accent-strong);
+    outline-offset: 2px;
+  }
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

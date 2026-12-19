@@ -1,0 +1,153 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+
+const RECORDS = "/api/k8s/apis/records.kap.dev/v1alpha1";
+const KAP = "/api/k8s/apis/kap.dev/v1alpha1";
+
+const summary = {
+  metadata: { name: "triage", namespace: "team-a" },
+  owner: "support-team",
+  description: "Triages support tickets",
+  mode: "Service",
+  workload: "Managed",
+  state: "Active",
+  ready: true,
+  pods: 2,
+  models: ["openai/gpt-5-mini"],
+  tools: ["tickets/*"],
+  hosts: ["api.github.com"],
+  lastActivityTime: new Date(Date.now() - 60_000).toISOString(),
+  last24Hours: {
+    runsEnded: 12,
+    steps: 140,
+    modelCalls: 80,
+    toolCalls: 50,
+    egressConnections: 10,
+    denials: 3,
+    inputTokens: 10_000,
+    outputTokens: 2_000,
+    costMicros: 1_250_000,
+  },
+};
+
+const access = {
+  metadata: { name: "triage", namespace: "team-a" },
+  observedSince: "2026-12-05T00:00:00Z",
+  models: [{ grant: "openai/gpt-5*", endpoint: "https://api.openai.com/v1", allowed: 4210 }],
+  tools: [{ grant: "tickets/*", endpoint: "http://tickets.team-a.svc/mcp", allowed: 1714 }],
+  hosts: [{ grant: "api.github.com", allowed: 0 }],
+  credentials: [{ secret: "openai-key", key: "apiKey", via: "ModelProvider/openai" }],
+  secrets: [{ namespace: "team-a", name: "*", verbs: ["get", "list"], via: "RoleBinding/team-a/triage-secrets → Role/secret-reader" }],
+  serviceAccounts: ["kap-agent-triage"],
+  observed: [
+    { kind: "Model", target: "openai/gpt-5-mini", grant: "openai/gpt-5*", allowed: 4210, denied: 0 },
+    { kind: "Tool", target: "tickets/close", grant: "tickets/*", allowed: 1714, denied: 0 },
+    { kind: "Host", target: "pastebin.com", allowed: 0, denied: 3 },
+  ],
+  findings: [
+    { type: "BroadGrant", kind: "Tool", target: "tickets/*", message: "all tools of ToolServer tickets are granted" },
+    { type: "DeniedAccess", kind: "Host", target: "pastebin.com", message: "3 requests denied without a grant" },
+    { type: "UnusedGrant", kind: "Host", target: "api.github.com", message: "not used since 2026-12-05" },
+  ],
+};
+
+const started = Date.now() - 5 * 60_000;
+const at = (ms: number) => new Date(started + ms).toISOString();
+const run = {
+  metadata: { name: "run-1", namespace: "team-a" },
+  agent: "triage",
+  mode: "Service",
+  startedAt: at(0),
+  lastStepAt: at(4200),
+  summary: { steps: 4, modelCalls: 2, toolCalls: 1, egressConnections: 1, denials: 1, inputTokens: 1200, outputTokens: 300, costMicros: 6310 },
+  steps: [
+    { id: "a", time: at(0), kind: "ModelCall", namespace: "team-a", agent: "triage", runID: "run-1", provider: "openai", model: "gpt-5-mini", usage: { inputTokens: 600, outputTokens: 150, costMicros: 3155 }, decision: { allowed: true }, statusCode: 200, durationMs: 1400 },
+    { id: "b", time: at(1500), kind: "ToolCall", namespace: "team-a", agent: "triage", runID: "run-1", server: "tickets", tool: "close", decision: { allowed: true }, durationMs: 300 },
+    { id: "c", time: at(1900), kind: "Egress", namespace: "team-a", agent: "triage", runID: "run-1", host: "pastebin.com", port: 443, decision: { allowed: false, source: "Capability", reason: "host pastebin.com is not granted" }, durationMs: 0 },
+    { id: "d", time: at(2000), kind: "ModelCall", namespace: "team-a", agent: "triage", runID: "run-1", provider: "openai", model: "gpt-5-mini", usage: { inputTokens: 600, outputTokens: 150, costMicros: 3155 }, decision: { allowed: true }, statusCode: 200, durationMs: 2200 },
+  ],
+};
+
+async function json(route: Route, body: unknown, status = 200) {
+  await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+}
+
+/** Serves the console API from fixtures, signed out until a token is posted. */
+async function mockBackend(page: Page) {
+  let signedIn = false;
+  await page.route("**/api/**", async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const key = `${req.method()} ${url.pathname}`;
+    expect(req.headers()["x-kap-console"]).toBe("1");
+    switch (key) {
+      case "GET /api/config":
+        return json(route, { auth: "token", version: "v0.0.0-e2e" });
+      case "GET /api/session":
+        return signedIn ? json(route, { username: "alice" }) : json(route, { message: "not signed in" }, 401);
+      case "POST /api/session":
+        signedIn = true;
+        return json(route, { username: "alice" });
+      case "GET /api/k8s/api/v1/namespaces":
+        return json(route, { metadata: {}, items: [{ metadata: { name: "team-a" } }] });
+      case "POST /api/k8s/apis/authorization.k8s.io/v1/selfsubjectaccessreviews":
+        return json(route, { status: { allowed: true } });
+      case `GET ${RECORDS}/agentsummaries`:
+        return json(route, { metadata: {}, items: [summary] });
+      case `GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`:
+        return json(route, summary);
+      case `GET ${KAP}/namespaces/team-a/agents/triage`:
+        return json(route, { metadata: { name: "triage", namespace: "team-a" }, spec: { mode: "Service", workload: {} }, status: { pods: 2 } });
+      case `GET ${RECORDS}/namespaces/team-a/agentaccesses/triage`:
+        return json(route, access);
+      case `GET ${RECORDS}/namespaces/team-a/agents/triage/runs/run-1`:
+        return json(route, run);
+      default:
+        return json(route, { message: `${url.pathname} not found` }, 404);
+    }
+  });
+}
+
+let errors: string[] = [];
+
+test.beforeEach(async ({ page }) => {
+  errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    // The signed-out session check is an expected 401.
+    if (m.type() === "error" && !m.text().includes("401")) errors.push(m.text());
+  });
+  await mockBackend(page);
+});
+
+test.afterEach(() => {
+  expect(errors).toEqual([]);
+});
+
+test("signs in and shows the fleet", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("link", { name: "triage" })).toBeVisible();
+  await expect(page.getByText("Cost, last 24 hours")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("fleet.png"), fullPage: true });
+});
+
+test("draws the access graph", async ({ page }) => {
+  await page.goto("/agents/team-a/triage?tab=access");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const graph = page.getByRole("figure", { name: "Access graph of triage" });
+  await expect(graph.locator(".react-flow__node-target")).toHaveCount(10);
+  await expect(graph.getByText("pastebin.com")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "3 requests denied without a grant" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("access.png"), fullPage: true });
+});
+
+test("shows a run's timeline", async ({ page }) => {
+  await page.goto("/runs/team-a/triage/run-1");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("pastebin.com:443")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop run" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("run.png"), fullPage: true });
+});

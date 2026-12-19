@@ -20,6 +20,7 @@ Required:
 - [Docker](https://docs.docker.com/get-docker/) or another container engine
 - GNU Make and a POSIX shell
 - `kubectl`
+- [Node.js](https://nodejs.org/) 24 or later, to work on the web console
 
 Tools such as `controller-gen`, `setup-envtest`, `golangci-lint`, `kustomize` and
 `kind` are installed into `./bin` by the Makefile at pinned versions.
@@ -34,6 +35,23 @@ Run `make help` to list all targets. The most common ones are:
 | `make build` | Build binaries into `./bin` |
 | `make kind-create kind-load deploy` | Run the platform in a local kind cluster |
 | `make test-e2e` | Run end-to-end tests against the current kubectl context |
+| `make web-test` | Lint, type-check and unit test the web console |
+| `make web` | Build the web console into `web/dist`, where the console binary embeds it |
+
+### Web console
+
+The console's backend serves the application from `web/dist`. During
+development, run the backend against a cluster and the Vite development server,
+which reloads on changes and forwards API requests to the backend:
+
+```sh
+go run ./cmd/console --kubeconfig ~/.kube/config
+cd web && npm ci && npm run dev
+```
+
+Then open the URL that Vite prints. In `web/`, `npm test` runs the unit tests,
+and `npm run build && npm run e2e` runs the browser tests against a mocked
+backend; install their browser once with `npx playwright install chromium`.
 
 ## Repository layout
 
@@ -44,6 +62,8 @@ Run `make help` to list all targets. The most common ones are:
 | `internal/controller` | Reconcilers of the custom resources |
 | `internal/policy` | Capability and guardrail authorization engine |
 | `internal/match`, `internal/money` | Pattern matching and exact cost arithmetic |
+| `internal/console` | Backend of the web console: sessions and request forwarding |
+| `web/` | Single-page application of the web console (React, TypeScript, Vite) |
 | `config/` | Kustomize manifests: CRDs, RBAC, controller deployment and samples |
 | `test/e2e` | End-to-end tests |
 | `docs/` | User and architecture documentation |

@@ -28,6 +28,8 @@ jobs:
           - component: init
             target: init
           - component: node-agent
+          - component: console
+            target: console
     env:
       IMAGE: ghcr.io/minhquang02/kap-${{ matrix.component }}
     steps:

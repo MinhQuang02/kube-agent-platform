@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kap-console
+  namespace: system
+  labels:
+    app.kubernetes.io/component: console
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: console
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: console
+    spec:
+      serviceAccountName: kap-console
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: console
+          image: console:latest
+          args:
+            - --bind-address=:8080
+            - --auth=token
+            - --session-key-file=/etc/kap/console/session.key
+            - --audit-keys-configmap=$(POD_NAMESPACE)/kap-audit-public-keys
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: session
+              mountPath: /etc/kap/console
+              readOnly: true
+      volumes:
+        # The controller creates the session key; replicas share it.
+        - name: session
+          secret:
+            secretName: kap-console-session
+            items:
+              - key: session.key
+                path: session.key
+      terminationGracePeriodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kap-console
+  namespace: system
+  labels:
+    app.kubernetes.io/component: console
+spec:
+  selector:
+    app.kubernetes.io/component: console
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

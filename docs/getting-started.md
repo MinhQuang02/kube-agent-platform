@@ -17,12 +17,14 @@ kind create cluster --name kap
 
 ## Install the platform
 
-Install the custom resource definitions, the controller and the server:
+Install the custom resource definitions, the controller, the server and the
+web console:
 
 ```sh
 kubectl apply --server-side -k "https://github.com/MinhQuang02/kube-agent-platform/config/default?ref=main"
 kubectl -n kap-system rollout status deployment/kap-controller
 kubectl -n kap-system rollout status deployment/kap-server
+kubectl -n kap-system rollout status deployment/kap-console
 ```
 
 Server-side apply is required because the CRDs are larger than the annotation
@@ -189,6 +191,30 @@ kubectl get agentsummaries
 ```
 
 See the [records API reference](reference/api.md).
+
+## Open the web console
+
+The console shows the same records in the browser. Forward a local port to it:
+
+```sh
+kubectl -n kap-system port-forward service/kap-console 8080:80
+```
+
+Open `http://localhost:8080` and sign in with a token. On the kind cluster, a
+service account bound to the built-in `admin` role of the namespace sees every
+page and may take every action:
+
+```sh
+kubectl create serviceaccount console-user
+kubectl create rolebinding console-user --clusterrole=admin --serviceaccount=default:console-user
+kubectl create token console-user --duration 8h
+```
+
+The service account may not list namespaces, so type `default` in the
+namespace field. The fleet shows the `fetcher` agent; its run shows the denied
+egress step in the timeline, and the agent's Access tab draws its grants and
+the denied host.
+See the [web console reference](reference/console.md).
 
 ## Record runtime events
 

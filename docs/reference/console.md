@@ -1,0 +1,130 @@
+# Web console reference
+
+The web console (`kap-console`) is a browser interface to the platform: the
+fleet, runs and their timelines, steps, access graphs, policies, budgets and
+audit chains, with the incident actions of the `kubectl kap` plugin. It is
+installed with the platform as the `kap-console` Deployment and Service in the
+`kap-system` namespace.
+
+## Pages
+
+| Page | Content |
+|---|---|
+| Fleet | Every agent with its owner, mode, state, pods and activity over the last 24 hours, with totals for the namespace or the cluster. |
+| Agent | Activity over 24 hours and 7 days, the declaration, capabilities, run limits, SLOs and conditions; the agent's runs and steps; its access graph and findings; its pods and Kubernetes events. Actions: suspend, resume, quarantine, release. |
+| Runs | Recorded runs, most recently started first. |
+| Run | The run's totals and its timeline: every step with its offset, target, decision and duration, and the recorded data of each step. Action: stop the run. |
+| Steps | Steps across runs, agents and pods, filtered by kind, run, pod, time and decision. |
+| Access | The access of every agent with its findings, and reverse queries: the agents that can reach a host, a model, a model provider, a tool, a tool server or a secret, or that were observed to use a host, a model or a tool. |
+| Policies | Guardrail policies with their rules, the agents they select and the recent steps their rules matched. |
+| Budgets | Budgets with their consumption in the current period against their limits. |
+| Audit | Verification of an agent's audit chain against the published checkpoint keys, and export of the chain as JSON. |
+
+The namespace selector at the top restricts every page to a namespace. Users
+who may not list namespaces type the namespace they work in.
+
+## Access
+
+The Service is of type `ClusterIP`. To open the console from a workstation,
+forward a local port:
+
+```sh
+kubectl -n kap-system port-forward service/kap-console 8080:80
+```
+
+and open `http://localhost:8080`. To expose it to other users, put an Ingress
+or Gateway with TLS in front of the Service. Session cookies are marked
+`Secure`: browsers send them to `http://localhost` and over HTTPS only.
+
+## Authentication
+
+The console does not hold permissions of its own on the resources it shows.
+Every request it forwards to the Kubernetes API server carries the signed-in
+user's credential, so users see and change exactly what their RBAC permissions
+allow, and the API server's audit log records them, not the console. The
+`--auth` flag selects how users authenticate.
+
+### Token (default)
+
+Users sign in with a bearer token that the API server accepts, such as an OIDC
+ID token or a service account token:
+
+```sh
+kubectl create token <service account> -n <namespace> --duration 8h
+```
+
+The console checks the token with a `SelfSubjectReview` and keeps it in a
+session cookie that is encrypted and authenticated with AES-256-GCM, `HttpOnly`
+and `SameSite=Strict`. Sessions last `--session-ttl` (8 hours by default) or
+until the user signs out. A session ends earlier when the API server rejects
+its token, for example because the token expired, and the user is asked to
+sign in again.
+
+The session key is the `kap-console-session` Secret of the platform namespace.
+The controller creates it, and all console replicas share it. Deleting the
+Secret and restarting the console rotates the key and ends every session.
+
+### Authenticating proxy
+
+With `--auth=header`, the console expects an authenticating reverse proxy, such
+as oauth2-proxy, to send each request with an `Authorization: Bearer` header
+carrying a token that the API server accepts. The console then shows no sign-in
+page. Only the proxy may reach the console in this mode: restrict the Service
+with a NetworkPolicy.
+
+## Permissions
+
+The pages need these permissions, all granted by the built-in `view` role of a
+namespace except where noted:
+
+| Page | Permissions |
+|---|---|
+| Fleet, Agent | `get`, `list` on `agentsummaries.records.kap.dev`; `get` on `agents.kap.dev` |
+| Runs, Run, Steps | `list`, `get` on `runs.records.kap.dev` and `steps.records.kap.dev`, or on `agents/runs` and `agents/steps` |
+| Access | `get`, `list` on `agentaccesses.records.kap.dev`: the `edit` and `admin` roles |
+| Policies, Budgets | `get`, `list` on `agentpolicies.kap.dev` and `agentbudgets.kap.dev` |
+| Pods and events | `list` on `pods` and `events` |
+| Audit | `get` on `agents/audit` in `records.kap.dev`: the `edit` and `admin` roles |
+| Agent and run actions | `patch` on `agents.kap.dev`: the `edit` and `admin` roles |
+| Namespace selector | `list` on `namespaces`, optional |
+
+Actions that the user may not take are not shown; the console asks the API
+server with a `SelfSubjectAccessReview`.
+
+## Security
+
+- The console forwards only the requests its pages make: reads of namespaces,
+  pods, events and the `kap.dev` and `records.kap.dev` APIs, merge patches of
+  Agents and `SelfSubjectAccessReview`s. Watches, other resources and other
+  methods are rejected. Impersonation headers and cookies are removed from
+  forwarded requests.
+- Requests to the console's API must carry the `X-KAP-Console` header, which
+  browsers do not send across sites without a CORS preflight that the console
+  never grants, and cross-site requests identified by `Sec-Fetch-Site` are
+  rejected.
+- Pages are served with a Content Security Policy that allows scripts from the
+  console only, and may not be framed.
+- To verify audit chains, the console reads the chain with the user's
+  credential and the public keys of the `kap-audit-public-keys` ConfigMap with
+  its own service account, which may read nothing else.
+
+## Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `--bind-address` | `:8080` | Address the console listens on. |
+| `--tls-cert-file`, `--tls-key-file` | | Certificate and key to serve HTTPS with; the console serves HTTP without them. |
+| `--auth` | `token` | `token` to sign in with a bearer token, `header` to take it from an authenticating proxy. |
+| `--session-key-file` | | File of 32 random bytes that encrypt session cookies. The manifest mounts the `kap-console-session` Secret. Without it, a key is generated at startup and sessions end when the console restarts. |
+| `--session-ttl` | `8h` | How long a sign-in lasts. |
+| `--insecure-cookies` | `false` | Allow session cookies over plain HTTP to hosts other than `localhost`. |
+| `--kubeconfig` | | Kubeconfig of the cluster, for running outside it. Its server receives users' requests; its credentials are used for the console's own. |
+| `--audit-keys-configmap` | `kap-system/kap-audit-public-keys` | ConfigMap, as `namespace/name`, that publishes the audit public keys. |
+| `--max-audit-records` | `200000` | Longest audit chain the console verifies; longer chains are verified with `kubectl kap audit verify`. |
+| `--log-level` | `info` | `debug`, `info`, `warn` or `error`. |
+
+## Development
+
+The single-page application lives in `web/` and is embedded into the console
+binary at build time. See [CONTRIBUTING.md](../../CONTRIBUTING.md#web-console)
+for the development workflow.

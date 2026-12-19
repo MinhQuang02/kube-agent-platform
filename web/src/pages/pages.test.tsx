@@ -1,0 +1,251 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeBackend, renderApp, status } from "@/test/fake";
+import { agent, run, step, summary } from "@/test/fixtures";
+
+const RECORDS = "/api/k8s/apis/records.kap.dev/v1alpha1";
+const KAP = "/api/k8s/apis/kap.dev/v1alpha1";
+
+describe("sign-in", () => {
+  it("signs in with a token and shows the fleet", async () => {
+    let signedIn = false;
+    const { calls } = fakeBackend({
+      "GET /api/session": () => (signedIn ? { username: "alice" } : status(401, { message: "not signed in" })),
+      "POST /api/session": () => {
+        signedIn = true;
+        return { username: "alice" };
+      },
+      [`GET ${RECORDS}/agentsummaries`]: { metadata: {}, items: [summary] },
+    });
+    renderApp("/");
+    await userEvent.type(await screen.findByLabelText("Token"), "secret-token");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("link", { name: "triage" })).toBeInTheDocument();
+    const post = calls.find((c) => c.method === "POST" && c.path === "/api/session");
+    expect(post?.body).toEqual({ token: "secret-token" });
+    expect(post?.headers.get("X-KAP-Console")).toBe("1");
+  });
+
+  it("reports a rejected token", async () => {
+    fakeBackend({
+      "GET /api/session": status(401, { message: "not signed in" }),
+      "POST /api/session": status(401, { message: "the token was rejected" }),
+    });
+    renderApp("/");
+    await userEvent.type(await screen.findByLabelText("Token"), "bad");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("the token was rejected");
+  });
+
+  it("explains a missing proxy credential in header mode", async () => {
+    fakeBackend({
+      "GET /api/config": { auth: "header", version: "v0" },
+      "GET /api/session": status(401, { message: "no credential" }),
+    });
+    renderApp("/");
+    expect(await screen.findByRole("heading", { name: "Not authenticated" })).toBeInTheDocument();
+  });
+});
+
+describe("fleet", () => {
+  it("lists agents with their activity and filters them", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries`]: {
+        metadata: {},
+        items: [summary, { ...summary, metadata: { name: "writer", namespace: "team-a" }, state: "Quarantined", owner: "docs" }],
+      },
+    });
+    renderApp("/", "team-a");
+    expect(await screen.findByRole("link", { name: "triage" })).toBeInTheDocument();
+    expect(screen.getAllByText("$1.25").length).toBeGreaterThan(0);
+    expect(within(screen.getByRole("table")).getByText("Quarantined")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Filter agents"), "docs");
+    expect(screen.queryByRole("link", { name: "triage" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "writer" })).toBeInTheDocument();
+  });
+
+  it("shows API errors", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/agentsummaries`]: status(403, { message: "agentsummaries is forbidden", reason: "Forbidden" }),
+    });
+    renderApp("/");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Forbidden: agentsummaries is forbidden");
+  });
+});
+
+describe("agent", () => {
+  it("quarantines an agent with a reason", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: agent,
+      [`PATCH ${KAP}/namespaces/team-a/agents/triage`]: agent,
+    });
+    renderApp("/agents/team-a/triage");
+    await userEvent.click(await screen.findByRole("button", { name: "Quarantine" }));
+    const dialog = await screen.findByRole("dialog");
+    const reason = within(dialog).getByLabelText("Reason");
+    await userEvent.clear(reason);
+    await userEvent.type(reason, "exfiltration attempt");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Quarantine" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    const patch = calls.find((c) => c.method === "PATCH");
+    expect(patch?.headers.get("Content-Type")).toBe("application/merge-patch+json");
+    expect(patch?.body).toEqual({ spec: { quarantine: { reason: "exfiltration attempt" } } });
+  });
+
+  it("hides actions the user may not take", async () => {
+    fakeBackend({
+      "POST /api/k8s/apis/authorization.k8s.io/v1/selfsubjectaccessreviews": { status: { allowed: false } },
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: agent,
+    });
+    renderApp("/agents/team-a/triage");
+    expect(await screen.findByText("Triages support tickets", { exact: false })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Run limits")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Suspend" })).not.toBeInTheDocument();
+  });
+
+  it("lists the agent's denied steps", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: agent,
+      [`GET ${RECORDS}/namespaces/team-a/agents/triage/steps`]: { metadata: {}, items: [step] },
+    });
+    renderApp("/agents/team-a/triage?tab=steps");
+    expect(await screen.findByText("tickets/close_all")).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Denied only"));
+    await waitFor(() =>
+      expect(calls.some((c) => c.query.get("fieldSelector") === "step.decision.allowed=false")).toBe(true),
+    );
+  });
+});
+
+describe("run", () => {
+  it("shows the timeline and stops a running run", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agents/triage/runs/run-1`]: run,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: agent,
+      [`PATCH ${KAP}/namespaces/team-a/agents/triage`]: agent,
+    });
+    renderApp("/runs/team-a/triage/run-1");
+    expect(await screen.findByText("openai/gpt-5-mini")).toBeInTheDocument();
+    expect(screen.getByText("tickets/close_all")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Stop run" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Stop run" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      metadata: { annotations: { "stop.kap.dev/run-1": "stopped from the console" } },
+    });
+  });
+});
+
+describe("access", () => {
+  it("finds the agents that can reach a host", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentaccesses`]: (c) => ({
+        metadata: {},
+        items: c.query.get("fieldSelector") === "reaches.host=pastebin.com" ? [] : [{ metadata: { name: "triage", namespace: "team-a" } }],
+      }),
+    });
+    renderApp("/access", "team-a");
+    expect(await screen.findByRole("link", { name: "triage" })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Target"), "pastebin.com");
+    await userEvent.click(screen.getByRole("button", { name: "Find agents" }));
+    expect(await screen.findByText("No agent matches.")).toBeInTheDocument();
+    expect(calls.some((c) => c.query.get("fieldSelector") === "reaches.host=pastebin.com")).toBe(true);
+  });
+});
+
+describe("policies", () => {
+  it("shows a policy's rules and the steps it matched", async () => {
+    fakeBackend({
+      [`GET ${KAP}/namespaces/team-a/agentpolicies/safety`]: {
+        metadata: { name: "safety", namespace: "team-a" },
+        spec: {
+          mode: "Enforce",
+          agentSelector: { matchLabels: { tier: "prod" } },
+          rules: [{ name: "no-bulk-close", action: "Deny", match: { tools: ["tickets/close_all"] }, when: "true" }],
+        },
+        status: { matchedAgents: 1 },
+      },
+      [`GET ${RECORDS}/namespaces/team-a/steps`]: { metadata: {}, items: [step] },
+    });
+    renderApp("/policies/team-a/safety");
+    expect(await screen.findByText("no-bulk-close")).toBeInTheDocument();
+    expect(screen.getByText("tier=prod")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "run-1" })).toBeInTheDocument();
+  });
+});
+
+describe("budgets", () => {
+  it("shows consumption against shared limits", async () => {
+    fakeBackend({
+      [`GET ${KAP}/namespaces/team-a/agentbudgets`]: {
+        metadata: {},
+        items: [
+          {
+            metadata: { name: "monthly", namespace: "team-a" },
+            spec: { period: "Monthly", limit: { cost: "100" }, alertThresholds: [50, 90] },
+            status: { usage: { cost: "60", tokens: 5 }, matchedAgents: 3, conditions: [{ type: "Ready", status: "True" }] },
+          },
+        ],
+      },
+    });
+    renderApp("/budgets", "team-a");
+    const meter = await screen.findByRole("meter", { name: "Cost of monthly" });
+    expect(meter).toHaveAttribute("aria-valuenow", "60000000");
+    expect(screen.getByText("$60.00 of $100.00")).toBeInTheDocument();
+    expect(screen.getByText("60%")).toBeInTheDocument();
+  });
+});
+
+describe("audit", () => {
+  it("verifies an agent's chain", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries`]: { metadata: {}, items: [summary] },
+      "GET /api/audit/verify": (c) => ({
+        namespace: c.query.get("namespace"),
+        agent: c.query.get("agent"),
+        firstSeq: 1,
+        lastSeq: 120,
+        records: 120,
+        prunedData: 0,
+        checkpoints: 4,
+        attestedSeq: 100,
+      }),
+    });
+    renderApp("/audit?agent=team-a/triage", "team-a");
+    await userEvent.click(await screen.findByRole("button", { name: "Verify chain" }));
+    expect(await screen.findByText("Chain verified")).toBeInTheDocument();
+    expect(screen.getByText(/the last 20 records are not yet covered by a checkpoint/)).toBeInTheDocument();
+  });
+
+  it("reports problems", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries`]: { metadata: {}, items: [summary] },
+      "GET /api/audit/verify": {
+        namespace: "team-a",
+        agent: "triage",
+        firstSeq: 1,
+        lastSeq: 3,
+        records: 3,
+        prunedData: 0,
+        checkpoints: 1,
+        attestedSeq: 3,
+        problems: ["record 2: hash does not match its content"],
+      },
+    });
+    renderApp("/audit?agent=team-a/triage", "team-a");
+    await userEvent.click(await screen.findByRole("button", { name: "Verify chain" }));
+    expect(await screen.findByText("Verification failed")).toBeInTheDocument();
+    expect(screen.getByText("record 2: hash does not match its content")).toBeInTheDocument();
+  });
+});
+
+describe("routing", () => {
+  it("shows a not-found page", async () => {
+    fakeBackend({});
+    renderApp("/nowhere");
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+  });
+});

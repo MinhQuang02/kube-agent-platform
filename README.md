@@ -79,7 +79,7 @@ flowchart LR
 | Access graphs and blast radius: grants, credentials, readable secrets and RBAC permissions of every agent compared with its observed use, with findings and reverse queries | Available |
 | Runtime events: process executions, network connections and credential file accesses observed by Tetragon in agent containers, recorded in run timelines | Available |
 | `kubectl kap` plugin: run timelines, run stop, suspend, quarantine, audit export and verification | Available |
-| Web console | Planned |
+| Web console: fleet, agent details, run timelines, steps, access graphs and reverse queries, policies, budgets, audit verification and incident actions, with each user's own Kubernetes permissions | Available |
 
 ## Quick start
 
@@ -154,6 +154,7 @@ spec:
 - [Concepts](docs/concepts.md)
 - [Architecture](docs/architecture.md)
 - [Policy reference](docs/reference/policy.md)
+- [Web console reference](docs/reference/console.md)
 - [Architecture decision records](docs/adr/README.md)
 - [Roadmap](docs/roadmap.md)
 
