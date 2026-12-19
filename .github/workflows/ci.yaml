@@ -94,6 +94,8 @@ jobs:
         run: make test
       - name: Test generated Prometheus rules
         run: make test-rules
+      - name: Check dashboard queries
+        run: make test-dashboards
       - name: Summarize coverage
         run: |
           {

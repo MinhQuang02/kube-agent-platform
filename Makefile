@@ -93,6 +93,22 @@ test-rules: ## Unit test the rules generated for SLOs with promtool (requires Do
 	docker run --rm -v "$(CURDIR)/internal/controller/testdata:/rules:ro" -w /rules \
 		--entrypoint promtool $(PROMETHEUS_IMG) test rules slo-rules.test.yaml
 
+.PHONY: test-dashboards
+test-dashboards: ## Check the queries of the Grafana dashboards with promtool (requires Docker and jq).
+	mkdir -p $(LOCALBIN)/dashboards
+	jq -s "$$DASHBOARD_QUERIES" config/grafana/dashboards/*.json > $(LOCALBIN)/dashboards/queries.yaml
+	docker run --rm -v "$(LOCALBIN)/dashboards:/rules:ro" -w /rules \
+		--entrypoint promtool $(PROMETHEUS_IMG) check rules queries.yaml
+
+# DASHBOARD_QUERIES turns the queries of the dashboards into recording rules,
+# with the dashboard variables replaced by sample values.
+define DASHBOARD_QUERIES
+{groups: [{name: "dashboards", rules: ([.[] | .. | objects | select(has("expr")) | .expr
+  | gsub("\\$$__rate_interval"; "5m") | gsub("\\$$__range"; "1d") | gsub("\\$$(namespace|agent)"; "x")]
+  | to_entries | map({record: "dashboard:query_\(.key)", expr: .value}))}]}
+endef
+export DASHBOARD_QUERIES
+
 .PHONY: test-e2e
 test-e2e: ## Run end-to-end tests against the current kubectl context.
 	go test ./test/e2e/... -tags e2e -v -count=1 -timeout 20m
@@ -159,11 +175,12 @@ define restore-images
 endef
 
 .PHONY: build-installer
-build-installer: manifests kustomize ## Render the install manifests into dist/: install.yaml and the optional tetragon.yaml.
+build-installer: manifests kustomize ## Render the install manifests into dist/: install.yaml and the optional tetragon.yaml and dashboards.yaml.
 	mkdir -p dist
 	$(set-images)
 	$(KUSTOMIZE) build config/default > dist/install.yaml
 	$(KUSTOMIZE) build config/tetragon > dist/tetragon.yaml
+	$(KUSTOMIZE) build config/grafana > dist/dashboards.yaml
 	$(restore-images)
 
 ##@ Deployment

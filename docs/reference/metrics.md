@@ -142,3 +142,27 @@ and burn rate alerts; see the [SLO reference](slos.md).
 
 The ServiceMonitor of the server sets `honorLabels: true`, because agent
 metrics carry the agent's namespace in the `namespace` label.
+
+## Dashboards
+
+`config/grafana` provides three Grafana dashboards as ConfigMaps with the
+`grafana_dashboard` label, which the dashboard sidecar of the Grafana Helm
+chart, as deployed by kube-prometheus-stack, loads into the folder named by the
+`grafana_folder` annotation:
+
+| Dashboard | Content |
+|---|---|
+| KAP / Fleet | Active agents, requests, denials and cost of all agents; top agents by cost, denials and runtime events; token use and cost by model; budget usage; remaining SLO error budgets. Series link to the agent dashboard. |
+| KAP / Agent | One agent: requests by kind and decision, denials by layer, latency, upstream and tool errors, tokens and cost by model, run cost and steps per run, SLO error budgets and burn rates, runtime events. |
+| KAP / Platform | Health of the platform: controller and server availability, reconciliations, admission webhook requests and latency, trace export, rejected runtime events, memory and CPU. |
+
+Apply them to a namespace that the sidecar watches, and set the dashboard
+sidecar's `folderAnnotation` to `grafana_folder` to file them in a folder:
+
+```sh
+kubectl apply --server-side -k config/grafana
+```
+
+The dashboards select the Prometheus data source with a variable and expect
+the ServiceMonitors of `config/prometheus`, whose jobs are
+`kap-server-metrics` and `kap-controller-metrics`.

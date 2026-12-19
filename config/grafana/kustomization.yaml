@@ -1,0 +1,30 @@
+# Optional Grafana dashboards: fleet, agent and platform health. The ConfigMaps
+# carry the grafana_dashboard label that the dashboard sidecar of the Grafana
+# Helm chart (as deployed by kube-prometheus-stack) discovers. Apply them to a
+# namespace the sidecar watches, for example:
+#   kubectl apply --server-side -k config/grafana
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kap-system
+labels:
+  - includeSelectors: false
+    pairs:
+      app.kubernetes.io/name: kap
+      app.kubernetes.io/part-of: kube-agent-platform
+      app.kubernetes.io/component: dashboards
+configMapGenerator:
+  - name: kap-dashboard-fleet
+    files:
+      - dashboards/kap-fleet.json
+  - name: kap-dashboard-agent
+    files:
+      - dashboards/kap-agent.json
+  - name: kap-dashboard-platform
+    files:
+      - dashboards/kap-platform.json
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: Kube Agent Platform

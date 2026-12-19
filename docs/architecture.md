@@ -206,8 +206,9 @@ a compromised pod cannot report events on behalf of another agent. Sidecars
 buffer events in memory while the server is unreachable and drop the oldest
 when the buffer is full; event delivery never delays the agent's requests.
 
-The server derives Prometheus metrics from the events; see the
-[metrics reference](reference/metrics.md). When connected to PostgreSQL, it
+The server derives Prometheus metrics from the events, which the platform's
+alerting rules and Grafana dashboards of the fleet, each agent and the
+platform build on; see the [metrics reference](reference/metrics.md). When connected to PostgreSQL, it
 also records every step and maintains a summary of each run: its time span,
 step counts by kind, denials, tokens and cost. Steps are stored in daily
 partitions that are dropped after the retention period, and steps carry IDs, so
