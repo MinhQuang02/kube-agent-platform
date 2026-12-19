@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	authenticationv1 "k8s.io/api/authentication/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -19,47 +18,6 @@ type User struct {
 	UID    string
 	Groups []string
 	Extra  map[string]authorizationv1.ExtraValue
-}
-
-// UserAuthenticator authenticates bearer tokens accepted by the Kubernetes API
-// server, such as those kubectl uses, with the TokenReview API. The token is
-// only reviewed, never stored or forwarded.
-type UserAuthenticator struct {
-	Reviews TokenReviewer
-	TTL     time.Duration
-	cache   ttlCache[User]
-}
-
-// Authenticate returns the user that a token belongs to.
-func (a *UserAuthenticator) Authenticate(ctx context.Context, token string) (*User, error) {
-	if token == "" {
-		return nil, fmt.Errorf("%w: no bearer token", ErrUnauthenticated)
-	}
-	key := sha256.Sum256([]byte(token))
-	if u, ok := a.cache.get(key); ok {
-		return &u, nil
-	}
-	review, err := a.Reviews.Create(ctx, &authenticationv1.TokenReview{Spec: authenticationv1.TokenReviewSpec{Token: token}}, metav1.CreateOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("reviewing token: %w", err)
-	}
-	st := review.Status
-	if !st.Authenticated {
-		reason := st.Error
-		if reason == "" {
-			reason = "token rejected"
-		}
-		return nil, fmt.Errorf("%w: %s", ErrUnauthenticated, reason)
-	}
-	u := User{Name: st.User.Username, UID: st.User.UID, Groups: st.User.Groups}
-	if len(st.User.Extra) > 0 {
-		u.Extra = make(map[string]authorizationv1.ExtraValue, len(st.User.Extra))
-		for k, v := range st.User.Extra {
-			u.Extra[k] = authorizationv1.ExtraValue(v)
-		}
-	}
-	a.cache.put(key, u, a.TTL)
-	return &u, nil
 }
 
 // AccessReviewer creates the SubjectAccessReview API resource.

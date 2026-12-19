@@ -155,22 +155,24 @@ kubectl -n kap-system rollout restart deployment/kap-server
 kubectl -n kap-system rollout status deployment/kap-server
 ```
 
-Run the egress task again, then list the runs of the namespace through the
-server's API as a service account that holds the `view` role:
+Run the egress task again, then list the runs of the namespace. The server
+serves them through the Kubernetes API server, so kubectl reads them with your
+usual credentials:
 
 ```sh
 kubectl delete agenttask fetch
 kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/main/config/samples/egress.yaml
-kubectl create serviceaccount run-reader
-kubectl create rolebinding run-reader --clusterrole=view --serviceaccount=default:run-reader
-kubectl -n kap-system port-forward service/kap-server 8443:443 &
-curl -sk -H "Authorization: Bearer $(kubectl create token run-reader)" \
-  https://localhost:8443/v1/namespaces/default/runs
+kubectl get runs.records.kap.dev
 ```
 
-Each run lists its steps, denials, tokens and cost. Read the steps of a run with
-`/v1/namespaces/default/agents/<agent>/runs/<run ID>`. See the
-[API reference](reference/api.md).
+Each run lists its steps, denials, tokens and cost. Read the steps of a run
+through its agent:
+
+```sh
+kubectl get --raw "/apis/records.kap.dev/v1alpha1/namespaces/default/agents/<agent>/runs/<run ID>"
+```
+
+See the [records API reference](reference/api.md).
 
 ## Clean up
 

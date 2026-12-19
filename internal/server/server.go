@@ -63,7 +63,8 @@ type Options struct {
 	CheckpointInterval time.Duration
 	// Namespace is the platform's namespace.
 	Namespace string
-	// AccessReviews authorizes users of the runs API.
+	// AccessReviews authorizes users of the records API, which is served
+	// only if it is set.
 	AccessReviews AccessReviewer
 	Logger        *slog.Logger
 }
@@ -126,9 +127,13 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		}
 	}
 	if o.AccessReviews != nil {
-		users, access := &UserAuthenticator{Reviews: reviews}, &AccessAuthorizer{Reviews: o.AccessReviews}
-		(&RunsHandler{Users: users, Access: access, Store: o.Runs, Logger: o.Logger}).Register(mux)
-		(&AuditHandler{Users: users, Access: access, Store: o.Audit, Logger: o.Logger}).Register(mux)
+		(&RecordsAPI{
+			Users:  &FrontProxyAuthenticator{Reader: mgr.GetAPIReader()},
+			Access: &AccessAuthorizer{Reviews: o.AccessReviews},
+			Runs:   o.Runs,
+			Audit:  o.Audit,
+			Logger: o.Logger,
+		}).Register(mux)
 	}
 	if err := mgr.Add(&httpsServer{opts: o, handler: mux}); err != nil {
 		return nil, err
@@ -187,8 +192,10 @@ func (s *httpsServer) Start(ctx context.Context) error {
 		Handler:           s.handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
-		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: watcher.GetCertificate},
-		ErrorLog:          slog.NewLogLogger(s.opts.Logger.Handler(), slog.LevelDebug),
+		// The Kubernetes API server presents its front proxy certificate
+		// when it proxies requests to the records API.
+		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: watcher.GetCertificate, ClientAuth: tls.RequestClientCert},
+		ErrorLog:  slog.NewLogLogger(s.opts.Logger.Handler(), slog.LevelDebug),
 	}
 	go func() {
 		<-ctx.Done()

@@ -167,7 +167,7 @@ func TestRenewalReportsCumulativeConsumption(t *testing.T) {
 	m.Record(1, money.Micros(100))
 	m.Admit(ctx)
 	m.Record(1, money.Micros(50))
-	m.renew(ctx, []string{"team"})
+	m.renew(ctx, []string{"team"}, func(*state, time.Time) bool { return true })
 	var consumed []int64
 	for _, c := range l.claims {
 		consumed = append(consumed, c.Consumed.CostMicros)

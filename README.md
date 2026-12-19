@@ -71,7 +71,7 @@ flowchart LR
 | Egress authorization by host name, without TLS interception | Available |
 | Daily, weekly and monthly budgets per team or agent, enforced with leases | Available |
 | Prometheus metrics and alerting rules per agent | Available |
-| Flight recorder: every run and step recorded in PostgreSQL, served by an RBAC-authorized API | Available |
+| Flight recorder: every run and step recorded in PostgreSQL, readable with `kubectl get runs.records.kap.dev` through an aggregated API | Available |
 | Tamper-evident audit log: per-agent hash chains with signed checkpoints, exportable for verification | Available |
 | OpenTelemetry export | Planned |
 | Fleet inventory and blast-radius analysis | Planned |

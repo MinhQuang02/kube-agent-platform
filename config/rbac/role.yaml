@@ -49,6 +49,15 @@ rules:
   - get
   - update
 - apiGroups:
+  - apiregistration.k8s.io
+  resourceNames:
+  - v1alpha1.records.kap.dev
+  resources:
+  - apiservices
+  verbs:
+  - get
+  - update
+- apiGroups:
   - apps
   resources:
   - deployments

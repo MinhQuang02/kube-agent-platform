@@ -56,7 +56,12 @@ governance:
   recorded as a **step** in the run's timeline.
 
 Runs and steps are high-volume records, so they are stored by the KAP server
-rather than as Kubernetes objects.
+rather than as Kubernetes objects. The server serves them through the
+Kubernetes API, so they can be listed like other resources:
+
+```sh
+kubectl get runs.records.kap.dev -n team-a -l kap.dev/agent=triage
+```
 
 ### Audit log
 
@@ -65,8 +70,8 @@ step is linked to the previous one by a cryptographic hash, and the server
 periodically signs the latest hash of each chain. An exported chain can be
 verified independently of the server, so modifications, deletions and
 reordering of recorded steps are detectable, also when they are made directly
-in the database. Exporting a chain requires `get` on the `agents/audit`
-subresource, which the built-in `admin` and `edit` roles grant. See the
+in the database. Exporting a chain requires `get` on `agents/audit` in the
+`records.kap.dev` group, which the built-in `admin` and `edit` roles grant. See the
 [API reference](reference/api.md#audit-export).
 
 ### Stopping a run

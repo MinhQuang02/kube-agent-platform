@@ -121,6 +121,12 @@ func TestRecordAggregatesRuns(t *testing.T) {
 	if _, err := s.GetRun(ctx, "team-a", "triage", "missing"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing run: %v", err)
 	}
+	if r, err := s.GetRun(ctx, "team-a", "", "run-1"); err != nil || r.Agent != "triage" {
+		t.Errorf("run by ID = %+v, %v", r, err)
+	}
+	if _, err := s.GetRun(ctx, "team-b", "", "run-1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("run of another namespace: %v", err)
+	}
 	if _, err := s.GetRun(ctx, "team-a", "triage", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("steps without a run formed a run: %v", err)
 	}
@@ -221,6 +227,15 @@ func TestListRuns(t *testing.T) {
 	if err != nil || page.Runs == nil || len(page.Runs) != 0 {
 		t.Errorf("empty namespace = %#v, %v", page.Runs, err)
 	}
+	// Runs of all namespaces; run-c0 and run-a0 started at the same time.
+	page, err = s.ListRuns(ctx, RunQuery{Limit: 6})
+	if err != nil || runIDs(page.Runs) != "[run-a4 run-a3 run-a2 run-b0 run-a1 run-c0]" {
+		t.Fatalf("all namespaces = %s, %v", runIDs(page.Runs), err)
+	}
+	page, err = s.ListRuns(ctx, RunQuery{Limit: 6, Cursor: page.Next})
+	if err != nil || runIDs(page.Runs) != "[run-a0]" || page.Next != "" {
+		t.Errorf("all namespaces, second page = %s, %v", runIDs(page.Runs), err)
+	}
 	if _, err := s.ListRuns(ctx, RunQuery{Namespace: "team-a", Cursor: "not-a-cursor"}); !errors.Is(err, ErrInvalidCursor) {
 		t.Errorf("invalid cursor: %v", err)
 	}
@@ -284,7 +299,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 	if err := s.pool.QueryRow(context.Background(), `SELECT count(*) FROM kap_schema_migrations`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 3 {
+	if versions != 4 {
 		t.Errorf("migrations recorded = %d", versions)
 	}
 }
