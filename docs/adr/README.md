@@ -20,6 +20,7 @@ decision that changes is superseded by a new record.
 | [0012](0012-records-api-aggregation.md) | Serve recorded data through API aggregation | Accepted |
 | [0013](0013-run-traces.md) | Export runs as OpenTelemetry traces from the server | Accepted |
 | [0014](0014-slo-rules.md) | Generate the rules of agent SLOs as PrometheusRules | Accepted |
+| [0015](0015-access-graphs.md) | Compute agent access graphs from declarations, RBAC and recorded use | Accepted |
 
 ## Template
 

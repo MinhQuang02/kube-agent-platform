@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	rbacv1 "k8s.io/api/rbac/v1"
 	toolscache "k8s.io/client-go/tools/cache"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
@@ -55,9 +56,12 @@ type Options struct {
 	Metrics prometheus.Registerer
 	// Audit exports audit chains; nil if recording is not configured.
 	Audit AuditStore
-	// Fleet reads the recent activity of agents; nil if recording is not
-	// configured.
-	Fleet FleetStore
+	// Fleet reads the recent activity of agents, and AccessUse their use of
+	// models, tools and hosts; nil if recording is not configured.
+	Fleet     FleetStore
+	AccessUse AccessStore
+	// AccessPeriod is the observation period of access graphs.
+	AccessPeriod time.Duration
 	// Checkpoints signs audit checkpoints if set, with the key in the audit
 	// key Secret of Namespace.
 	Checkpoints interface {
@@ -99,6 +103,14 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		}
 	}
 
+	// The access graphs of the records API read RBAC objects; their informers
+	// start with the manager rather than on the first request.
+	for _, obj := range []client.Object{&rbacv1.Role{}, &rbacv1.ClusterRole{}, &rbacv1.RoleBinding{}, &rbacv1.ClusterRoleBinding{}} {
+		if _, err := mgr.GetCache().GetInformer(context.Background(), obj); err != nil {
+			return nil, fmt.Errorf("creating informer: %w", err)
+		}
+	}
+
 	auth := &TokenReviewAuthenticator{Reviews: reviews, Audience: o.Audience}
 	pods := &PodVerifier{Reader: mgr.GetClient(), APIReader: mgr.GetAPIReader()}
 	mux := http.NewServeMux()
@@ -131,13 +143,15 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 	}
 	if o.AccessReviews != nil {
 		(&RecordsAPI{
-			Users:  &FrontProxyAuthenticator{Reader: mgr.GetAPIReader()},
-			Access: &AccessAuthorizer{Reviews: o.AccessReviews},
-			Agents: mgr.GetClient(),
-			Runs:   o.Runs,
-			Audit:  o.Audit,
-			Fleet:  o.Fleet,
-			Logger: o.Logger,
+			Users:        &FrontProxyAuthenticator{Reader: mgr.GetAPIReader()},
+			Access:       &AccessAuthorizer{Reviews: o.AccessReviews},
+			Agents:       mgr.GetClient(),
+			Runs:         o.Runs,
+			Audit:        o.Audit,
+			Fleet:        o.Fleet,
+			AccessUse:    o.AccessUse,
+			AccessPeriod: o.AccessPeriod,
+			Logger:       o.Logger,
 		}).Register(mux)
 	}
 	if err := mgr.Add(&httpsServer{opts: o, handler: mux}); err != nil {

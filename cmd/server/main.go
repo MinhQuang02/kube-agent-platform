@@ -55,6 +55,8 @@ func main() {
 	flag.StringVar(&db.url, "database-url", os.Getenv("KAP_DATABASE_URL"),
 		"PostgreSQL connection string for recording runs and steps. Recording is disabled if empty.")
 	flag.DurationVar(&db.retention, "retention", 30*24*time.Hour, "How long recorded runs and steps are kept.")
+	flag.DurationVar(&o.AccessPeriod, "access-observation-period", server.DefaultAccessPeriod,
+		"Period over which access graphs report the use of grants and denied requests.")
 	flag.DurationVar(&o.CheckpointInterval, "audit-checkpoint-interval", 5*time.Minute,
 		"How often the heads of the audit chains are signed.")
 	flag.StringVar(&o.Namespace, "namespace", envOr("POD_NAMESPACE", "kap-system"), "Namespace of the platform.")
@@ -134,6 +136,7 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		o.Metrics = ctrlmetrics.Registry
 		o.Audit = st
 		o.Fleet = st
+		o.AccessUse = st
 		o.Checkpoints = st
 		if err := mgr.Add(maintenance(st, db.retention, o.Logger)); err != nil {
 			return err

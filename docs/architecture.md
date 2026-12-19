@@ -42,7 +42,7 @@ flowchart TB
 | Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | Available |
 | Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | Available |
 | Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | Available |
-| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them, with summaries of the fleet, as the aggregated `records.kap.dev` API; exports runs as OpenTelemetry traces; allocates budget leases from its ledger; chains recorded steps into a signed audit log | Available |
+| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them, with summaries and access graphs of the fleet, as the aggregated `records.kap.dev` API; exports runs as OpenTelemetry traces; allocates budget leases from its ledger; chains recorded steps into a signed audit log | Available |
 | `kubectl kap` plugin | Run lists and timelines, run stop, suspend and quarantine, audit export and verification | Available |
 | Web console | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
 
@@ -208,9 +208,17 @@ step counts by kind, denials, tokens and cost. Steps are stored in daily
 partitions that are dropped after the retention period, and steps carry IDs, so
 a batch that a sidecar delivers again after a failure is recorded once.
 
-Recording also totals the steps of every agent per hour, in the same
-transaction, so that fleet summaries of the last 24 hours and 7 days read a few
-hundred rows per agent instead of aggregating runs or steps.
+Recording also totals, in the same transaction, the steps of every agent per
+hour and its allowed and denied requests per model, tool and host per day, so
+that fleet summaries and access graphs read a few hundred rows per agent
+instead of aggregating runs or steps.
+
+The server computes the access graph of an agent on request from its informer
+caches and these totals: its grants, the credentials of its providers and tool
+servers, the secrets mounted into its pods, and the RBAC rules that apply to
+their service accounts, compared with its observed use. Field selectors on
+access graphs answer which agents can reach a model, tool, host or secret. See
+[ADR 0015](adr/0015-access-graphs.md).
 
 Users read runs, audit chains and agent summaries through the aggregated API
 `records.kap.dev/v1alpha1`, which the server registers with the Kubernetes API

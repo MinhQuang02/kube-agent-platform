@@ -40,8 +40,8 @@ tested increment. Items may move between milestones as the design evolves; the
 ## Milestone 4: Fleet visibility
 
 - [x] Fleet inventory API
-- [ ] Declared and observed access graphs and blast-radius queries
-- [ ] Drift detection between granted and used capabilities
+- [x] Declared and observed access graphs and blast-radius queries
+- [x] Drift detection between granted and used capabilities
 - [ ] Tetragon integration and correlation of runtime events with runs
 
 ## Milestone 5: Console and CLI
