@@ -10,3 +10,6 @@ subjects:
   - kind: ServiceAccount
     name: kap-controller
     namespace: system
+  - kind: ServiceAccount
+    name: kap-server
+    namespace: system

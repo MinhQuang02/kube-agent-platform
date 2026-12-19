@@ -42,7 +42,7 @@ flowchart TB
 | Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | Available |
 | Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | Available |
 | Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | Available |
-| Server (`kap-server`) | Distributes configuration and credentials to sidecars; later holds budget ledgers, records runs and audit events and serves the API | Configuration distribution available; other functions planned |
+| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events and exposes agent metrics; later holds budget ledgers, records runs and audit events and serves the API | Configuration distribution and metrics available; other functions planned |
 | Web console and `kubectl` plugin | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
 
 ## Resource model
@@ -169,9 +169,11 @@ Agents that manage runs themselves can set the run ID explicitly with the
 service agent that cannot be attributed to a run form a run of their own.
 
 The sidecar keeps the state of active runs, enforces per-run limits locally, and
-stops a run by rejecting its further requests. For task runs the controller can
-also delete the Job, and Kubernetes enforces `maxDuration` independently through
-the Job's `activeDeadlineSeconds`.
+stops a run by rejecting its further requests. Operators stop a run with a
+`stop.kap.dev/<run ID>` annotation on the agent, which reaches every sidecar of
+the agent with its configuration bundle. For task runs the controller can also
+delete the Job, and Kubernetes enforces `maxDuration` independently through the
+Job's `activeDeadlineSeconds`.
 
 ## Budgets
 
@@ -185,16 +187,23 @@ overshoot a limit.
 
 Sidecars emit a structured event for every step: model calls with token usage
 and cost, tool calls, egress connections, and policy decisions with the matching
-rules. The server:
+rules. Each sidecar logs its events and sends them in batches to the server over
+the authenticated channel it uses for configuration. The server sets the
+namespace, agent and pod of every event from the caller's verified identity, so
+a compromised pod cannot report events on behalf of another agent. Sidecars
+buffer events in memory while the server is unreachable and drop the oldest
+when the buffer is full; event delivery never delays the agent's requests.
 
-- stores runs and steps in PostgreSQL, partitioned by time and pruned by a
+The server derives Prometheus metrics from the events; see the
+[metrics reference](reference/metrics.md). In addition, the server will:
+
+- store runs and steps in PostgreSQL, partitioned by time and pruned by a
   retention policy;
-- chains audit records per agent with cryptographic hashes and periodically signs
+- chain audit records per agent with cryptographic hashes and periodically sign
   checkpoints, so that modification or deletion of records is detectable;
-- exports spans that follow the OpenTelemetry semantic conventions for
+- export spans that follow the OpenTelemetry semantic conventions for
   generative AI (`invoke_agent`, `chat`, `execute_tool`) to any OTLP backend;
-- exposes Prometheus metrics per agent, such as run outcomes, cost per run,
-  latency and policy denials, and derives alerting rules from declared SLOs.
+- derive alerting rules from SLOs declared per agent.
 
 By default only metadata is recorded: models, tools, token counts, decisions and
 timings. Recording of prompts, completions and tool arguments is enabled per

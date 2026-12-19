@@ -97,35 +97,52 @@ func (s *ServerSource) init() error {
 	if s.client != nil {
 		return nil
 	}
-	u, err := url.Parse(s.URL)
+	c, err := newServerClient(s.URL, s.CA, s.Wait+30*time.Second)
+	if err != nil {
+		return err
+	}
+	s.client = c
+	return nil
+}
+
+// newServerClient returns an HTTP client for the server at serverURL that
+// trusts the PEM-encoded ca, or the system roots if ca is empty.
+func newServerClient(serverURL string, ca []byte, timeout time.Duration) (*http.Client, error) {
+	u, err := url.Parse(serverURL)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("invalid server URL %q", s.URL)
+		return nil, fmt.Errorf("invalid server URL %q", serverURL)
+	}
+	if u.Scheme != "https" {
+		return nil, fmt.Errorf("server URL %q must use https", serverURL)
 	}
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
-	if u.Scheme != "https" {
-		return fmt.Errorf("server URL %q must use https", s.URL)
-	}
-	if len(s.CA) > 0 {
+	if len(ca) > 0 {
 		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(s.CA) {
-			return errors.New("the server certificate authority contains no PEM certificate")
+		if !pool.AppendCertsFromPEM(ca) {
+			return nil, errors.New("the server certificate authority contains no PEM certificate")
 		}
 		tlsConfig.RootCAs = pool
 	}
-	s.client = &http.Client{
-		Timeout:   s.Wait + 30*time.Second,
+	return &http.Client{
+		Timeout:   timeout,
 		Transport: &http.Transport{TLSClientConfig: tlsConfig, Proxy: nil, ForceAttemptHTTP2: true},
+	}, nil
+}
+
+// authorize sets the bearer token read from tokenFile. The file is read for
+// every request because the kubelet rotates the token.
+func authorize(req *http.Request, tokenFile string) error {
+	token, err := os.ReadFile(tokenFile)
+	if err != nil {
+		return fmt.Errorf("reading service account token: %w", err)
 	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 	return nil
 }
 
 // fetch requests the configuration. It returns nil without an error if the
 // known version is current.
 func (s *ServerSource) fetch(ctx context.Context, known string) (*config.Bundle, error) {
-	token, err := os.ReadFile(s.TokenFile)
-	if err != nil {
-		return nil, fmt.Errorf("reading service account token: %w", err)
-	}
 	q := url.Values{"wait": {s.Wait.String()}}
 	if known != "" {
 		q.Set("version", known)
@@ -134,7 +151,9 @@ func (s *ServerSource) fetch(ctx context.Context, known string) (*config.Bundle,
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
+	if err := authorize(req, s.TokenFile); err != nil {
+		return nil, err
+	}
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return nil, err

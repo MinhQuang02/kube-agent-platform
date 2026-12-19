@@ -66,11 +66,12 @@ flowchart LR
 | Capability grants for models, tools and egress hosts, and CEL guardrail policies, enforced by an injected sidecar | Available |
 | Keyless model access with token and cost accounting (OpenAI and Anthropic APIs) | Available |
 | Per-run limits on steps, tool calls, tokens, cost and duration, and loop detection | Available |
-| Run kill switch for individual runs | Planned |
+| Run kill switch for individual runs | Available |
 | MCP tool call authorization with argument-level rules | Available |
 | Egress authorization by host name, without TLS interception | Available |
 | Hierarchical budgets | API available; enforcement planned |
-| Flight recorder, OpenTelemetry export and tamper-evident audit log | Step events available as structured logs; recording planned |
+| Prometheus metrics and alerting rules per agent | Available |
+| Flight recorder, OpenTelemetry export and tamper-evident audit log | Planned |
 | Fleet inventory and blast-radius analysis | Planned |
 | Correlation of eBPF runtime events with runs | Planned |
 | Web console and `kubectl` plugin | Planned |

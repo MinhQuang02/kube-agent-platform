@@ -1,4 +1,4 @@
-# Grant this role to the identity that scrapes the controller's metrics endpoint.
+# Grant this role to the identity that scrapes the metrics endpoints of the controller and the server.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

@@ -55,7 +55,8 @@ func (f *inflight) single() string {
 // request's X-Kap-Run-Id header or kap.run.id baggage member, or otherwise a new
 // run that ends when the response is complete. The run ID is passed to the
 // agent in both forms, so that agents that propagate either attribute their
-// outbound calls to the run.
+// outbound calls to the run, and returned to the caller in the X-Kap-Run-Id
+// response header.
 func (p *Proxy) Inbound(target *url.URL) http.Handler {
 	rp := &httputil.ReverseProxy{
 		Transport:     p.inboundTransport,
@@ -65,6 +66,11 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 			pr.Out.URL.Host = target.Host
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
+		},
+		// The run ID header is reserved for the platform.
+		ModifyResponse: func(resp *http.Response) error {
+			resp.Header.Del(HeaderRunID)
+			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			p.log.Debug("relaying inbound request failed", "error", err)
@@ -91,6 +97,8 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 		if !fromBaggage {
 			r.Header.Add("Baggage", BaggageRunID+"="+id)
 		}
+
+		w.Header().Set(HeaderRunID, id)
 
 		p.inflight.add(id)
 		defer func() {

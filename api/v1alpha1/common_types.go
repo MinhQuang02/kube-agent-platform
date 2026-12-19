@@ -35,6 +35,12 @@ const (
 
 	// ManagedByValue is the value of LabelManagedBy for objects created by the platform.
 	ManagedByValue = "kap"
+
+	// AnnotationStopRunPrefix prefixes Agent annotations that stop a run of the
+	// agent: the annotation stop.kap.dev/<run ID> stops the run, and its value
+	// is the reason reported to the agent. Further requests of a stopped run
+	// are denied.
+	AnnotationStopRunPrefix = "stop.kap.dev/"
 )
 
 // Condition types shared across resources.

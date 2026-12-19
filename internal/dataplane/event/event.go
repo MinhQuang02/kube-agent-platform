@@ -114,6 +114,16 @@ type SinkFunc func(Step)
 // Emit calls f.
 func (f SinkFunc) Emit(s Step) { f(s) }
 
+// Sinks sends every step to each of its sinks.
+type Sinks []Sink
+
+// Emit implements Sink.
+func (ss Sinks) Emit(s Step) {
+	for _, sink := range ss {
+		sink.Emit(s)
+	}
+}
+
 // LogSink writes steps as structured log records.
 type LogSink struct {
 	Logger *slog.Logger

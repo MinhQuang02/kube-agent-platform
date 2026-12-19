@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,6 +50,17 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name string) (*con
 		return nil, err
 	}
 	bundle := &config.Bundle{Agent: kapv1alpha1.Agent{ObjectMeta: trimMeta(&agent.ObjectMeta), Spec: agent.Spec}}
+	for key, reason := range agent.Annotations {
+		if id, ok := strings.CutPrefix(key, kapv1alpha1.AnnotationStopRunPrefix); ok && id != "" {
+			if bundle.StoppedRuns == nil {
+				bundle.StoppedRuns = map[string]string{}
+			}
+			if reason == "" {
+				reason = "stopped by an operator"
+			}
+			bundle.StoppedRuns[id] = reason
+		}
+	}
 
 	policies := &kapv1alpha1.AgentPolicyList{}
 	if err := b.Reader.List(ctx, policies, client.InNamespace(namespace)); err != nil {

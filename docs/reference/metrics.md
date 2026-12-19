@@ -1,0 +1,94 @@
+# Metrics reference
+
+The server derives Prometheus metrics from the step events that sidecars
+report. The controller exposes the standard controller-runtime metrics in
+addition.
+
+## Endpoints
+
+| Component | Service | Port | Path |
+|---|---|---|---|
+| Server | `kap-server-metrics` | `9090` (`metrics`) | `/metrics` |
+| Controller | `kap-controller-metrics` | `8443` (`metrics`) | `/metrics` |
+
+Both endpoints are served over HTTPS and require a bearer token of an identity
+that is allowed to `get` the non-resource URL `/metrics`. The `kap-metrics-reader`
+ClusterRole grants this permission; bind it to the service account of your
+Prometheus:
+
+```sh
+kubectl create clusterrolebinding prometheus-kap-metrics \
+  --clusterrole=kap-metrics-reader \
+  --serviceaccount=monitoring:prometheus-k8s
+```
+
+The server runs several replicas and each receives the events of some
+sidecars, so aggregate agent metrics with `sum` across instances.
+
+## Agent metrics
+
+All agent metrics carry the `namespace` and `agent` labels.
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `kap_steps_total` | Counter | `kind`, `decision` | Governed requests by kind (`ModelCall`, `ToolCall`, `Egress`) and decision (`allowed`, `denied`). |
+| `kap_denials_total` | Counter | `kind`, `source` | Denied requests by the layer that denied them: `Capability`, `Policy`, `Limit` or `AgentState`. |
+| `kap_step_duration_seconds` | Histogram | `kind` | Duration of allowed model and tool calls, including the upstream response. |
+| `kap_model_tokens_total` | Counter | `provider`, `model`, `type` | Tokens of model calls by type: `input`, `cached_input`, `cache_write`, `output`. |
+| `kap_model_cost_dollars_total` | Counter | `provider`, `model` | Cost of model calls in US dollars, computed from the ModelProvider's pricing. |
+| `kap_tool_call_errors_total` | Counter | `server`, `tool` | Tool calls whose result reported an error. |
+| `kap_runs_completed_total` | Counter | | Completed runs that made at least one governed request. |
+| `kap_run_cost_dollars` | Histogram | | Cost of completed runs in US dollars. |
+| `kap_run_steps` | Histogram | | Number of steps of completed runs. |
+| `kap_agent_last_event_timestamp_seconds` | Gauge | | Time of the most recent step event of the agent. |
+
+Requests denied before they reach an upstream, and egress connections, are not
+included in `kap_step_duration_seconds`.
+
+## Example queries
+
+Hourly spend per agent:
+
+```promql
+sum by (namespace, agent) (rate(kap_model_cost_dollars_total[1h])) * 3600
+```
+
+Share of an agent's requests denied by guardrail policies:
+
+```promql
+sum by (namespace, agent) (rate(kap_denials_total{source="Policy"}[15m]))
+/
+sum by (namespace, agent) (rate(kap_steps_total[15m]))
+```
+
+Median cost per run:
+
+```promql
+histogram_quantile(0.5, sum by (namespace, agent, le) (rate(kap_run_cost_dollars_bucket[1h])))
+```
+
+## Recording rules and alerts
+
+On clusters that run the Prometheus Operator, `config/prometheus` provides
+ServiceMonitors for both endpoints and a PrometheusRule:
+
+```sh
+kubectl apply -k config/prometheus
+```
+
+| Rule | Description |
+|---|---|
+| `kap:agent_model_cost_dollars:rate1h` | Cost per second of each agent, averaged over one hour. |
+| `kap:agent_denial_ratio:rate15m` | Share of each agent's requests that were denied. |
+| `kap:agent_tool_error_ratio:rate15m` | Share of each agent's allowed tool calls that returned errors. |
+| `kap:agent_model_latency_seconds:p95_15m` | 95th percentile duration of each agent's model calls. |
+
+| Alert | Fires when |
+|---|---|
+| `KapAgentDenialRateHigh` | More than 20% of an agent's requests are denied for 15 minutes. |
+| `KapAgentToolErrorRateHigh` | More than 25% of an agent's tool calls fail for 15 minutes. |
+| `KapAgentModelLatencyHigh` | The 95th percentile model call duration exceeds one minute for 15 minutes. |
+| `KapAgentRunLimitsExceeded` | More than five requests of an agent are denied by run limits within 15 minutes. |
+| `KapServerDown` | No server instance has been scraped successfully for five minutes. |
+
+Adjust the thresholds to your agents by copying the rule file.

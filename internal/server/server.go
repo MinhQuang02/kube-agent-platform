@@ -38,7 +38,10 @@ type Options struct {
 	// SecretTTL is how long credentials are cached; configurations are
 	// rebuilt at this interval to pick up rotated credentials.
 	SecretTTL time.Duration
-	Logger    *slog.Logger
+	// Recorder receives the step events reported by sidecars. Event reports
+	// are rejected if it is nil.
+	Recorder Recorder
+	Logger   *slog.Logger
 }
 
 // Setup registers the server with a manager whose cache holds platform
@@ -67,17 +70,20 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		}
 	}
 
-	handler := &ConfigHandler{
-		Auth:      &TokenReviewAuthenticator{Reviews: reviews, Audience: o.Audience},
-		Builder:   &BundleBuilder{Reader: mgr.GetClient(), Secrets: mgr.GetAPIReader(), SecretTTL: o.SecretTTL},
-		Notifier:  notifier,
-		Reader:    mgr.GetClient(),
-		APIReader: mgr.GetAPIReader(),
-		MaxWait:   o.MaxWait,
-		Logger:    o.Logger,
-	}
+	auth := &TokenReviewAuthenticator{Reviews: reviews, Audience: o.Audience}
+	pods := &PodVerifier{Reader: mgr.GetClient(), APIReader: mgr.GetAPIReader()}
 	mux := http.NewServeMux()
-	mux.Handle(ConfigPath, handler)
+	mux.Handle(ConfigPath, &ConfigHandler{
+		Auth:     auth,
+		Builder:  &BundleBuilder{Reader: mgr.GetClient(), Secrets: mgr.GetAPIReader(), SecretTTL: o.SecretTTL},
+		Notifier: notifier,
+		Pods:     pods,
+		MaxWait:  o.MaxWait,
+		Logger:   o.Logger,
+	})
+	if o.Recorder != nil {
+		mux.Handle(EventsPath, &EventsHandler{Auth: auth, Pods: pods, Recorder: o.Recorder, Logger: o.Logger})
+	}
 	if err := mgr.Add(&httpsServer{opts: o, handler: mux}); err != nil {
 		return nil, err
 	}

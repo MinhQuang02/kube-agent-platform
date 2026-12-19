@@ -60,7 +60,8 @@ Each model call, tool call and egress connection belongs to a run:
 
 For service agents the inbound listener creates a run for every HTTP request
 that does not name one, and passes its ID to the agent in the `X-Kap-Run-Id`
-header and in `baggage`. A run created for a request ends when the response is
+header and in `baggage`. The response to the caller carries the run ID in the
+`X-Kap-Run-Id` header; a value set by the agent is replaced. A run created for a request ends when the response is
 complete. Runs named by the caller end after `--run-idle-timeout` without
 requests. The run of a task or scheduled pod ends when the sidecar stops.
 
@@ -154,6 +155,7 @@ stoppedRuns:
 | `--outbound-address` | `127.0.0.1:15001` | Outbound interception address; empty disables it. |
 | `--inbound-address` | `:15006` | Inbound interception address; empty disables it. |
 | `--admin-address` | `:15020` | Address of the admin endpoints. |
+| `--send-events` | `true` | Send step events to the server, in addition to logging them. Applies only with `--server-url`. |
 | `--run-idle-timeout` | `15m` | End runs that have made no request for this long. |
 | `--log-level` | `info` | `debug`, `info`, `warn` or `error`. |
 | `--version` | | Print the version and exit. |
@@ -162,4 +164,8 @@ The pod identity is read from the `POD_NAMESPACE`, `POD_NAME` and `POD_UID`
 environment variables.
 
 Step events are written to standard error as structured JSON log records with
-the message `step`.
+the message `step`. With `--server-url`, they are also sent to the server's
+`POST /v1/sidecar/events` endpoint in batches of up to 500 events, at least once
+per second. Up to 10,000 events are buffered while the server is unreachable;
+beyond that the oldest events are dropped. Remaining events are sent when the
+sidecar shuts down.

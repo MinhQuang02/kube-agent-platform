@@ -1,0 +1,8 @@
+# Optional monitoring resources for clusters that run the Prometheus Operator.
+# Apply after the platform: kubectl apply -k config/prometheus
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kap-system
+resources:
+  - monitor.yaml
+  - rules.yaml

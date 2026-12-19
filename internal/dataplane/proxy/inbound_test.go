@@ -85,6 +85,8 @@ func agentServer(t *testing.T, p *Proxy, seen chan<- http.Header) *httptest.Serv
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen <- r.Header.Clone()
 		resp := serve(p.Handler(), http.MethodPost, "/llm/openai/chat/completions", chatBody, http.Header{"Content-Type": {"application/json"}})
+		// The agent cannot set the run ID reported to callers.
+		w.Header().Set(HeaderRunID, "spoofed")
 		w.WriteHeader(resp.Code)
 		_, _ = io.WriteString(w, "handled "+r.URL.Path)
 	}))
@@ -111,6 +113,9 @@ func TestInboundRunAttribution(t *testing.T) {
 	}
 	if got := baggageValue(h.Values("Baggage"), BaggageRunID); got != runID {
 		t.Errorf("agent received baggage %v", h.Values("Baggage"))
+	}
+	if got := w.Header().Values(HeaderRunID); len(got) != 1 || got[0] != runID {
+		t.Errorf("caller received run header %v, want %s", got, runID)
 	}
 	if baggageValue(h.Values("Baggage"), "tenant") != "a" {
 		t.Error("existing baggage was dropped")
