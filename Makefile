@@ -2,6 +2,7 @@
 REGISTRY ?= ghcr.io/minhquang02
 TAG ?= dev
 CONTROLLER_IMG ?= $(REGISTRY)/kap-controller:$(TAG)
+SIDECAR_IMG ?= $(REGISTRY)/kap-sidecar:$(TAG)
 
 # Build metadata injected into binaries.
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -89,20 +90,25 @@ test-e2e: ## Run end-to-end tests against the current kubectl context.
 .PHONY: build
 build: ## Build binaries into bin/.
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(LOCALBIN)/kap-controller ./cmd/controller
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(LOCALBIN)/kap-sidecar ./cmd/sidecar
 
 .PHONY: run
 run: manifests ## Run the controller against the current kubectl context.
 	go run ./cmd/controller --metrics-secure=false --metrics-bind-address=:8080
 
 .PHONY: docker-build
-docker-build: ## Build the controller image.
+docker-build: ## Build the controller and sidecar images.
 	$(CONTAINER_TOOL) build --build-arg BINARY=controller \
 		--build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) \
 		-t $(CONTROLLER_IMG) .
+	$(CONTAINER_TOOL) build --build-arg BINARY=sidecar \
+		--build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) \
+		-t $(SIDECAR_IMG) .
 
 .PHONY: docker-push
-docker-push: ## Push the controller image.
+docker-push: ## Push the controller and sidecar images.
 	$(CONTAINER_TOOL) push $(CONTROLLER_IMG)
+	$(CONTAINER_TOOL) push $(SIDECAR_IMG)
 
 .PHONY: build-installer
 build-installer: manifests kustomize ## Render a single install manifest into dist/install.yaml.

@@ -135,6 +135,11 @@ func (l LogSink) Emit(s Step) {
 		attrs = append(attrs, slog.String("server", s.Server), slog.String("tool", s.Tool))
 	case KindEgress:
 		attrs = append(attrs, slog.String("host", s.Host), slog.Int("port", s.Port))
+	case KindRunEnded:
+		if u := s.RunUsage; u != nil {
+			attrs = append(attrs, slog.Int64("steps", u.Steps), slog.Int64("toolCalls", u.ToolCalls),
+				slog.Int64("tokens", u.Tokens), slog.Int64("costMicros", u.CostMicros))
+		}
 	}
 	if s.Usage != nil {
 		attrs = append(attrs, slog.Int64("inputTokens", s.Usage.InputTokens+s.Usage.CachedInputTokens+s.Usage.CacheWriteTokens),

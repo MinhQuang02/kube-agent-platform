@@ -118,8 +118,17 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: BINARY=controller
           push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=controller
+          cache-to: type=gha,mode=max,scope=controller
+      - name: Build multi-architecture sidecar image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: BINARY=sidecar
+          push: false
+          cache-from: type=gha,scope=sidecar
+          cache-to: type=gha,mode=max,scope=sidecar
 
   e2e:
     name: End-to-end tests
@@ -142,7 +151,7 @@ jobs:
           build-args: BINARY=controller
           tags: ${{ env.CONTROLLER_IMG }}
           load: true
-          cache-from: type=gha
+          cache-from: type=gha,scope=controller
       - name: Create kind cluster
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
