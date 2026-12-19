@@ -5,6 +5,7 @@ resources:
   - role.yaml
   - role_binding.yaml
   - server.yaml
+  - apiservice.yaml
 images:
   - name: server
     newName: ghcr.io/minhquang02/kap-server
