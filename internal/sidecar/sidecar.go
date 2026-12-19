@@ -15,6 +15,7 @@ import (
 	"time"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/budget"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/intercept"
@@ -53,6 +54,9 @@ type Options struct {
 	Logger *slog.Logger
 	// Sink receives step events. Defaults to logging them.
 	Sink event.Sink
+	// Budgets enforces AgentBudgets with leases from the server. Without it,
+	// model calls of agents with enforced budgets are denied.
+	Budgets *budget.Manager
 }
 
 // Source delivers configuration bundles to the sidecar. Run calls apply with
@@ -96,8 +100,16 @@ func New(o Options) (*Sidecar, error) {
 		opts:     o,
 		compiler: compiler,
 		log:      o.Logger,
-		proxy:    proxy.New(proxy.Options{Identity: o.Identity, Sink: o.Sink, Logger: o.Logger}),
+		proxy:    proxy.New(proxy.Options{Identity: o.Identity, Sink: o.Sink, Logger: o.Logger, Budgets: budgetsOrNil(o.Budgets)}),
 	}, nil
+}
+
+// budgetsOrNil avoids passing a typed nil pointer as the proxy's interface.
+func budgetsOrNil(m *budget.Manager) proxy.Budgets {
+	if m == nil {
+		return nil
+	}
+	return m
 }
 
 // Proxy returns the sidecar's proxy.
@@ -289,13 +301,14 @@ func httpServe(srv *http.Server, l net.Listener) func(context.Context) error {
 
 // Status is reported by the admin status endpoint.
 type Status struct {
-	Version       string `json:"version"`
-	Ready         bool   `json:"ready"`
-	ConfigVersion string `json:"configVersion,omitempty"`
-	Agent         string `json:"agent,omitempty"`
-	Mode          string `json:"mode,omitempty"`
-	ActiveRuns    int    `json:"activeRuns"`
-	LastError     string `json:"lastError,omitempty"`
+	Version       string          `json:"version"`
+	Ready         bool            `json:"ready"`
+	ConfigVersion string          `json:"configVersion,omitempty"`
+	Agent         string          `json:"agent,omitempty"`
+	Mode          string          `json:"mode,omitempty"`
+	ActiveRuns    int             `json:"activeRuns"`
+	LastError     string          `json:"lastError,omitempty"`
+	Budgets       []budget.Status `json:"budgets,omitempty"`
 }
 
 func (s *Sidecar) status() Status {
@@ -309,6 +322,9 @@ func (s *Sidecar) status() Status {
 	s.mu.Lock()
 	st.LastError = s.lastError
 	s.mu.Unlock()
+	if s.opts.Budgets != nil {
+		st.Budgets = s.opts.Budgets.Status()
+	}
 	return st
 }
 

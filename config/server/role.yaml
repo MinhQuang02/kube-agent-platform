@@ -31,8 +31,16 @@ rules:
   verbs:
   - create
 - apiGroups:
+  - events.k8s.io
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
   - kap.dev
   resources:
+  - agentbudgets
   - agentpolicies
   - agents
   - modelproviders
@@ -41,3 +49,10 @@ rules:
   - get
   - list
   - watch
+- apiGroups:
+  - kap.dev
+  resources:
+  - agentbudgets/status
+  verbs:
+  - get
+  - patch

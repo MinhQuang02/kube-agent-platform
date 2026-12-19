@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	toolscache "k8s.io/client-go/tools/cache"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
@@ -20,7 +21,9 @@ import (
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 )
 
-// +kubebuilder:rbac:groups=kap.dev,resources=agents;agentpolicies;modelproviders;toolservers,verbs=get;list;watch
+// +kubebuilder:rbac:groups=kap.dev,resources=agents;agentpolicies;agentbudgets;modelproviders;toolservers,verbs=get;list;watch
+// +kubebuilder:rbac:groups=kap.dev,resources=agentbudgets/status,verbs=get;patch
+// +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get
 // +kubebuilder:rbac:groups=authentication.k8s.io,resources=tokenreviews,verbs=create
@@ -44,6 +47,11 @@ type Options struct {
 	Recorder Recorder
 	// Runs serves recorded runs to users; nil if recording is not configured.
 	Runs RunStore
+	// Ledger allocates budget leases; nil if the server has no database, in
+	// which case enforced budgets block model calls.
+	Ledger Ledger
+	// Metrics registers the budget metrics if set.
+	Metrics prometheus.Registerer
 	// AccessReviews authorizes users of the runs API.
 	AccessReviews AccessReviewer
 	Logger        *slog.Logger
@@ -65,7 +73,8 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		UpdateFunc: func(any, any) { notifier.Notify() },
 		DeleteFunc: func(any) { notifier.Notify() },
 	}
-	for _, obj := range []client.Object{&kapv1alpha1.Agent{}, &kapv1alpha1.AgentPolicy{}, &kapv1alpha1.ModelProvider{}, &kapv1alpha1.ToolServer{}} {
+	for _, obj := range []client.Object{&kapv1alpha1.Agent{}, &kapv1alpha1.AgentPolicy{}, &kapv1alpha1.AgentBudget{},
+		&kapv1alpha1.ModelProvider{}, &kapv1alpha1.ToolServer{}} {
 		informer, err := mgr.GetCache().GetInformer(context.Background(), obj)
 		if err != nil {
 			return nil, fmt.Errorf("creating informer: %w", err)
@@ -88,6 +97,16 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 	})
 	if o.Recorder != nil {
 		mux.Handle(EventsPath, &EventsHandler{Auth: auth, Pods: pods, Recorder: o.Recorder, Logger: o.Logger})
+	}
+	mux.Handle(LeasesPath, &LeasesHandler{Auth: auth, Pods: pods, Reader: mgr.GetClient(), Ledger: o.Ledger, Logger: o.Logger})
+	if o.Ledger != nil {
+		status := &BudgetStatus{Client: mgr.GetClient(), Ledger: o.Ledger, Recorder: mgr.GetEventRecorder(FieldManager), Logger: o.Logger}
+		if o.Metrics != nil {
+			status.RegisterMetrics(o.Metrics)
+		}
+		if err := mgr.Add(status); err != nil {
+			return nil, err
+		}
 	}
 	if o.AccessReviews != nil {
 		(&RunsHandler{

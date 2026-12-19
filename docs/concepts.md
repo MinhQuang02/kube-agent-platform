@@ -132,9 +132,37 @@ model and tool traffic through the platform's controls.
 
 An **AgentBudget** limits model spending over a calendar period (`Daily`,
 `Weekly` or `Monthly`, aligned to UTC) for the agents it selects. A budget is
-either `Shared` by all selected agents or applied `PerAgent`. Alerts are raised
-at the configured percentages of the limit, and when the limit is reached model
-calls are blocked or only alerted on, depending on `onExhausted`.
+either `Shared` by all selected agents or applied `PerAgent`. Its limit is a
+cost in US dollars, a number of tokens, or both.
+
+```yaml
+apiVersion: kap.dev/v1alpha1
+kind: AgentBudget
+metadata:
+  name: support-daily
+spec:
+  agentSelector:
+    matchLabels:
+      team: support
+  period: Daily
+  limit:
+    cost: "25.00"
+  alertThresholds: [50, 80]
+  onExhausted: Block
+```
+
+When the limit is reached, further model calls of the selected agents fail
+with `429` and the `kap_budget_exhausted` error until the period ends, or, with
+`onExhausted: Alert`, continue while the budget only reports the overrun. The
+budget's status shows the usage of the current period and an `Exhausted`
+condition, and Kubernetes Events are raised when usage crosses an alert
+threshold and when the limit is reached.
+
+Budgets are enforced by the sidecars with leases of the budget that the server
+allocates from its ledger, so they require the server to be connected to a
+database; without one, enforced budgets deny model calls. A budget can be
+exceeded by the cost of the calls in flight when it runs out. See
+[ADR 0008](adr/0008-budget-ledger-with-leases.md).
 
 ## Tasks
 

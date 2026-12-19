@@ -62,12 +62,10 @@ func (r *AgentPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(r)
 }
 
-// AgentBudgetReconciler reports the agents selected by AgentBudgets and the
-// current budget period. Usage is accumulated by the platform server.
+// AgentBudgetReconciler reports the agents selected by AgentBudgets. The
+// platform server reports the current period, usage and exhaustion.
 type AgentBudgetReconciler struct {
 	client.Client
-	// Now returns the current time. Defaults to time.Now.
-	Now func() time.Time
 }
 
 // +kubebuilder:rbac:groups=kap.dev,resources=agentbudgets,verbs=get;list;watch
@@ -80,15 +78,6 @@ func (r *AgentBudgetReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	original := b.DeepCopy()
-	now := time.Now
-	if r.Now != nil {
-		now = r.Now
-	}
-	start, next := PeriodBounds(b.Spec.Period, now())
-	if b.Status.PeriodStart == nil || !b.Status.PeriodStart.Time.Equal(start) {
-		b.Status.PeriodStart = &metav1.Time{Time: start}
-		b.Status.Usage = kapv1alpha1.BudgetUsage{}
-	}
 	b.Status.ObservedGeneration = b.Generation
 	matched, err := countSelectedAgents(ctx, r.Client, b.Namespace, &b.Spec.AgentSelector)
 	if err != nil {
@@ -99,7 +88,7 @@ func (r *AgentBudgetReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if err := r.Status().Patch(ctx, b, client.MergeFrom(original)); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	return ctrl.Result{RequeueAfter: time.Until(next)}, nil
+	return ctrl.Result{}, nil
 }
 
 // SetupWithManager registers the reconciler with the manager.

@@ -126,11 +126,13 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		// again, and metrics must not count it twice.
 		o.Recorder = server.Recorders{st, metrics}
 		o.Runs = st
+		o.Ledger = st
+		o.Metrics = ctrlmetrics.Registry
 		if err := mgr.Add(maintenance(st, db.retention, o.Logger)); err != nil {
 			return err
 		}
 	} else {
-		o.Logger.Warn("no database is configured; runs and steps are not recorded")
+		o.Logger.Warn("no database is configured; runs are not recorded and enforced budgets block model calls")
 	}
 	ready, err := server.Setup(mgr, clientset.AuthenticationV1().TokenReviews(), o)
 	if err != nil {

@@ -71,6 +71,7 @@ requests. The run of a task or scheduled pod ends when the sidecar stops.
 |---|---|---|---|---|
 | Capability, guardrail or agent state | `403` in the provider's error format | Tool result with `isError: true` | `403` | Connection closed |
 | Run limit or stopped run | `403` in the provider's error format | Tool result with `isError: true` | `403` | Connection closed |
+| Budget exhausted or not verifiable | `429` in the provider's error format | — | — | — |
 | Malformed request | `400` | JSON-RPC error | — | — |
 | Upstream unreachable | `502` | JSON-RPC error | `502` | Connection closed |
 
@@ -80,6 +81,7 @@ The `X-Kap-Error` response header identifies the cause:
 |---|---|
 | `kap_denied` | A capability, a guardrail or the agent's state denied the request. |
 | `kap_run_limit_exceeded` | The run reached a limit or was stopped. |
+| `kap_budget_exhausted` | An enforced AgentBudget of the agent is exhausted, or its lease could not be obtained from the server. |
 | `kap_bad_request` | The request could not be parsed or targets an unsupported endpoint. |
 | `kap_upstream_error` | The upstream server could not be reached. |
 
@@ -104,7 +106,7 @@ speaks first, is then authorized by its destination address.
 |---|---|
 | `GET /healthz/live` | `200` while the process runs. |
 | `GET /healthz/ready` | `200` once a configuration is in force, `503` before. |
-| `GET /status` | JSON with the sidecar version, readiness, configuration version, agent, mode, number of active runs and the last configuration error. |
+| `GET /status` | JSON with the sidecar version, readiness, configuration version, agent, mode, number of active runs, the last configuration error and the state of the budget leases. |
 
 ## Configuration bundle
 
