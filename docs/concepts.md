@@ -42,6 +42,20 @@ An agent's pods come from exactly one of two sources:
 The `Ready`, `Suspended` and `Quarantined` conditions report these states, and
 `status.pods` reports the number of running governed pods.
 
+### Fleet inventory
+
+Every agent has an **agent summary** in the `records.kap.dev` API that
+combines its declaration, its state and its recorded activity over the last 24
+hours and 7 days: runs, steps, denials, tokens and cost. Summaries list the
+whole fleet, or the agents of a namespace or label selector:
+
+```sh
+kubectl get agentsummaries -A
+kubectl get agentsummaries -n team-support -l tier=production -o yaml
+```
+
+See the [API reference](reference/api.md#agentsummary).
+
 ### Service level objectives
 
 `spec.slos` declares objectives for the agent, such as the proportion of model

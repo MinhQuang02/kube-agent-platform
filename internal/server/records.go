@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/util/duration"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
@@ -61,12 +62,18 @@ type UserAuthenticator interface {
 //	GET /namespaces/{namespace}/agents/{agent}/runs        get agents/runs
 //	GET /namespaces/{namespace}/agents/{agent}/runs/{run}  get agents/runs
 //	GET /namespaces/{namespace}/agents/{agent}/audit       get agents/audit
+//	GET /agentsummaries                                    list agentsummaries
+//	GET /namespaces/{namespace}/agentsummaries             list agentsummaries
+//	GET /namespaces/{namespace}/agentsummaries/{name}      get agentsummaries
 type RecordsAPI struct {
 	Users  UserAuthenticator
 	Access *AccessAuthorizer
-	// Runs and Audit are nil if recording is not configured.
+	// Agents reads the platform's Agent objects.
+	Agents client.Reader
+	// Runs, Audit and Fleet are nil if recording is not configured.
 	Runs   RunStore
 	Audit  AuditStore
+	Fleet  FleetStore
 	Logger *slog.Logger
 	Now    func() time.Time
 }
@@ -82,6 +89,9 @@ func (a *RecordsAPI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/agents/{agent}/runs", a.listRuns)
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/agents/{agent}/runs/{run}", a.getRun)
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/agents/{agent}/audit", a.auditChain)
+	mux.HandleFunc("GET "+p+"/"+resourceSummaries, a.listSummaries)
+	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceSummaries, a.listSummaries)
+	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceSummaries+"/{name}", a.getSummary)
 	mux.HandleFunc(p+"/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeStatus(w, http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed, "the records API is read-only")
@@ -116,6 +126,7 @@ func (a *RecordsAPI) resources(w http.ResponseWriter, _ *http.Request) {
 			{Name: resourceRuns, SingularName: "run", Namespaced: true, Kind: "Run", Verbs: []string{"get", "list"}},
 			{Name: resourceAgents + "/" + subresourceRun, Namespaced: true, Kind: "Run", Verbs: []string{"get"}},
 			{Name: resourceAgents + "/" + subresourceAud, Namespaced: true, Kind: "AuditChain", Verbs: []string{"get"}},
+			{Name: resourceSummaries, SingularName: "agentsummary", Namespaced: true, Kind: "AgentSummary", Verbs: []string{"get", "list"}},
 		},
 	})
 }
@@ -144,7 +155,7 @@ func (a *RecordsAPI) authorize(w http.ResponseWriter, r *http.Request, attrs aut
 			return false
 		}
 	}
-	if attrs.Resource == resourceAgents {
+	if attrs.Resource == resourceAgents || (attrs.Resource == resourceSummaries && attrs.Name != "") {
 		if msgs := validation.IsDNS1123Subdomain(attrs.Name); len(msgs) > 0 {
 			writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, "invalid agent name: "+strings.Join(msgs, "; "))
 			return false

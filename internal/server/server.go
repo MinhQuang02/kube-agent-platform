@@ -55,6 +55,9 @@ type Options struct {
 	Metrics prometheus.Registerer
 	// Audit exports audit chains; nil if recording is not configured.
 	Audit AuditStore
+	// Fleet reads the recent activity of agents; nil if recording is not
+	// configured.
+	Fleet FleetStore
 	// Checkpoints signs audit checkpoints if set, with the key in the audit
 	// key Secret of Namespace.
 	Checkpoints interface {
@@ -130,8 +133,10 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		(&RecordsAPI{
 			Users:  &FrontProxyAuthenticator{Reader: mgr.GetAPIReader()},
 			Access: &AccessAuthorizer{Reviews: o.AccessReviews},
+			Agents: mgr.GetClient(),
 			Runs:   o.Runs,
 			Audit:  o.Audit,
+			Fleet:  o.Fleet,
 			Logger: o.Logger,
 		}).Register(mux)
 	}

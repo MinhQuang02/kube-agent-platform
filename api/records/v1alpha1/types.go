@@ -1,6 +1,7 @@
 // Package v1alpha1 contains the types of the records.kap.dev v1alpha1 API,
 // which the KAP server serves through the Kubernetes API server's aggregation
-// layer: the recorded runs of agents and their audit chains.
+// layer: the recorded runs of agents, their audit chains and summaries of the
+// fleet of agents.
 package v1alpha1
 
 import (

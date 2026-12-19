@@ -133,6 +133,7 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		o.Ledger = st
 		o.Metrics = ctrlmetrics.Registry
 		o.Audit = st
+		o.Fleet = st
 		o.Checkpoints = st
 		if err := mgr.Add(maintenance(st, db.retention, o.Logger)); err != nil {
 			return err

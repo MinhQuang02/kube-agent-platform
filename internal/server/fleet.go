@@ -1,0 +1,305 @@
+package server
+
+import (
+	"cmp"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"time"
+
+	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/duration"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/money"
+	"github.com/MinhQuang02/kube-agent-platform/internal/store"
+)
+
+// FleetStore reads the recent activity of agents.
+type FleetStore interface {
+	RecentActivity(ctx context.Context, namespace, agent string) ([]store.AgentActivity, error)
+}
+
+const resourceSummaries = "agentsummaries"
+
+// maxSummaryPage is the size of a page of agent summaries when the client
+// sets no limit.
+const maxSummaryPage = 500
+
+type summaryCursor struct {
+	Namespace string `json:"n"`
+	Name      string `json:"a"`
+}
+
+func (a *RecordsAPI) listSummaries(w http.ResponseWriter, r *http.Request) {
+	ns := r.PathValue("namespace")
+	q := r.URL.Query()
+	if watch := q.Get("watch"); watch == "true" || watch == "1" {
+		writeStatus(w, http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed, "watching agent summaries is not supported")
+		return
+	}
+	if !a.authorize(w, r, authorizationv1.ResourceAttributes{Namespace: ns, Verb: "list", Resource: resourceSummaries}) {
+		return
+	}
+	labelSel, err := labels.Parse(q.Get("labelSelector"))
+	if err != nil {
+		writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, "invalid label selector: "+err.Error())
+		return
+	}
+	fieldSel, err := fields.ParseSelector(q.Get("fieldSelector"))
+	if err != nil {
+		writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, "invalid field selector: "+err.Error())
+		return
+	}
+	for _, req := range fieldSel.Requirements() {
+		if req.Field != "metadata.name" && req.Field != "metadata.namespace" {
+			writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest,
+				fmt.Sprintf("field selector %q is not supported; use metadata.name or metadata.namespace", req.Field))
+			return
+		}
+	}
+	limit := maxSummaryPage
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, "limit must be a non-negative integer")
+			return
+		}
+		if n > 0 {
+			limit = min(n, maxSummaryPage)
+		}
+	}
+	var after *summaryCursor
+	if v := q.Get("continue"); v != "" {
+		after = &summaryCursor{}
+		raw, err := base64.RawURLEncoding.DecodeString(v)
+		if err != nil || json.Unmarshal(raw, after) != nil {
+			writeStatus(w, http.StatusGone, metav1.StatusReasonExpired, "the continue token is invalid; restart the list")
+			return
+		}
+	}
+
+	agents := &kapv1alpha1.AgentList{}
+	if err := a.Agents.List(r.Context(), agents, client.InNamespace(ns), client.MatchingLabelsSelector{Selector: labelSel}); err != nil {
+		a.log().Error("listing agents failed", "namespace", ns, "error", err)
+		writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "agents could not be read")
+		return
+	}
+	items := agents.Items
+	slices.SortFunc(items, func(x, y kapv1alpha1.Agent) int {
+		return cmp.Or(cmp.Compare(x.Namespace, y.Namespace), cmp.Compare(x.Name, y.Name))
+	})
+	items = slices.DeleteFunc(items, func(ag kapv1alpha1.Agent) bool {
+		if !fieldSel.Matches(fields.Set{"metadata.name": ag.Name, "metadata.namespace": ag.Namespace}) {
+			return true
+		}
+		return after != nil && cmp.Or(cmp.Compare(ag.Namespace, after.Namespace), cmp.Compare(ag.Name, after.Name)) <= 0
+	})
+
+	activity, ok := a.activity(r.Context(), w, ns, "")
+	if !ok {
+		return
+	}
+	list := recordsv1alpha1.AgentSummaryList{
+		TypeMeta: metav1.TypeMeta{Kind: "AgentSummaryList", APIVersion: recordsv1alpha1.GroupVersion.String()},
+		Items:    []recordsv1alpha1.AgentSummary{},
+	}
+	if len(items) > limit {
+		items = items[:limit]
+		last := items[len(items)-1]
+		raw, _ := json.Marshal(summaryCursor{Namespace: last.Namespace, Name: last.Name})
+		list.Continue = base64.RawURLEncoding.EncodeToString(raw)
+	}
+	for i := range items {
+		list.Items = append(list.Items, toSummary(&items[i], activity))
+	}
+	if version, ok := tableVersion(r); ok {
+		writeTable(w, summaryTable(version, list.Items, list.Continue, a.now()))
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (a *RecordsAPI) getSummary(w http.ResponseWriter, r *http.Request) {
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	attrs := authorizationv1.ResourceAttributes{Namespace: ns, Verb: "get", Resource: resourceSummaries, Name: name}
+	if !a.authorize(w, r, attrs) {
+		return
+	}
+	agent := &kapv1alpha1.Agent{}
+	if err := a.Agents.Get(r.Context(), client.ObjectKey{Namespace: ns, Name: name}, agent); err != nil {
+		if apierrors.IsNotFound(err) {
+			writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound,
+				fmt.Sprintf("%s.%s %q not found", resourceSummaries, recordsv1alpha1.GroupVersion.Group, name))
+			return
+		}
+		a.log().Error("reading agent failed", "namespace", ns, "agent", name, "error", err)
+		writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "the agent could not be read")
+		return
+	}
+	activity, ok := a.activity(r.Context(), w, ns, name)
+	if !ok {
+		return
+	}
+	summary := toSummary(agent, activity)
+	if version, ok := tableVersion(r); ok {
+		writeTable(w, summaryTable(version, []recordsv1alpha1.AgentSummary{summary}, "", a.now()))
+		return
+	}
+	writeJSON(w, http.StatusOK, summary)
+}
+
+// activity returns the recent activity of agents by namespace and name, or
+// nil if recording is not configured. It writes the error response and
+// returns false if the activity cannot be read.
+func (a *RecordsAPI) activity(ctx context.Context, w http.ResponseWriter, ns, agent string) (map[client.ObjectKey]*store.AgentActivity, bool) {
+	if a.Fleet == nil {
+		return nil, true
+	}
+	all, err := a.Fleet.RecentActivity(ctx, ns, agent)
+	if err != nil {
+		a.log().Error("reading agent activity failed", "namespace", ns, "error", err)
+		writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "agent activity could not be read")
+		return nil, false
+	}
+	byAgent := make(map[client.ObjectKey]*store.AgentActivity, len(all))
+	for i := range all {
+		byAgent[client.ObjectKey{Namespace: all[i].Namespace, Name: all[i].Agent}] = &all[i]
+	}
+	return byAgent, true
+}
+
+// toSummary describes an agent with its activity. A nil activity map means
+// that recording is not configured.
+func toSummary(agent *kapv1alpha1.Agent, activity map[client.ObjectKey]*store.AgentActivity) recordsv1alpha1.AgentSummary {
+	s := recordsv1alpha1.AgentSummary{
+		TypeMeta: metav1.TypeMeta{Kind: "AgentSummary", APIVersion: recordsv1alpha1.GroupVersion.String()},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              agent.Name,
+			Namespace:         agent.Namespace,
+			UID:               agent.UID,
+			Labels:            agent.Labels,
+			Generation:        agent.Generation,
+			CreationTimestamp: agent.CreationTimestamp,
+		},
+		Owner:       agent.Spec.Owner,
+		Description: agent.Spec.Description,
+		Mode:        string(agent.Spec.Mode),
+		Workload:    recordsv1alpha1.WorkloadAttached,
+		State:       recordsv1alpha1.StateActive,
+		Ready:       meta.IsStatusConditionTrue(agent.Status.Conditions, kapv1alpha1.ConditionReady),
+		Pods:        agent.Status.Pods,
+	}
+	if agent.Spec.Workload.Template != nil {
+		s.Workload = recordsv1alpha1.WorkloadManaged
+	}
+	switch {
+	case agent.Spec.Quarantine != nil:
+		s.State = recordsv1alpha1.StateQuarantined
+	case agent.Spec.Suspend:
+		s.State = recordsv1alpha1.StateSuspended
+	}
+	for _, m := range agent.Spec.Models {
+		s.Models = append(s.Models, grantPatterns(m.Provider, m.Allow)...)
+	}
+	for _, t := range agent.Spec.Tools {
+		s.Tools = append(s.Tools, grantPatterns(t.Server, t.Allow)...)
+	}
+	if agent.Spec.Egress != nil {
+		s.Hosts = append(s.Hosts, agent.Spec.Egress.AllowedHosts...)
+	}
+	for _, slo := range agent.Spec.SLOs {
+		s.SLOs = append(s.SLOs, slo.Name)
+	}
+	if activity == nil {
+		return s
+	}
+	s.Last24Hours, s.Last7Days = &recordsv1alpha1.Activity{}, &recordsv1alpha1.Activity{}
+	if act := activity[client.ObjectKeyFromObject(agent)]; act != nil {
+		*s.Last24Hours, *s.Last7Days = toActivity(act.Day), toActivity(act.Week)
+		last := act.LastStepAt
+		s.LastActivityTime = &last
+	}
+	return s
+}
+
+// grantPatterns lists the grants of a provider or tool server as
+// owner/pattern, with * when all are granted.
+func grantPatterns(owner string, allow []string) []string {
+	if len(allow) == 0 {
+		return []string{owner + "/*"}
+	}
+	out := make([]string, len(allow))
+	for i, p := range allow {
+		out[i] = owner + "/" + p
+	}
+	return out
+}
+
+func toActivity(a store.Activity) recordsv1alpha1.Activity {
+	return recordsv1alpha1.Activity{
+		RunsEnded:         a.RunsEnded,
+		Steps:             a.Steps,
+		ModelCalls:        a.ModelCalls,
+		ToolCalls:         a.ToolCalls,
+		EgressConnections: a.Egress,
+		Denials:           a.Denials,
+		InputTokens:       a.InputTokens,
+		OutputTokens:      a.OutputTokens,
+		CostMicros:        a.CostMicros,
+	}
+}
+
+func summaryTable(version string, items []recordsv1alpha1.AgentSummary, cont string, now time.Time) *metav1.Table {
+	t := &metav1.Table{
+		TypeMeta: metav1.TypeMeta{Kind: "Table", APIVersion: "meta.k8s.io/" + version},
+		ListMeta: metav1.ListMeta{Continue: cont},
+		ColumnDefinitions: []metav1.TableColumnDefinition{
+			{Name: "Name", Type: "string", Format: "name", Description: "The agent's name."},
+			{Name: "Owner", Type: "string", Description: "The team or person responsible for the agent."},
+			{Name: "Mode", Type: "string", Description: "Service, Task or Scheduled."},
+			{Name: "State", Type: "string", Description: "Active, Suspended or Quarantined."},
+			{Name: "Pods", Type: "integer", Description: "Running governed pods."},
+			{Name: "Runs/24h", Type: "integer", Description: "Runs that ended in the last 24 hours."},
+			{Name: "Denials/24h", Type: "integer", Description: "Requests denied in the last 24 hours."},
+			{Name: "Cost/24h", Type: "string", Description: "Cost of model calls in the last 24 hours, in US dollars."},
+			{Name: "Last Activity", Type: "string", Description: "Time since the agent's most recent recorded step."},
+			{Name: "Age", Type: "string", Description: "Time since the agent was created."},
+		},
+		Rows: []metav1.TableRow{},
+	}
+	for i := range items {
+		s := &items[i]
+		var runs, denials, cost, last any
+		if d := s.Last24Hours; d != nil {
+			runs, denials, cost = d.RunsEnded, d.Denials, "$"+money.Micros(d.CostMicros).String()
+		}
+		if s.LastActivityTime != nil {
+			last = duration.HumanDuration(max(now.Sub(*s.LastActivityTime), 0))
+		}
+		objMeta, _ := json.Marshal(metav1.PartialObjectMetadata{
+			TypeMeta:   metav1.TypeMeta{Kind: "PartialObjectMetadata", APIVersion: "meta.k8s.io/" + version},
+			ObjectMeta: s.ObjectMeta,
+		})
+		t.Rows = append(t.Rows, metav1.TableRow{
+			Cells: []any{
+				s.Name, s.Owner, s.Mode, s.State, s.Pods, runs, denials, cost, last,
+				duration.HumanDuration(now.Sub(s.CreationTimestamp.Time)),
+			},
+			Object: runtime.RawExtension{Raw: objMeta},
+		})
+	}
+	return t
+}

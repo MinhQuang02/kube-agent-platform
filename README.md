@@ -75,7 +75,8 @@ flowchart LR
 | Flight recorder: every run and step recorded in PostgreSQL, readable with `kubectl get runs.records.kap.dev` through an aggregated API | Available |
 | Tamper-evident audit log: per-agent hash chains with signed checkpoints, exportable for verification | Available |
 | OpenTelemetry traces of every run, following the generative AI semantic conventions and joining callers' traces | Available |
-| Fleet inventory and blast-radius analysis | Planned |
+| Fleet inventory: every agent's declaration, state and activity over the last 24 hours and 7 days, with `kubectl get agentsummaries` | Available |
+| Access graph and blast-radius analysis | Planned |
 | Correlation of eBPF runtime events with runs | Planned |
 | `kubectl kap` plugin: run timelines, run stop, suspend, quarantine, audit export and verification | Available |
 | Web console | Planned |

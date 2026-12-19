@@ -393,6 +393,18 @@ func listRunsWithKubectlClient(t *testing.T, ns, agent, runID string) {
 		t.Errorf("run = %s, %v", raw, err)
 	}
 
+	// The fleet inventory summarizes the agent with its recorded activity.
+	raw, err = rest.Get().AbsPath(recordsAPI[len("https://kubernetes.default.svc"):] + "/namespaces/" + ns + "/agentsummaries/" + agent).DoRaw(ctx)
+	if err != nil {
+		t.Fatalf("reading the agent summary: %v", err)
+	}
+	summary := &recordsv1alpha1.AgentSummary{}
+	if err := json.Unmarshal(raw, summary); err != nil || summary.Mode != "Task" || summary.State != recordsv1alpha1.StateActive ||
+		summary.Last24Hours == nil || summary.Last24Hours.ModelCalls != 1 || summary.Last24Hours.RunsEnded != 1 ||
+		summary.LastActivityTime == nil {
+		t.Errorf("agent summary = %s, %v", raw, err)
+	}
+
 	// The API is registered for discovery, as kubectl api-resources shows.
 	resources, err := clientset.Discovery().ServerResourcesForGroupVersion(recordsv1alpha1.GroupVersion.String())
 	if err != nil || len(resources.APIResources) == 0 || resources.APIResources[0].Name != "runs" {

@@ -262,6 +262,9 @@ func (s *Store) Maintain(ctx context.Context, retention time.Duration) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM kap_runs WHERE last_step_at < $1`, cutoff); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM kap_agent_hourly WHERE hour < $1`, cutoff.Truncate(time.Hour)); err != nil {
+			return err
+		}
 		if err := pruneAudit(ctx, tx, cutoff); err != nil {
 			return err
 		}
@@ -317,6 +320,9 @@ func (s *Store) Record(ctx context.Context, steps []event.Step) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, updateRunsSQL); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, updateHourlySQL); err != nil {
 			return err
 		}
 		return appendToChains(ctx, tx, heads)
