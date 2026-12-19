@@ -45,12 +45,14 @@ help: ## Display this help.
 ##@ Development
 
 .PHONY: generate
+# Only the kap.dev API defines custom resources; the records.kap.dev types are
+# served by kap-server and need no generated code.
 generate: controller-gen ## Generate DeepCopy implementations.
-	$(CONTROLLER_GEN) object paths="./api/..."
+	$(CONTROLLER_GEN) object paths="./api/v1alpha1/..."
 
 .PHONY: manifests
 manifests: controller-gen ## Generate CRD and RBAC manifests.
-	$(CONTROLLER_GEN) crd paths="./api/..." output:crd:artifacts:config=config/crd/bases
+	$(CONTROLLER_GEN) crd paths="./api/v1alpha1/..." output:crd:artifacts:config=config/crd/bases
 	$(CONTROLLER_GEN) rbac:roleName=kap-controller paths="./internal/controller/..." output:rbac:artifacts:config=config/rbac
 	$(CONTROLLER_GEN) rbac:roleName=kap-server paths="./internal/server/..." output:rbac:artifacts:config=config/server
 

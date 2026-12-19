@@ -20,6 +20,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
@@ -211,13 +212,17 @@ func TestDataPlane(t *testing.T) {
 	// exposes the steps as metrics.
 	recorded := readRecordedRun(t, ns, "caller", string(pod.UID))
 	for _, want := range []string{
-		`"id":"` + string(pod.UID) + `"`, `"modelCalls":1`, `"egressConnections":1`, `"denials":1`, `"costMicros":22`,
+		`"name":"` + string(pod.UID) + `"`, `"modelCalls":1`, `"egressConnections":1`, `"denials":1`, `"costMicros":22`,
 		`"kind":"ModelCall"`, `"host":"example.com"`, "other namespace: 403",
 	} {
 		if !strings.Contains(recorded, want) {
 			t.Errorf("recorded run lacks %s:\n%s", want, recorded)
 		}
 	}
+
+	// Users read runs with kubectl through the aggregation layer, whatever
+	// their authentication method.
+	listRunsWithKubectlClient(t, ns, "caller", string(pod.UID))
 
 	// The recorded steps form the agent's audit chain, which the server
 	// signs and exports for verification.
@@ -324,21 +329,29 @@ func scrapeServerMetrics(t *testing.T, ns string) string {
 	})
 }
 
-// readRecordedRun reads a run from the server's API as a user that holds the
+// recordsAPI is the records API as pods reach it through the Kubernetes API
+// server.
+const recordsAPI = "https://kubernetes.default.svc/apis/records.kap.dev/v1alpha1"
+
+// curlAPI is a curl command that authenticates to the Kubernetes API server
+// with the pod's service account token.
+const curlAPI = `curl -sS --cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt -H "Authorization: Bearer $TOKEN"`
+
+// readRecordedRun reads a run from the records API as a user that holds the
 // built-in view role in the namespace.
 func readRecordedRun(t *testing.T, ns, agent, runID string) string {
 	t.Helper()
 	bindClusterRole(t, ns, "viewer", "view", true)
-	api := "https://kap-server.kap-system.svc/v1/namespaces/" + ns
+	api := recordsAPI + "/namespaces/" + ns
 	script := fmt.Sprintf(`set -e
-curl -sS -k -f -H "Authorization: Bearer $TOKEN" "%[1]s/runs?agent=%[2]s"
+%[4]s -f "%[1]s/runs?labelSelector=kap.dev/agent%%3D%[2]s"
 echo
-curl -sS -k -f -H "Authorization: Bearer $TOKEN" "%[1]s/agents/%[2]s/runs/%[3]s"
+%[4]s -f "%[1]s/agents/%[2]s/runs/%[3]s"
 echo
 # Access to another namespace is denied.
-code=$(curl -sS -k -o /dev/null -w '%%{http_code}' -H "Authorization: Bearer $TOKEN" "https://kap-server.kap-system.svc/v1/namespaces/kap-system/runs")
+code=$(%[4]s -o /dev/null -w '%%{http_code}' "%[5]s/namespaces/kap-system/runs")
 echo "other namespace: $code"
-`, api, agent, runID)
+`, api, agent, runID, curlAPI, recordsAPI)
 	return runScript(t, ns, "viewer", "the run to be recorded", script, func(out string) error {
 		if !strings.Contains(out, `"kind":"RunEnded"`) {
 			return fmt.Errorf("the run is not recorded completely yet: %s", out)
@@ -347,21 +360,52 @@ echo "other namespace: $code"
 	})
 }
 
+// listRunsWithKubectlClient lists the runs of a namespace with the test's
+// client, which authenticates like kubectl with the current kubeconfig, in the
+// Table format of kubectl get and as a RunList.
+func listRunsWithKubectlClient(t *testing.T, ns, agent, runID string) {
+	t.Helper()
+	ctx := context.Background()
+	path := recordsAPI[len("https://kubernetes.default.svc"):] + "/namespaces/" + ns + "/runs"
+	rest := clientset.Discovery().RESTClient()
+	raw, err := rest.Get().AbsPath(path).Param("limit", "500").
+		SetHeader("Accept", "application/json;as=Table;v=v1;g=meta.k8s.io,application/json").DoRaw(ctx)
+	if err != nil {
+		t.Fatalf("listing runs as a table: %v", err)
+	}
+	table := &metav1.Table{}
+	if err := json.Unmarshal(raw, table); err != nil || len(table.Rows) != 1 {
+		t.Fatalf("table = %s, %v", raw, err)
+	}
+	if cells := table.Rows[0].Cells; cells[0] != runID || cells[1] != agent || cells[2] != "Ended" {
+		t.Errorf("table row = %v", cells)
+	}
+
+	raw, err = rest.Get().AbsPath(path + "/" + runID).DoRaw(ctx)
+	if err != nil {
+		t.Fatalf("reading the run: %v", err)
+	}
+	run := &recordsv1alpha1.Run{}
+	if err := json.Unmarshal(raw, run); err != nil || run.Agent != agent || run.Summary.ModelCalls != 1 {
+		t.Errorf("run = %s, %v", raw, err)
+	}
+
+	// The API is registered for discovery, as kubectl api-resources shows.
+	resources, err := clientset.Discovery().ServerResourcesForGroupVersion(recordsv1alpha1.GroupVersion.String())
+	if err != nil || len(resources.APIResources) == 0 || resources.APIResources[0].Name != "runs" {
+		t.Errorf("discovery = %+v, %v", resources, err)
+	}
+}
+
 // verifyAuditChain exports the audit chain of an agent as a user that holds
 // the built-in admin role in the namespace, once a checkpoint covers it, and
 // verifies it with the published public keys.
 func verifyAuditChain(t *testing.T, ns, agent string) {
 	t.Helper()
 	bindClusterRole(t, ns, "auditor", "admin", true)
-	url := "https://kap-server.kap-system.svc/v1/namespaces/" + ns + "/agents/" + agent + "/audit"
-	script := fmt.Sprintf(`set -e
-curl -sS -k -f -H "Authorization: Bearer $TOKEN" %q
-`, url)
-	var export struct {
-		Records       []audit.Record     `json:"records"`
-		Checkpoints   []audit.Checkpoint `json:"checkpoints"`
-		RetainedSince time.Time          `json:"retainedSince"`
-	}
+	url := recordsAPI + "/namespaces/" + ns + "/agents/" + agent + "/audit"
+	script := fmt.Sprintf("set -e\n%s -f %q\n", curlAPI, url)
+	var export recordsv1alpha1.AuditChain
 	runScript(t, ns, "auditor", "a checkpoint to cover the audit chain", script, func(out string) error {
 		export.Records, export.Checkpoints = nil, nil
 		if err := json.Unmarshal([]byte(out), &export); err != nil {
@@ -391,7 +435,7 @@ curl -sS -k -f -H "Authorization: Bearer $TOKEN" %q
 
 	// The built-in view role does not grant exporting audit chains.
 	runScript(t, ns, "viewer", "the audit export to be denied to viewers",
-		fmt.Sprintf(`curl -sS -k -o /dev/null -w '%%{http_code}' -H "Authorization: Bearer $TOKEN" %q`, url),
+		fmt.Sprintf(`%s -o /dev/null -w '%%{http_code}' %q`, curlAPI, url),
 		func(out string) error {
 			if strings.TrimSpace(out) != "403" {
 				return fmt.Errorf("status %s", out)

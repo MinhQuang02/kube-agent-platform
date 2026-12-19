@@ -16,7 +16,8 @@ decision that changes is superseded by a new record.
 | [0008](0008-budget-ledger-with-leases.md) | Budget ledger with leases | Accepted |
 | [0009](0009-tamper-evident-audit-log.md) | Tamper-evident audit log | Accepted |
 | [0010](0010-configuration-distribution.md) | Configuration distribution by authenticated long polling | Accepted |
-| [0011](0011-runs-api-authorization.md) | Authorize the runs API with Kubernetes RBAC | Accepted |
+| [0011](0011-runs-api-authorization.md) | Authorize the runs API with Kubernetes RBAC | Superseded by 0012 |
+| [0012](0012-records-api-aggregation.md) | Serve recorded data through API aggregation | Accepted |
 
 ## Template
 

@@ -35,10 +35,12 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/webhook"
 )
 
-// Names of the webhook configurations installed with the platform.
+// Names of the webhook configurations and the APIService installed with the
+// platform.
 const (
 	mutatingWebhookName   = "kap-sidecar-injector"
 	validatingWebhookName = "kap-pod-validator"
+	apiServiceName        = "v1alpha1.records.kap.dev"
 )
 
 type options struct {
@@ -182,8 +184,9 @@ func run(o options) error {
 	}
 	dnsNames := controller.ServiceDNSNames(o.serverService, o.namespace)
 	rotator := &controller.CertificateRotator{
-		Client:   direct,
-		Interval: o.certSyncInterval,
+		Client:     direct,
+		Interval:   o.certSyncInterval,
+		APIService: apiServiceName,
 	}
 	if o.enableWebhooks {
 		dnsNames = append(dnsNames, controller.ServiceDNSNames(o.webhookService, o.namespace)...)

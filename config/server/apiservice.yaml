@@ -1,0 +1,17 @@
+# Registers the server's records.kap.dev API with the Kubernetes API server's
+# aggregation layer. The controller maintains spec.caBundle.
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1alpha1.records.kap.dev
+  labels:
+    app.kubernetes.io/component: server
+spec:
+  group: records.kap.dev
+  version: v1alpha1
+  groupPriorityMinimum: 1000
+  versionPriority: 15
+  service:
+    name: kap-server
+    namespace: system
+    port: 443

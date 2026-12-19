@@ -1,25 +1,30 @@
-# Server API reference
+# Records API reference
 
-The server serves the recorded runs and the audit chains of agents over HTTPS
-at `https://kap-server.kap-system.svc`. Runs are recorded only if the server is
-connected to a database; see [Recording runs](#recording-runs).
+The server serves the recorded runs and the audit chains of agents as the
+aggregated API `records.kap.dev/v1alpha1`. Clients reach it through the
+Kubernetes API server, with the same credentials they use for kubectl. Runs are
+recorded only if the server is connected to a database; see
+[Recording runs](#recording-runs).
+
+```sh
+kubectl get runs.records.kap.dev -n team-a
+kubectl get --raw /apis/records.kap.dev/v1alpha1/namespaces/team-a/agents/triage/runs/run-7f3a9c2e1b4d6a80
+```
 
 ## Authentication and authorization
 
-Requests carry a bearer token that the Kubernetes API server accepts, such as
-a service account token or the token of a kubectl user:
-
-```sh
-TOKEN=$(kubectl create token my-service-account -n team-a)
-```
-
-The server authenticates the token with the TokenReview API and authorizes the
-request against subresources of agents with the SubjectAccessReview API:
+The Kubernetes API server authenticates the user, authorizes the request and
+proxies it to the server, which accepts the user's identity only from the API
+server's front proxy certificate and checks the authorization again. Access is
+configured with ordinary RBAC rules on the resources of the
+`records.kap.dev` group:
 
 | Request | Required permission | Granted by |
 |---|---|---|
-| List the runs of a namespace | `list` on `agents/runs` in the namespace | `view`, `edit`, `admin` |
-| Read a run | `get` on `agents/runs` for the run's agent | `view`, `edit`, `admin` |
+| List the runs of a namespace | `list` on `runs` in the namespace | `view`, `edit`, `admin` |
+| List the runs of all namespaces | `list` on `runs`, cluster-wide | a ClusterRoleBinding |
+| Read a run by its ID, without steps | `get` on `runs` | `view`, `edit`, `admin` |
+| List the runs of an agent, read a run with its steps | `get` on `agents/runs` for the agent | `view`, `edit`, `admin` |
 | Export an audit chain | `get` on `agents/audit` for the agent | `edit`, `admin` |
 
 To grant access to the runs of one agent only:
@@ -31,66 +36,46 @@ metadata:
   name: triage-runs-reader
   namespace: team-a
 rules:
-  - apiGroups: ["kap.dev"]
+  - apiGroups: ["records.kap.dev"]
     resources: ["agents/runs"]
     resourceNames: ["triage"]
     verbs: ["get"]
 ```
 
-Authorization decisions are cached for ten seconds.
+Authorization decisions are cached by the server for ten seconds.
 
-## Endpoints
+## Resources
 
-### `GET /v1/namespaces/{namespace}/runs`
+### Run
 
-Lists runs, most recently started first.
-
-| Query parameter | Description |
-|---|---|
-| `agent` | Only runs of this agent. |
-| `since` | Only runs started after this time: an RFC 3339 timestamp, or a duration such as `24h` relative to now. |
-| `limit` | Maximum number of runs, 1 to 1000. Defaults to 100. |
-| `cursor` | The `next` value of the previous page. |
+A `Run` is a recorded execution of an agent. Its name is the run ID and it
+carries the agent in the `kap.dev/agent` label.
 
 ```json
 {
-  "runs": [
-    {
-      "namespace": "team-a",
-      "agent": "triage",
-      "id": "run-7f3a9c2e1b4d6a80",
-      "mode": "Service",
-      "startedAt": "2026-12-19T10:00:00Z",
-      "lastStepAt": "2026-12-19T10:00:04Z",
-      "endedAt": "2026-12-19T10:00:04Z",
-      "steps": 3,
-      "modelCalls": 2,
-      "toolCalls": 1,
-      "egressConnections": 0,
-      "denials": 1,
-      "inputTokens": 1840,
-      "outputTokens": 212,
-      "costMicros": 6310
-    }
-  ],
-  "next": "eyJzIjoiMjAyNi0xMi0x..."
-}
-```
-
-`costMicros` is the cost of the run's model calls in millionths of a US
-dollar. `endedAt` is set once a sidecar reports the end of the run.
-
-### `GET /v1/namespaces/{namespace}/agents/{agent}/runs/{run}`
-
-Returns a run and its steps in the order they happened.
-
-| Query parameter | Description |
-|---|---|
-| `limit` | Maximum number of steps, 1 to 1000. Defaults to 1000. |
-
-```json
-{
-  "run": { "id": "run-7f3a9c2e1b4d6a80", "agent": "triage", "...": "..." },
+  "apiVersion": "records.kap.dev/v1alpha1",
+  "kind": "Run",
+  "metadata": {
+    "name": "run-7f3a9c2e1b4d6a80",
+    "namespace": "team-a",
+    "creationTimestamp": "2026-12-19T10:00:00Z",
+    "labels": { "kap.dev/agent": "triage" }
+  },
+  "agent": "triage",
+  "mode": "Service",
+  "startedAt": "2026-12-19T10:00:00.120Z",
+  "lastStepAt": "2026-12-19T10:00:04.020Z",
+  "endedAt": "2026-12-19T10:00:04.020Z",
+  "summary": {
+    "steps": 4,
+    "modelCalls": 2,
+    "toolCalls": 1,
+    "egressConnections": 0,
+    "denials": 1,
+    "inputTokens": 1840,
+    "outputTokens": 212,
+    "costMicros": 6310
+  },
   "steps": [
     {
       "id": "4b1e0c9a7d2f6e8a1c3b5d70",
@@ -121,24 +106,21 @@ Returns a run and its steps in the order they happened.
 }
 ```
 
-Steps have the fields of the sidecar's step events; see the
+`costMicros` is in millionths of a US dollar. `endedAt` is set once the run
+reported its end. `steps` is included only when the run is read through its
+agent; steps have the fields of the sidecar's step events, see the
 [sidecar reference](sidecar.md).
 
-### `GET /v1/namespaces/{namespace}/agents/{agent}/audit`
+### AuditChain
 
-<a id="audit-export"></a>Exports a page of the agent's audit chain: the chain
-records in sequence order, each with the recorded step it attests, and, on the
-first page, the signed checkpoints of the chain.
-
-| Query parameter | Description |
-|---|---|
-| `from` | First sequence number to return. Defaults to the start of the chain. |
-| `limit` | Maximum number of records, 1 to 1000. Defaults to 1000. |
+An `AuditChain` is a page of an agent's audit chain; its name is the agent's
+name.
 
 ```json
 {
-  "namespace": "team-a",
-  "agent": "triage",
+  "apiVersion": "records.kap.dev/v1alpha1",
+  "kind": "AuditChain",
+  "metadata": { "name": "triage", "namespace": "team-a" },
   "records": [
     {
       "seq": 1,
@@ -164,6 +146,66 @@ first page, the signed checkpoints of the chain.
 }
 ```
 
+## Endpoints
+
+Paths are relative to `/apis/records.kap.dev/v1alpha1`.
+
+### List runs
+
+```text
+GET /namespaces/{namespace}/runs
+GET /runs
+GET /namespaces/{namespace}/agents/{agent}/runs
+```
+
+Returns a `RunList` of runs without their steps, most recently started first,
+or a Table when the `Accept` header asks for one, as `kubectl get` does.
+
+| Query parameter | Description |
+|---|---|
+| `labelSelector` | `kap.dev/agent=<agent>` selects the runs of one agent; no other selector is supported. |
+| `since` | Excludes runs that started earlier: an RFC 3339 time or a duration such as `1h`. |
+| `limit` | Maximum number of runs, capped at 1000. Defaults to 1000. |
+| `continue` | Continues a list from the `metadata.continue` value of the previous page. |
+
+```sh
+kubectl get runs.records.kap.dev -n team-a -l kap.dev/agent=triage
+```
+
+```text
+NAME                  AGENT    STATUS   STEPS   DENIALS   TOKENS   COST      DURATION   AGE
+run-7f3a9c2e1b4d6a80  triage   Ended    4       1         2052     $0.00631  3s         5m
+```
+
+### Read a run
+
+```text
+GET /namespaces/{namespace}/agents/{agent}/runs/{run}
+GET /namespaces/{namespace}/runs/{run}
+```
+
+Returns a `Run`. Through its agent, the run includes its steps in the order
+they happened; the `limit` query parameter caps their number (1 to 1000,
+default 1000). By run ID alone, as `kubectl get runs.records.kap.dev <run ID>`
+requests it, the run has no steps.
+
+### Export an audit chain
+
+<a id="audit-export"></a>
+
+```text
+GET /namespaces/{namespace}/agents/{agent}/audit
+```
+
+Returns an `AuditChain`: the chain records in sequence order, each with the
+recorded step it attests, and, on the first page, the signed checkpoints of the
+chain.
+
+| Query parameter | Description |
+|---|---|
+| `from` | First sequence number to return. Defaults to the start of the chain. |
+| `limit` | Maximum number of records, 1 to 1000. Defaults to 1000. |
+
 `next` is the `from` value of the next page and is omitted on the last page.
 A record has no `data` when its step was removed by the retention policy;
 `retainedSince` is the time before which that is expected.
@@ -188,15 +230,17 @@ To verify an export:
 
 ### Errors
 
-Errors are returned as JSON with an `error` message:
+Errors are returned as Kubernetes `Status` objects:
 
-| Status | Meaning |
-|---|---|
-| `400` | Invalid namespace, agent name or query parameter. |
-| `401` | Missing or invalid token. |
-| `403` | The user lacks the required permission. |
-| `404` | The run is not recorded. |
-| `503` | Recording is not configured, or the database or the Kubernetes API is unavailable. |
+| Code | Reason | Meaning |
+|---|---|---|
+| `400` | `BadRequest` | Invalid namespace, agent name or query parameter. |
+| `401` | `Unauthorized` | The request did not come through the Kubernetes API server. |
+| `403` | `Forbidden` | The user lacks the required permission. |
+| `404` | `NotFound` | The run is not recorded. |
+| `405` | `MethodNotAllowed` | The API is read-only and does not support watches. |
+| `410` | `Expired` | The `continue` token is invalid; restart the list. |
+| `503` | `ServiceUnavailable` | Recording is not configured, or the database or the Kubernetes API is unavailable. |
 
 ## Recording runs
 

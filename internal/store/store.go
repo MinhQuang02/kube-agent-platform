@@ -79,6 +79,7 @@ type Run struct {
 
 // RunQuery selects runs, most recently started first.
 type RunQuery struct {
+	// Namespace restricts the runs to one namespace if set.
 	Namespace string
 	// Agent restricts the runs to one agent if set.
 	Agent string
@@ -380,6 +381,7 @@ func scanRun(row pgx.CollectableRow) (Run, error) {
 
 type cursor struct {
 	StartedAt time.Time `json:"s"`
+	Namespace string    `json:"n"`
 	Agent     string    `json:"a"`
 	ID        string    `json:"i"`
 }
@@ -394,8 +396,12 @@ func (s *Store) ListRuns(ctx context.Context, q RunQuery) (RunPage, error) {
 		limit = 100
 	}
 	limit = min(limit, MaxPageSize)
-	where := []string{"namespace = $1"}
-	args := []any{q.Namespace}
+	where := []string{"true"}
+	var args []any
+	if q.Namespace != "" {
+		args = append(args, q.Namespace)
+		where = append(where, fmt.Sprintf("namespace = $%d", len(args)))
+	}
 	if q.Agent != "" {
 		args = append(args, q.Agent)
 		where = append(where, fmt.Sprintf("agent = $%d", len(args)))
@@ -410,12 +416,13 @@ func (s *Store) ListRuns(ctx context.Context, q RunQuery) (RunPage, error) {
 		if err != nil || json.Unmarshal(raw, &c) != nil {
 			return RunPage{}, ErrInvalidCursor
 		}
-		args = append(args, c.StartedAt, c.Agent, c.ID)
+		args = append(args, c.StartedAt, c.Namespace, c.Agent, c.ID)
 		n := len(args)
-		where = append(where, fmt.Sprintf("(started_at, agent, run_id) < ($%d, $%d, $%d)", n-2, n-1, n))
+		where = append(where, fmt.Sprintf("(started_at, namespace, agent, run_id) < ($%d, $%d, $%d, $%d)", n-3, n-2, n-1, n))
 	}
 	args = append(args, limit+1)
-	sql := fmt.Sprintf(`SELECT %s FROM kap_runs WHERE %s ORDER BY started_at DESC, agent DESC, run_id DESC LIMIT $%d`,
+	sql := fmt.Sprintf(`SELECT %s FROM kap_runs WHERE %s
+		ORDER BY started_at DESC, namespace DESC, agent DESC, run_id DESC LIMIT $%d`,
 		runColumns, strings.Join(where, " AND "), len(args))
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
@@ -429,7 +436,7 @@ func (s *Store) ListRuns(ctx context.Context, q RunQuery) (RunPage, error) {
 	if len(runs) > limit {
 		page.Runs = runs[:limit]
 		last := page.Runs[limit-1]
-		raw, _ := json.Marshal(cursor{StartedAt: last.StartedAt, Agent: last.Agent, ID: last.ID})
+		raw, _ := json.Marshal(cursor{StartedAt: last.StartedAt, Namespace: last.Namespace, Agent: last.Agent, ID: last.ID})
 		page.Next = base64.RawURLEncoding.EncodeToString(raw)
 	}
 	if page.Runs == nil {
@@ -438,10 +445,14 @@ func (s *Store) ListRuns(ctx context.Context, q RunQuery) (RunPage, error) {
 	return page, nil
 }
 
-// GetRun returns a run.
+// GetRun returns a run of an agent, or the run with the ID in the namespace
+// if agent is empty.
 func (s *Store) GetRun(ctx context.Context, namespace, agent, id string) (*Run, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+runColumns+` FROM kap_runs WHERE namespace = $1 AND agent = $2 AND run_id = $3`,
-		namespace, agent, id)
+	// Without an agent, the run is looked up by its ID, which is unique in
+	// practice; the most recent of runs that share the ID is returned.
+	rows, err := s.pool.Query(ctx, `SELECT `+runColumns+` FROM kap_runs
+		WHERE namespace = $1 AND ($2 = '' OR agent = $2) AND run_id = $3
+		ORDER BY started_at DESC LIMIT 1`, namespace, agent, id)
 	if err != nil {
 		return nil, err
 	}

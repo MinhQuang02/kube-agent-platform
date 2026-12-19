@@ -11,11 +11,11 @@ rules:
     resources: ["agents", "agenttasks", "modelproviders", "toolservers", "agentpolicies", "agentbudgets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"]
   # Recorded runs and audit chains, served by kap-server.
-  - apiGroups: ["kap.dev"]
-    resources: ["agents/runs"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["runs"]
     verbs: ["get", "list"]
-  - apiGroups: ["kap.dev"]
-    resources: ["agents/audit"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["agents/runs", "agents/audit"]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -32,11 +32,11 @@ rules:
   - apiGroups: ["kap.dev"]
     resources: ["modelproviders", "toolservers", "agentpolicies", "agentbudgets"]
     verbs: ["get", "list", "watch"]
-  - apiGroups: ["kap.dev"]
-    resources: ["agents/runs"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["runs"]
     verbs: ["get", "list"]
-  - apiGroups: ["kap.dev"]
-    resources: ["agents/audit"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["agents/runs", "agents/audit"]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -49,6 +49,9 @@ rules:
   - apiGroups: ["kap.dev"]
     resources: ["agents", "agenttasks", "modelproviders", "toolservers", "agentpolicies", "agentbudgets"]
     verbs: ["get", "list", "watch"]
-  - apiGroups: ["kap.dev"]
-    resources: ["agents/runs"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["runs"]
     verbs: ["get", "list"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["agents/runs"]
+    verbs: ["get"]

@@ -42,7 +42,7 @@ flowchart TB
 | Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | Available |
 | Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | Available |
 | Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | Available |
-| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them through its API; allocates budget leases from its ledger; chains recorded steps into a signed audit log | Available |
+| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them as the aggregated `records.kap.dev` API; allocates budget leases from its ledger; chains recorded steps into a signed audit log | Available |
 | Web console and `kubectl` plugin | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
 
 ## Resource model
@@ -205,11 +205,16 @@ The server derives Prometheus metrics from the events; see the
 also records every step and maintains a summary of each run: its time span,
 step counts by kind, denials, tokens and cost. Steps are stored in daily
 partitions that are dropped after the retention period, and steps carry IDs, so
-a batch that a sidecar delivers again after a failure is recorded once. Users
-read runs through the server's API, which authorizes them with the cluster's
-RBAC rules on the `agents/runs` subresource; see the
-[API reference](reference/api.md) and
-[ADR 0011](adr/0011-runs-api-authorization.md).
+a batch that a sidecar delivers again after a failure is recorded once.
+
+Users read runs and audit chains through the aggregated API
+`records.kap.dev/v1alpha1`, which the server registers with the Kubernetes API
+server's aggregation layer. The API server authenticates users with any of its
+methods and proxies their requests with their identity, which the server
+accepts only from the API server's front proxy certificate; both authorize the
+request with the cluster's RBAC rules. kubectl lists runs as tables
+(`kubectl get runs.records.kap.dev`). See the [API reference](reference/api.md)
+and [ADR 0012](adr/0012-records-api-aggregation.md).
 
 ### Audit log
 
@@ -222,8 +227,8 @@ controller keeps in the `kap-audit-key` Secret and whose public keys it
 publishes, including those of earlier rotations, in the `kap-audit-public-keys`
 ConfigMap of the platform namespace.
 
-Users who may get the `agents/audit` subresource, granted by the built-in
-`admin` and `edit` roles, export an agent's chain with its steps and
+Users who may get `agents/audit` in the `records.kap.dev` group, granted by
+the built-in `admin` and `edit` roles, export an agent's chain with its steps and
 checkpoints. Verification recomputes the chain and checks the checkpoint
 signatures, which detects steps or records that were modified, deleted,
 inserted or reordered, including by someone with write access to the database.

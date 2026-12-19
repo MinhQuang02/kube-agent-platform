@@ -1,6 +1,6 @@
 # 0011. Authorize the runs API with Kubernetes RBAC
 
-- Status: Accepted
+- Status: Superseded by [0012](0012-records-api-aggregation.md)
 - Date: 2026-12-19
 
 ## Context

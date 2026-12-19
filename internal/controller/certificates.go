@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +14,8 @@ import (
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -24,6 +27,7 @@ import (
 // +kubebuilder:rbac:groups="",namespace=kap-system,resources=configmaps,verbs=get;create;update
 // +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=mutatingwebhookconfigurations,resourceNames=kap-sidecar-injector,verbs=get;update
 // +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingwebhookconfigurations,resourceNames=kap-pod-validator,verbs=get;update
+// +kubebuilder:rbac:groups=apiregistration.k8s.io,resources=apiservices,resourceNames=v1alpha1.records.kap.dev,verbs=get;update
 
 // CertificateRotator keeps the platform's certificates and keys valid and
 // distributes them: it renews the certificate authority and serving
@@ -44,7 +48,10 @@ type CertificateRotator struct {
 	// whose CA bundle is maintained.
 	MutatingWebhook   string
 	ValidatingWebhook string
-	Interval          time.Duration
+	// APIService names the APIService of the server's aggregated API, whose
+	// CA bundle is maintained.
+	APIService string
+	Interval   time.Duration
 
 	ca atomic.Pointer[[]byte]
 }
@@ -77,7 +84,30 @@ func (r *CertificateRotator) Sync(ctx context.Context) error {
 	if r.AuditKeys != nil {
 		_, auditErr = r.AuditKeys.Ensure(ctx)
 	}
-	return errors.Join(r.patchMutating(ctx, ca), r.patchValidating(ctx, ca), auditErr)
+	return errors.Join(r.patchMutating(ctx, ca), r.patchValidating(ctx, ca), r.patchAPIService(ctx, ca), auditErr)
+}
+
+// APIServiceGVK is the kind of aggregated API registrations, which are handled
+// as unstructured objects to avoid depending on the aggregator's API module.
+var APIServiceGVK = schema.GroupVersionKind{Group: "apiregistration.k8s.io", Version: "v1", Kind: "APIService"}
+
+func (r *CertificateRotator) patchAPIService(ctx context.Context, ca []byte) error {
+	if r.APIService == "" {
+		return nil
+	}
+	svc := &unstructured.Unstructured{}
+	svc.SetGroupVersionKind(APIServiceGVK)
+	if err := r.Client.Get(ctx, types.NamespacedName{Name: r.APIService}, svc); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(ca)
+	if current, _, _ := unstructured.NestedString(svc.Object, "spec", "caBundle"); current == encoded {
+		return nil
+	}
+	if err := unstructured.SetNestedField(svc.Object, encoded, "spec", "caBundle"); err != nil {
+		return err
+	}
+	return ignoreConflict(r.Client.Update(ctx, svc))
 }
 
 func (r *CertificateRotator) patchMutating(ctx context.Context, ca []byte) error {
