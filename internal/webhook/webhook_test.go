@@ -126,6 +126,24 @@ func envOf(c *corev1.Container) map[string]string {
 	return m
 }
 
+func TestInjectReadsAgentsMissingFromTheCache(t *testing.T) {
+	i := newInjector(t)
+	fresh := &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "fresh", Namespace: "team-a"},
+		Spec: kapv1alpha1.AgentSpec{Mode: kapv1alpha1.AgentModeTask}}
+	pod := agentPod(map[string]string{kapv1alpha1.LabelAgent: "fresh"})
+	if _, resp := mutate(t, i, "team-a", pod); resp.Allowed {
+		t.Fatal("pod of an unknown agent was admitted")
+	}
+	i.APIReader = fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(fresh).Build()
+	if mutated, resp := mutate(t, i, "team-a", pod); !resp.Allowed || mutated.Annotations[AnnotationSidecar] != "injected" {
+		t.Fatalf("pod of an agent missing from the cache: allowed=%v %s", resp.Allowed, resp.Result.Message)
+	}
+	// Agents that do not exist are still denied.
+	if _, resp := mutate(t, i, "team-a", agentPod(map[string]string{kapv1alpha1.LabelAgent: "absent"})); resp.Allowed {
+		t.Error("pod of a missing agent was admitted")
+	}
+}
+
 func TestInjectManagedPod(t *testing.T) {
 	i := newInjector(t)
 	pod, resp := mutate(t, i, "team-a", agentPod(map[string]string{kapv1alpha1.LabelAgent: "triage"}))

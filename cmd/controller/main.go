@@ -253,7 +253,7 @@ func setupWebhooks(mgr ctrl.Manager, o options, rotator *controller.CertificateR
 	}
 	decoder := admission.NewDecoder(mgr.GetScheme())
 	server := mgr.GetWebhookServer()
-	server.Register("/mutate-pods", &ctrlwebhook.Admission{Handler: &webhook.Injector{Client: mgr.GetClient(), Config: cfg, Decoder: decoder}})
+	server.Register("/mutate-pods", &ctrlwebhook.Admission{Handler: &webhook.Injector{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Config: cfg, Decoder: decoder}})
 	server.Register("/validate-pods", &ctrlwebhook.Admission{Handler: &webhook.Validator{Config: cfg, Decoder: decoder}})
 	return nil
 }

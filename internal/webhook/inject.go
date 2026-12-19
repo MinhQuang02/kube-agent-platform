@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -81,9 +82,13 @@ type InjectorConfig struct {
 // of agents: pods labeled with kap.dev/agent and, in namespaces that enable
 // injection, pods selected by an attached agent.
 type Injector struct {
-	Client  client.Reader
-	Config  InjectorConfig
-	Decoder admission.Decoder
+	Client client.Reader
+	// APIReader, if set, reads agents that Client does not find, so that the
+	// pods of an agent created a moment earlier are not denied while the
+	// agent is missing from Client's cache.
+	APIReader client.Reader
+	Config    InjectorConfig
+	Decoder   admission.Decoder
 }
 
 // Handle implements admission.Handler.
@@ -117,7 +122,12 @@ func (i *Injector) Handle(ctx context.Context, req admission.Request) admission.
 func (i *Injector) agentFor(ctx context.Context, namespace string, pod *corev1.Pod) (*kapv1alpha1.Agent, error) {
 	if name := pod.Labels[kapv1alpha1.LabelAgent]; name != "" {
 		agent := &kapv1alpha1.Agent{}
-		if err := i.Client.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, agent); err != nil {
+		key := types.NamespacedName{Namespace: namespace, Name: name}
+		err := i.Client.Get(ctx, key, agent)
+		if apierrors.IsNotFound(err) && i.APIReader != nil {
+			err = i.APIReader.Get(ctx, key, agent)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("the pod is labeled for agent %q, which cannot be read: %w", name, err)
 		}
 		return agent, nil
