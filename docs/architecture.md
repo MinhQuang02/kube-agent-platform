@@ -80,14 +80,15 @@ keeps Secret data out of its memory and limits its RBAC permission on Secrets to
 
 Each governed pod runs the sidecar as a native sidecar container. An init
 container installs iptables rules that redirect all inbound and outbound TCP
-traffic of the pod to the sidecar, except traffic of the sidecar's own user ID.
-Because the redirection happens in the pod's network namespace, the agent cannot
-reach the network without passing through the sidecar.
+traffic of the pod to the sidecar, except traffic of the sidecar's own user ID,
+and reject every other outbound packet but DNS to the pod's nameservers. Because
+the rules apply in the pod's network namespace, the agent cannot reach the
+network without passing through the sidecar, whatever the protocol.
 
-Admission webhooks protect this boundary. They reject agent containers that run
-as the sidecar's user ID, request the `NET_ADMIN` or `NET_RAW` capabilities, run
-privileged, use the host network, or share the process namespace with the
-sidecar.
+Admission webhooks protect this boundary. They drop the `NET_RAW` capability
+from agent containers, and reject agent containers that run as the sidecar's
+user ID, keep `NET_RAW` or request `NET_ADMIN`, run privileged, use the host
+network, or share the process namespace with the sidecar.
 
 ### Model traffic
 
@@ -312,6 +313,9 @@ prompt injection, or compromised. The design therefore:
 - records decisions in a tamper-evident audit log;
 - supports sandboxed runtimes such as gVisor and Kata Containers through
   `spec.runtime.runtimeClassName`.
+
+The [threat model](security/threat-model.md) lists the threats these measures
+address and the risks that remain.
 
 The web console has no permissions of its own on agents or records: it
 forwards each user's requests to the Kubernetes API server with the user's

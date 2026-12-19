@@ -230,10 +230,12 @@ func (i *Injector) inject(pod *corev1.Pod, agent *kapv1alpha1.Agent, env []corev
 	for idx := range pod.Spec.InitContainers {
 		if c := &pod.Spec.InitContainers[idx]; c.Name != InitContainerName && c.Name != SidecarContainerName {
 			addEnv(c, env)
+			dropRawSockets(c)
 		}
 	}
 	for idx := range pod.Spec.Containers {
 		addEnv(&pod.Spec.Containers[idx], env)
+		dropRawSockets(&pod.Spec.Containers[idx])
 	}
 
 	volumes := []corev1.Volume{
@@ -256,6 +258,36 @@ func (i *Injector) inject(pod *corev1.Pod, agent *kapv1alpha1.Agent, env []corev
 	}
 	pod.Spec.Volumes = volumes
 	return nil
+}
+
+// dropRawSockets drops the NET_RAW capability, which container runtimes grant
+// by default: packet sockets send frames that iptables does not see.
+func dropRawSockets(c *corev1.Container) {
+	if dropsCapability(c, "NET_RAW") {
+		return
+	}
+	if c.SecurityContext == nil {
+		c.SecurityContext = &corev1.SecurityContext{}
+	}
+	if c.SecurityContext.Capabilities == nil {
+		c.SecurityContext.Capabilities = &corev1.Capabilities{}
+	}
+	c.SecurityContext.Capabilities.Drop = append(c.SecurityContext.Capabilities.Drop, "NET_RAW")
+}
+
+// dropsCapability reports whether a container drops a capability, by name or
+// with ALL.
+func dropsCapability(c *corev1.Container, name corev1.Capability) bool {
+	if c.SecurityContext == nil || c.SecurityContext.Capabilities == nil {
+		return false
+	}
+	for _, d := range c.SecurityContext.Capabilities.Drop {
+		d = corev1.Capability(strings.TrimPrefix(strings.ToUpper(string(d)), "CAP_"))
+		if d == "ALL" || d == name {
+			return true
+		}
+	}
+	return false
 }
 
 func inboundExclusions(pod *corev1.Pod) ([]string, error) {

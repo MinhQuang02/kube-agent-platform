@@ -18,6 +18,7 @@
 ## Architecture
 
 - [Architecture overview](architecture.md): components, data plane, runs and security model
+- [Threat model](security/threat-model.md): assets, trust boundaries, mitigations and residual risks
 - [Architecture decision records](adr/README.md)
 - [Roadmap](roadmap.md)
 

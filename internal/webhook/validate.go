@@ -142,6 +142,9 @@ func (v *Validator) containerProblems(pod *corev1.Pod, c *corev1.Container) []st
 	if uid := effectiveUID(pod, c); uid != nil && *uid == ProxyUID {
 		add("runs as the sidecar's user %d", ProxyUID)
 	}
+	if !dropsCapability(c, "NET_RAW") {
+		add("does not drop the NET_RAW capability")
+	}
 	if sc := c.SecurityContext; sc != nil {
 		if sc.Privileged != nil && *sc.Privileged {
 			add("is privileged")
