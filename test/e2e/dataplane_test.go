@@ -405,6 +405,27 @@ func listRunsWithKubectlClient(t *testing.T, ns, agent, runID string) {
 		t.Errorf("agent summary = %s, %v", raw, err)
 	}
 
+	// The access graph compares the agent's grants with its recorded use: the
+	// model call is covered by the model grant and the egress connection was
+	// denied without a grant.
+	raw, err = rest.Get().AbsPath(recordsAPI[len("https://kubernetes.default.svc"):]+"/namespaces/"+ns+"/agentaccesses").
+		Param("fieldSelector", "uses.model=mock/mock-1").DoRaw(ctx)
+	if err != nil {
+		t.Fatalf("listing access graphs: %v", err)
+	}
+	graphs := &recordsv1alpha1.AgentAccessList{}
+	if err := json.Unmarshal(raw, graphs); err != nil || len(graphs.Items) != 1 || graphs.Items[0].Name != agent {
+		t.Fatalf("access graphs = %s, %v", raw, err)
+	}
+	graph := graphs.Items[0]
+	denied := false
+	for _, f := range graph.Findings {
+		denied = denied || (f.Type == recordsv1alpha1.FindingDeniedAccess && f.Target == "example.com")
+	}
+	if len(graph.Models) == 0 || graph.Models[0].Allowed != 1 || !denied {
+		t.Errorf("access graph = %s", raw)
+	}
+
 	// The API is registered for discovery, as kubectl api-resources shows.
 	resources, err := clientset.Discovery().ServerResourcesForGroupVersion(recordsv1alpha1.GroupVersion.String())
 	if err != nil || len(resources.APIResources) == 0 || resources.APIResources[0].Name != "runs" {

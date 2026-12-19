@@ -265,6 +265,11 @@ func (s *Store) Maintain(ctx context.Context, retention time.Duration) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM kap_agent_hourly WHERE hour < $1`, cutoff.Truncate(time.Hour)); err != nil {
 			return err
 		}
+		// A day is removed once all of it is older than the cutoff.
+		if _, err := tx.Exec(ctx, `DELETE FROM kap_access_daily WHERE day < $1::date`,
+			cutoff.UTC().Format(time.DateOnly)); err != nil {
+			return err
+		}
 		if err := pruneAudit(ctx, tx, cutoff); err != nil {
 			return err
 		}
@@ -323,6 +328,9 @@ func (s *Store) Record(ctx context.Context, steps []event.Step) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, updateHourlySQL); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, updateAccessSQL); err != nil {
 			return err
 		}
 		return appendToChains(ctx, tx, heads)

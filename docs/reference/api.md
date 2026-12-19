@@ -1,7 +1,7 @@
 # Records API reference
 
 The server serves the recorded runs and the audit chains of agents, and
-summaries of the fleet of agents, as the aggregated API
+summaries and access graphs of the fleet of agents, as the aggregated API
 `records.kap.dev/v1alpha1`. Clients reach it through the Kubernetes API server,
 with the same credentials they use for kubectl. Runs are recorded only if the
 server is connected to a database; see [Recording runs](#recording-runs).
@@ -10,6 +10,7 @@ server is connected to a database; see [Recording runs](#recording-runs).
 kubectl get runs.records.kap.dev -n team-a
 kubectl get --raw /apis/records.kap.dev/v1alpha1/namespaces/team-a/agents/triage/runs/run-7f3a9c2e1b4d6a80
 kubectl get agentsummaries -A
+kubectl get agentaccesses -A --field-selector reaches.host=api.github.com
 ```
 
 ## Authentication and authorization
@@ -28,6 +29,7 @@ configured with ordinary RBAC rules on the resources of the
 | List the runs of an agent, read a run with its steps | `get` on `agents/runs` for the agent | `view`, `edit`, `admin` |
 | Export an audit chain | `get` on `agents/audit` for the agent | `edit`, `admin` |
 | List or read agent summaries | `list` or `get` on `agentsummaries` | `view`, `edit`, `admin` |
+| List or read access graphs | `list` or `get` on `agentaccesses` | `edit`, `admin` |
 
 To grant access to the runs of one agent only:
 
@@ -196,6 +198,64 @@ are the namespace's agents.
 | `lastActivityTime` | Time of the agent's most recent recorded step within the retention period. |
 | `last24Hours`, `last7Days` | Totals of the agent's recorded steps over the last 24 and 168 hours, in whole hours including the current one. `runsEnded` counts the runs that reported their end, `denials` the requests that were denied, and `costMicros` the cost of model calls in millionths of a US dollar. Absent when recording is not configured. |
 
+### AgentAccess
+
+An `AgentAccess` is the access graph of an agent: what it may reach, according
+to its declaration and the cluster's RBAC rules, and what it was observed to
+use during the observation period. Its name, namespace, labels and creation
+time are the agent's.
+
+```json
+{
+  "apiVersion": "records.kap.dev/v1alpha1",
+  "kind": "AgentAccess",
+  "metadata": { "name": "triage", "namespace": "team-a" },
+  "observedSince": "2026-12-05T00:00:00Z",
+  "models": [
+    { "grant": "openai/gpt-5*", "endpoint": "https://api.openai.com/v1", "allowed": 4210, "lastAllowed": "2026-12-19T10:41:07Z" }
+  ],
+  "tools": [
+    { "grant": "tickets/*", "endpoint": "http://tickets.team-a.svc/mcp", "allowed": 1714, "lastAllowed": "2026-12-19T10:40:51Z" }
+  ],
+  "hosts": [{ "grant": "api.github.com", "allowed": 0 }],
+  "credentials": [{ "secret": "openai-key", "key": "apiKey", "via": "ModelProvider/openai" }],
+  "serviceAccounts": ["kap-agent-triage"],
+  "secrets": [
+    { "namespace": "team-a", "name": "triage-db", "verbs": ["mount"], "via": "env DB_PASSWORD of container agent of the pod template" },
+    { "namespace": "team-a", "name": "*", "verbs": ["get", "list"], "via": "RoleBinding/team-a/triage-secrets → Role/secret-reader" }
+  ],
+  "permissions": [
+    { "namespace": "team-a", "apiGroups": [""], "resources": ["secrets"], "verbs": ["get", "list"],
+      "via": "RoleBinding/team-a/triage-secrets → Role/secret-reader" }
+  ],
+  "observed": [
+    { "kind": "Model", "target": "openai/gpt-5-mini", "grant": "openai/gpt-5*", "allowed": 4210, "denied": 0 },
+    { "kind": "Host", "target": "pastebin.com", "allowed": 0, "denied": 3, "lastDenied": "2026-12-18T22:03:11Z" }
+  ],
+  "findings": [
+    { "type": "BroadGrant", "kind": "Tool", "target": "tickets/*", "message": "all tools of ToolServer tickets are granted" },
+    { "type": "BroadGrant", "kind": "Secret", "target": "team-a/*",
+      "message": "all secrets of namespace team-a can be read through RoleBinding/team-a/triage-secrets → Role/secret-reader" },
+    { "type": "DeniedAccess", "kind": "Host", "target": "pastebin.com", "message": "3 requests denied without a grant" },
+    { "type": "UnusedGrant", "kind": "Host", "target": "api.github.com", "message": "not used since 2026-12-05" }
+  ]
+}
+```
+
+| Field | Description |
+|---|---|
+| `models`, `tools`, `hosts` | The agent's grants, with the allowed requests they covered during the observation period and the provider's or tool server's endpoint. |
+| `credentials` | Secret keys that the platform uses on the agent's behalf to call its model providers and tool servers. The agent cannot read them, but it can use them through the platform. |
+| `serviceAccounts` | Service accounts of the pod template of a managed agent and of the agent's running pods. |
+| `secrets` | Secrets the agent's pods can read: mounted into its containers as volumes or environment variables (verb `mount`), or readable through the Kubernetes API with the RBAC permissions of their service accounts. `*` stands for all secrets of a namespace or all namespaces. The platform's injected containers are not included. |
+| `permissions` | RBAC rules that apply to the service accounts, through bindings of the account or of the `system:serviceaccounts`, `system:serviceaccounts:<namespace>` and `system:authenticated` groups. Rules of role bindings apply in the binding's namespace; rules without a namespace apply cluster-wide. Bindings labeled `kubernetes.io/bootstrapping`, which Kubernetes creates for every cluster, are excluded. |
+| `observedSince` | Start of the observation period: the beginning of the UTC day 14 days ago by default (`--access-observation-period`). Absent when recording is not configured. |
+| `observed` | Every model (`provider/model`), tool (`server/tool`) and host the agent requested during the observation period, with the grant that covers it. `denied` counts the requests denied by capabilities or policies; denials by run limits, budgets or the agent's state are not access decisions and are not counted. |
+| `findings` | `UnusedGrant`: a grant that covered no allowed request during the observation period, reported only for agents created before it started. `DeniedAccess`: denied requests for a target, without a covering grant or denied by a policy despite one. `BroadGrant`: a grant of all models of a provider, all tools of a server, or all secrets of a namespace or the cluster. |
+
+Grants are an upper bound: guardrail policies may deny requests that grants
+allow. RBAC permissions apply only when the pods mount a service account token.
+
 ## Endpoints
 
 Paths are relative to `/apis/records.kap.dev/v1alpha1`.
@@ -305,6 +365,49 @@ support-assistant   team-support   Service   Active   2      1840       12      
 
 Summaries are served without recording, with their activity fields absent.
 
+### List and read access graphs
+
+```text
+GET /namespaces/{namespace}/agentaccesses
+GET /agentaccesses
+GET /namespaces/{namespace}/agentaccesses/{agent}
+```
+
+Returns an `AgentAccessList` ordered by namespace and name, or one
+`AgentAccess`. kubectl lists them as a table with the number of grants,
+credentials and secret access paths, and the number of broad grants, unused
+grants and denied targets:
+
+```text
+$ kubectl get agentaccesses -n team-a
+NAME      MODELS   TOOLS   HOSTS   CREDENTIALS   SECRETS   BROAD   UNUSED   DENIED   AGE
+triage    1        1       1       1             2         2       1        1        30d
+```
+
+Field selectors answer which agents can reach or used a target. `reaches.*`
+evaluates the agents' grants with the same pattern semantics as the sidecar;
+`uses.*` evaluates the allowed requests of the observation period:
+
+| Field | Selects agents that |
+|---|---|
+| `reaches.model=<provider>/<model>` | are granted the model |
+| `reaches.tool=<server>/<tool>` | are granted the tool |
+| `reaches.host=<host>` | may connect to the host directly |
+| `reaches.modelProvider=<name>`, `reaches.toolServer=<name>` | are granted any model of the provider or tool of the server |
+| `reaches.secret=[<namespace>/]<name>` | can read the secret, or use it as a credential; the namespace defaults to the agent's |
+| `uses.model=<provider>/<model>`, `uses.tool=<server>/<tool>`, `uses.host=<host>` | made allowed requests to the target |
+| `metadata.name`, `metadata.namespace` | have the name or namespace |
+
+Requirements are combined with commas and support `=`, `==` and `!=`:
+
+```sh
+kubectl get agentaccesses -A --field-selector reaches.secret=payments/stripe-key
+kubectl get agentaccesses -A --field-selector reaches.tool=github/delete_repository,uses.tool!=github/delete_repository
+```
+
+`labelSelector`, `limit` and `continue` work as for agent summaries; pages
+count the access graphs that match the field selector.
+
 ### Errors
 
 Errors are returned as Kubernetes `Status` objects:
@@ -332,9 +435,10 @@ kubectl -n kap-system rollout restart deployment/kap-server
 ```
 
 The server creates its tables on startup and migrates them on upgrades. Steps
-are stored in daily partitions, and the activity of every agent is totaled per
-hour as steps are recorded. Partitions, runs, hourly activity and audit records
-older than the retention period, 30 days by default (`--retention`), are
+are stored in daily partitions, the activity of every agent is totaled per
+hour, and its use of models, tools and hosts per day, as steps are recorded.
+Partitions, runs, activity and access totals and audit records older than the
+retention period, 30 days by default (`--retention`), are
 deleted hourly.
 Audit checkpoints are signed every five minutes (`--audit-checkpoint-interval`).
 

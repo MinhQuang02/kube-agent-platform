@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"time"
@@ -34,13 +35,64 @@ type FleetStore interface {
 
 const resourceSummaries = "agentsummaries"
 
-// maxSummaryPage is the size of a page of agent summaries when the client
-// sets no limit.
-const maxSummaryPage = 500
+// maxAgentPage is the size of a page of agent summaries or access graphs when
+// the client sets no limit.
+const maxAgentPage = 500
 
-type summaryCursor struct {
+// agentCursor is the position after the last agent of a page.
+type agentCursor struct {
 	Namespace string `json:"n"`
 	Name      string `json:"a"`
+}
+
+// parsePage reads the limit and continue parameters of a list of agents. It
+// writes the error response and returns false if they are invalid.
+func parsePage(w http.ResponseWriter, q url.Values) (int, *agentCursor, bool) {
+	limit := maxAgentPage
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, "limit must be a non-negative integer")
+			return 0, nil, false
+		}
+		if n > 0 {
+			limit = min(n, maxAgentPage)
+		}
+	}
+	var after *agentCursor
+	if v := q.Get("continue"); v != "" {
+		after = &agentCursor{}
+		raw, err := base64.RawURLEncoding.DecodeString(v)
+		if err != nil || json.Unmarshal(raw, after) != nil {
+			writeStatus(w, http.StatusGone, metav1.StatusReasonExpired, "the continue token is invalid; restart the list")
+			return 0, nil, false
+		}
+	}
+	return limit, after, true
+}
+
+// beyond reports whether an agent comes after the cursor in namespace and name
+// order.
+func (c *agentCursor) beyond(namespace, name string) bool {
+	return c == nil || cmp.Or(cmp.Compare(namespace, c.Namespace), cmp.Compare(name, c.Name)) > 0
+}
+
+func (c agentCursor) String() string {
+	raw, _ := json.Marshal(c)
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+// sortedAgents lists the agents of a namespace, or of all namespaces, that
+// match a label selector, ordered by namespace and name.
+func (a *RecordsAPI) sortedAgents(ctx context.Context, ns string, sel labels.Selector) ([]kapv1alpha1.Agent, error) {
+	agents := &kapv1alpha1.AgentList{}
+	if err := a.Agents.List(ctx, agents, client.InNamespace(ns), client.MatchingLabelsSelector{Selector: sel}); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(agents.Items, func(x, y kapv1alpha1.Agent) int {
+		return cmp.Or(cmp.Compare(x.Namespace, y.Namespace), cmp.Compare(x.Name, y.Name))
+	})
+	return agents.Items, nil
 }
 
 func (a *RecordsAPI) listSummaries(w http.ResponseWriter, r *http.Request) {
@@ -70,42 +122,19 @@ func (a *RecordsAPI) listSummaries(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	limit := maxSummaryPage
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
-			writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, "limit must be a non-negative integer")
-			return
-		}
-		if n > 0 {
-			limit = min(n, maxSummaryPage)
-		}
+	limit, after, ok := parsePage(w, q)
+	if !ok {
+		return
 	}
-	var after *summaryCursor
-	if v := q.Get("continue"); v != "" {
-		after = &summaryCursor{}
-		raw, err := base64.RawURLEncoding.DecodeString(v)
-		if err != nil || json.Unmarshal(raw, after) != nil {
-			writeStatus(w, http.StatusGone, metav1.StatusReasonExpired, "the continue token is invalid; restart the list")
-			return
-		}
-	}
-
-	agents := &kapv1alpha1.AgentList{}
-	if err := a.Agents.List(r.Context(), agents, client.InNamespace(ns), client.MatchingLabelsSelector{Selector: labelSel}); err != nil {
+	items, err := a.sortedAgents(r.Context(), ns, labelSel)
+	if err != nil {
 		a.log().Error("listing agents failed", "namespace", ns, "error", err)
 		writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "agents could not be read")
 		return
 	}
-	items := agents.Items
-	slices.SortFunc(items, func(x, y kapv1alpha1.Agent) int {
-		return cmp.Or(cmp.Compare(x.Namespace, y.Namespace), cmp.Compare(x.Name, y.Name))
-	})
 	items = slices.DeleteFunc(items, func(ag kapv1alpha1.Agent) bool {
-		if !fieldSel.Matches(fields.Set{"metadata.name": ag.Name, "metadata.namespace": ag.Namespace}) {
-			return true
-		}
-		return after != nil && cmp.Or(cmp.Compare(ag.Namespace, after.Namespace), cmp.Compare(ag.Name, after.Name)) <= 0
+		return !fieldSel.Matches(fields.Set{"metadata.name": ag.Name, "metadata.namespace": ag.Namespace}) ||
+			!after.beyond(ag.Namespace, ag.Name)
 	})
 
 	activity, ok := a.activity(r.Context(), w, ns, "")
@@ -119,8 +148,7 @@ func (a *RecordsAPI) listSummaries(w http.ResponseWriter, r *http.Request) {
 	if len(items) > limit {
 		items = items[:limit]
 		last := items[len(items)-1]
-		raw, _ := json.Marshal(summaryCursor{Namespace: last.Namespace, Name: last.Name})
-		list.Continue = base64.RawURLEncoding.EncodeToString(raw)
+		list.Continue = agentCursor{Namespace: last.Namespace, Name: last.Name}.String()
 	}
 	for i := range items {
 		list.Items = append(list.Items, toSummary(&items[i], activity))

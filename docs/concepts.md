@@ -56,6 +56,22 @@ kubectl get agentsummaries -n team-support -l tier=production -o yaml
 
 See the [API reference](reference/api.md#agentsummary).
 
+### Access graphs and blast radius
+
+Every agent also has an **access graph**: the models, tools, hosts and
+credentials it is granted, the secrets its pods can read and the RBAC
+permissions of their service accounts, compared with the targets it was
+observed to request. Findings point out unused grants, denied requests and
+grants of whole scopes. Field selectors answer the reverse question, which
+agents can reach a target:
+
+```sh
+kubectl get agentaccess triage -n team-a -o yaml
+kubectl get agentaccesses -A --field-selector reaches.host=api.github.com
+```
+
+See the [API reference](reference/api.md#agentaccess).
+
 ### Service level objectives
 
 `spec.slos` declares objectives for the agent, such as the proportion of model
