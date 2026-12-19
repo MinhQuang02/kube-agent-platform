@@ -23,6 +23,7 @@ KIND_VERSION ?= v0.33.0
 
 LOCALBIN ?= $(shell pwd)/bin
 CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
+PROMETHEUS_IMG ?= prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
 ENVTEST ?= $(LOCALBIN)/setup-envtest
 GOLANGCI_LINT ?= $(LOCALBIN)/golangci-lint
 KUSTOMIZE ?= $(LOCALBIN)/kustomize
@@ -85,6 +86,11 @@ tidy: ## Tidy go.mod and fail if it changes.
 test: setup-envtest ## Run unit and integration tests.
 	KUBEBUILDER_ASSETS="$$($(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" \
 		go test ./... -race -coverprofile cover.out -covermode atomic
+
+.PHONY: test-rules
+test-rules: ## Unit test the rules generated for SLOs with promtool (requires Docker).
+	docker run --rm -v "$(CURDIR)/internal/controller/testdata:/rules:ro" -w /rules \
+		--entrypoint promtool $(PROMETHEUS_IMG) test rules slo-rules.test.yaml
 
 .PHONY: test-e2e
 test-e2e: ## Run end-to-end tests against the current kubectl context.

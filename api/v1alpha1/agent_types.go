@@ -46,6 +46,10 @@ const (
 	// ConditionQuarantined indicates that all network traffic of the agent is blocked.
 	ConditionQuarantined = "Quarantined"
 
+	// ConditionSLORulesReady indicates whether the Prometheus rules of the
+	// agent's service level objectives are applied.
+	ConditionSLORulesReady = "SLORulesReady"
+
 	ReasonReconciled        = "Reconciled"
 	ReasonReconcileFailed   = "ReconcileFailed"
 	ReasonSuspended         = "Suspended"
@@ -53,6 +57,12 @@ const (
 	ReasonActive            = "Active"
 	ReasonWaitingForPods    = "WaitingForPods"
 	ReasonInvalidReferences = "InvalidReferences"
+
+	// ReasonRulesApplied reports that the SLO rules are applied.
+	ReasonRulesApplied = "RulesApplied"
+	// ReasonPrometheusOperatorMissing reports that the PrometheusRule API is
+	// not available in the cluster.
+	ReasonPrometheusOperatorMissing = "PrometheusOperatorNotInstalled"
 )
 
 // AgentSpec defines the desired state of an Agent.
@@ -129,6 +139,88 @@ type AgentSpec struct {
 	// running for investigation.
 	// +optional
 	Quarantine *QuarantineSpec `json:"quarantine,omitempty"`
+
+	// SLOs are service level objectives of the agent. When the Prometheus
+	// Operator is installed, the controller turns them into recording rules
+	// and multi-window, multi-burn-rate alerting rules.
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=16
+	// +optional
+	SLOs []ServiceLevelObjective `json:"slos,omitempty"`
+}
+
+// SLIType is the indicator that a service level objective measures.
+// +kubebuilder:validation:Enum=Availability;Latency;Denials;ToolErrors;RunCost
+type SLIType string
+
+const (
+	// SLIAvailability is the proportion of allowed model or tool calls that the
+	// upstream served without a server error or a connection failure.
+	SLIAvailability SLIType = "Availability"
+	// SLILatency is the proportion of allowed model or tool calls that
+	// complete within the threshold.
+	SLILatency SLIType = "Latency"
+	// SLIDenials is the proportion of the agent's requests that are not denied.
+	SLIDenials SLIType = "Denials"
+	// SLIToolErrors is the proportion of allowed tool calls whose result does
+	// not report an error.
+	SLIToolErrors SLIType = "ToolErrors"
+	// SLIRunCost is the proportion of completed runs that cost at most the
+	// threshold.
+	SLIRunCost SLIType = "RunCost"
+)
+
+// StepKind selects model calls or tool calls.
+// +kubebuilder:validation:Enum=ModelCall;ToolCall
+type StepKind string
+
+// Step kinds.
+const (
+	StepKindModelCall StepKind = "ModelCall"
+	StepKindToolCall  StepKind = "ToolCall"
+)
+
+// ServiceLevelObjective is a target for the proportion of good events of an
+// indicator over a rolling window.
+// +kubebuilder:validation:XValidation:rule="double(self.target) > 0.0",message="target must be greater than 0"
+// +kubebuilder:validation:XValidation:rule="!(self.indicator in ['Latency', 'RunCost']) || has(self.threshold)",message="threshold is required for the Latency and RunCost indicators"
+// +kubebuilder:validation:XValidation:rule="self.indicator in ['Latency', 'RunCost'] || !has(self.threshold)",message="threshold applies to the Latency and RunCost indicators only"
+// +kubebuilder:validation:XValidation:rule="self.indicator != 'Latency' || self.threshold in ['10ms', '50ms', '100ms', '250ms', '500ms', '1s', '2.5s', '5s', '10s', '30s', '1m', '2m']",message="the latency threshold must be one of 10ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s, 30s, 1m, 2m"
+// +kubebuilder:validation:XValidation:rule="self.indicator != 'RunCost' || self.threshold in ['0.0001', '0.001', '0.01', '0.05', '0.1', '0.25', '0.5', '1', '2.5', '5', '10', '25']",message="the run cost threshold must be one of 0.0001, 0.001, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 25 (US dollars)"
+// +kubebuilder:validation:XValidation:rule="self.indicator in ['Availability', 'Latency'] || !has(self.operation)",message="operation applies to the Availability and Latency indicators only"
+type ServiceLevelObjective struct {
+	// Name identifies the objective within the agent.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
+	Name string `json:"name"`
+
+	// Indicator is what the objective measures.
+	Indicator SLIType `json:"indicator"`
+
+	// Target is the objective as a percentage of good events, less than 100,
+	// for example "99.5".
+	// +kubebuilder:validation:Pattern=`^[0-9]{1,2}(\.[0-9]{1,4})?$`
+	Target string `json:"target"`
+
+	// WindowDays is the rolling period over which the objective is
+	// evaluated.
+	// +kubebuilder:default=28
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=90
+	// +optional
+	WindowDays int32 `json:"windowDays,omitempty"`
+
+	// Threshold is the latency of the Latency indicator, as a duration, or the
+	// cost of the RunCost indicator, in US dollars. Thresholds are limited to
+	// the bucket boundaries of the platform's histograms.
+	// +optional
+	Threshold string `json:"threshold,omitempty"`
+
+	// Operation selects model calls or tool calls for the Availability and
+	// Latency indicators. It defaults to ModelCall.
+	// +optional
+	Operation StepKind `json:"operation,omitempty"`
 }
 
 // AgentWorkload defines the pods that run an agent. Exactly one of template or

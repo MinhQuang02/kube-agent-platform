@@ -231,6 +231,90 @@ spec:
                 required:
                 - cron
                 type: object
+              slos:
+                description: |-
+                  SLOs are service level objectives of the agent. When the Prometheus
+                  Operator is installed, the controller turns them into recording rules
+                  and multi-window, multi-burn-rate alerting rules.
+                items:
+                  description: |-
+                    ServiceLevelObjective is a target for the proportion of good events of an
+                    indicator over a rolling window.
+                  properties:
+                    indicator:
+                      description: Indicator is what the objective measures.
+                      enum:
+                      - Availability
+                      - Latency
+                      - Denials
+                      - ToolErrors
+                      - RunCost
+                      type: string
+                    name:
+                      description: Name identifies the objective within the agent.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    operation:
+                      description: |-
+                        Operation selects model calls or tool calls for the Availability and
+                        Latency indicators. It defaults to ModelCall.
+                      enum:
+                      - ModelCall
+                      - ToolCall
+                      type: string
+                    target:
+                      description: |-
+                        Target is the objective as a percentage of good events, less than 100,
+                        for example "99.5".
+                      pattern: ^[0-9]{1,2}(\.[0-9]{1,4})?$
+                      type: string
+                    threshold:
+                      description: |-
+                        Threshold is the latency of the Latency indicator, as a duration, or the
+                        cost of the RunCost indicator, in US dollars. Thresholds are limited to
+                        the bucket boundaries of the platform's histograms.
+                      type: string
+                    windowDays:
+                      default: 28
+                      description: |-
+                        WindowDays is the rolling period over which the objective is
+                        evaluated.
+                      format: int32
+                      maximum: 90
+                      minimum: 1
+                      type: integer
+                  required:
+                  - indicator
+                  - name
+                  - target
+                  type: object
+                  x-kubernetes-validations:
+                  - message: target must be greater than 0
+                    rule: double(self.target) > 0.0
+                  - message: threshold is required for the Latency and RunCost indicators
+                    rule: '!(self.indicator in [''Latency'', ''RunCost'']) || has(self.threshold)'
+                  - message: threshold applies to the Latency and RunCost indicators
+                      only
+                    rule: self.indicator in ['Latency', 'RunCost'] || !has(self.threshold)
+                  - message: the latency threshold must be one of 10ms, 50ms, 100ms,
+                      250ms, 500ms, 1s, 2.5s, 5s, 10s, 30s, 1m, 2m
+                    rule: self.indicator != 'Latency' || self.threshold in ['10ms',
+                      '50ms', '100ms', '250ms', '500ms', '1s', '2.5s', '5s', '10s',
+                      '30s', '1m', '2m']
+                  - message: the run cost threshold must be one of 0.0001, 0.001,
+                      0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 25 (US dollars)
+                    rule: self.indicator != 'RunCost' || self.threshold in ['0.0001',
+                      '0.001', '0.01', '0.05', '0.1', '0.25', '0.5', '1', '2.5', '5',
+                      '10', '25']
+                  - message: operation applies to the Availability and Latency indicators
+                      only
+                    rule: self.indicator in ['Availability', 'Latency'] || !has(self.operation)
+                maxItems: 16
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               suspend:
                 description: |-
                   Suspend stops the agent: managed workloads are scaled to zero, schedules are

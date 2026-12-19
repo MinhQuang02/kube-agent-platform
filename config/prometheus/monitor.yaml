@@ -34,6 +34,9 @@ spec:
     - port: metrics
       path: /metrics
       scheme: https
+      # Agent metrics carry the agent's namespace in the namespace label,
+      # which must not be replaced by the namespace of the server's pods.
+      honorLabels: true
       bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
       tlsConfig:
         insecureSkipVerify: true

@@ -37,6 +37,7 @@ All agent metrics carry the `namespace` and `agent` labels.
 | `kap_model_tokens_total` | Counter | `provider`, `model`, `type` | Tokens of model calls by type: `input`, `cached_input`, `cache_write`, `output`. |
 | `kap_model_cost_dollars_total` | Counter | `provider`, `model` | Cost of model calls in US dollars, computed from the ModelProvider's pricing. |
 | `kap_tool_call_errors_total` | Counter | `server`, `tool` | Tool calls whose result reported an error. |
+| `kap_step_errors_total` | Counter | `kind` | Allowed model and tool calls that failed upstream with a 5xx status or a connection failure. |
 | `kap_runs_completed_total` | Counter | | Completed runs that made at least one governed request. |
 | `kap_run_cost_dollars` | Histogram | | Cost of completed runs in US dollars. |
 | `kap_run_steps` | Histogram | | Number of steps of completed runs. |
@@ -123,4 +124,9 @@ kubectl apply -k config/prometheus
 | `KapBudgetNearlyExhausted` | A budget's usage exceeds 90% of its limit in the current period. |
 | `KapServerDown` | No server instance has been scraped successfully for five minutes. |
 
-Adjust the thresholds to your agents by copying the rule file.
+Adjust the thresholds to your agents by copying the rule file, or declare
+service level objectives per agent, for which the controller generates rules
+and burn rate alerts; see the [SLO reference](slos.md).
+
+The ServiceMonitor of the server sets `honorLabels: true`, because agent
+metrics carry the agent's namespace in the `namespace` label.

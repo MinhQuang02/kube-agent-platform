@@ -1,0 +1,125 @@
+# Unit tests of the rules generated for the SLOs of TestSLORuleGolden:
+#   promtool test rules internal/controller/testdata/slo-rules.test.yaml
+rule_files:
+  - slo-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # 10% of model calls fail and 20% take longer than 2.5s.
+  - interval: 1m
+    input_series:
+      - series: 'kap_steps_total{namespace="team-a",agent="triage",kind="ModelCall",decision="allowed"}'
+        values: '0+10x120'
+      - series: 'kap_step_errors_total{namespace="team-a",agent="triage",kind="ModelCall"}'
+        values: '0+1x120'
+      - series: 'kap_step_duration_seconds_bucket{namespace="team-a",agent="triage",kind="ModelCall",le="2.5"}'
+        values: '0+8x120'
+      - series: 'kap_step_duration_seconds_count{namespace="team-a",agent="triage",kind="ModelCall"}'
+        values: '0+10x120'
+    promql_expr_test:
+      - expr: 'kap:slo_error_ratio:rate5m{slo="availability"}'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'kap:slo_error_ratio:rate5m{namespace="team-a",agent="triage",slo="availability"}'
+            value: 0.1
+      # Ratios of rates are not exact in floating point.
+      - expr: 'round(kap:slo_error_ratio:rate1h{slo="latency"}, 0.000001)'
+        eval_time: 70m
+        exp_samples:
+          - labels: '{namespace="team-a",agent="triage",slo="latency"}'
+            value: 0.2
+      # No request was denied, although no series of denied requests exists.
+      - expr: 'kap:slo_error_ratio:rate5m{slo="denials"}'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'kap:slo_error_ratio:rate5m{namespace="team-a",agent="triage",slo="denials"}'
+            value: 0
+      - expr: 'kap:slo_objective:ratio{slo="latency"}'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'kap:slo_objective:ratio{namespace="team-a",agent="triage",slo="latency",indicator="Latency",window="7d"}'
+            value: 0.95
+      # An error ratio of 0.1 against a budget of 0.005 overspends it 20 times.
+      - expr: 'kap:slo_error_budget_remaining:ratio{slo="availability"}'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'kap:slo_error_budget_remaining:ratio{namespace="team-a",agent="triage",slo="availability"}'
+            value: -19
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: KapAgentErrorBudgetBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: team-a
+              agent: triage
+              slo: availability
+              indicator: Availability
+            exp_annotations:
+              summary: Agent team-a/triage is consuming the error budget of SLO availability fast
+              description: The error budget of SLO availability (Availability, 99.5% over 28d) is being consumed at more than 13.44x the sustainable rate over 1h or 5.6x over 6h.
+          - exp_labels:
+              severity: warning
+              namespace: team-a
+              agent: triage
+              slo: availability
+              indicator: Availability
+            exp_annotations:
+              summary: Agent team-a/triage is consuming the error budget of SLO availability steadily
+              description: The error budget of SLO availability (Availability, 99.5% over 28d) is being consumed at more than 2.8x the sustainable rate over 1d or 1x over 3d.
+          - exp_labels:
+              severity: critical
+              namespace: team-a
+              agent: triage
+              slo: latency
+              indicator: Latency
+            exp_annotations:
+              summary: Agent team-a/triage is consuming the error budget of SLO latency fast
+              description: The error budget of SLO latency (Latency, 95% over 7d) is being consumed at more than 3.36x the sustainable rate over 1h or 1.4x over 6h.
+          - exp_labels:
+              severity: warning
+              namespace: team-a
+              agent: triage
+              slo: latency
+              indicator: Latency
+            exp_annotations:
+              summary: Agent team-a/triage is consuming the error budget of SLO latency steadily
+              description: The error budget of SLO latency (Latency, 95% over 7d) is being consumed at more than 1x the sustainable rate over 1d or 1x over 3d.
+
+  # A healthy agent: no failed model call, and every tool call within 1s.
+  # Prometheus 3 normalizes integer bucket boundaries to the "1.0" form.
+  - interval: 1m
+    input_series:
+      - series: 'kap_steps_total{namespace="team-a",agent="triage",kind="ModelCall",decision="allowed"}'
+        values: '0+10x120'
+      - series: 'kap_step_duration_seconds_bucket{namespace="team-a",agent="triage",kind="ToolCall",le="1.0"}'
+        values: '0+5x120'
+      - series: 'kap_step_duration_seconds_count{namespace="team-a",agent="triage",kind="ToolCall"}'
+        values: '0+5x120'
+      - series: 'kap_run_cost_dollars_bucket{namespace="team-a",agent="triage",le="0.5"}'
+        values: '0+9x120'
+      - series: 'kap_run_cost_dollars_count{namespace="team-a",agent="triage"}'
+        values: '0+10x120'
+    promql_expr_test:
+      - expr: 'kap:slo_error_ratio:rate5m{slo="availability"}'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'kap:slo_error_ratio:rate5m{namespace="team-a",agent="triage",slo="availability"}'
+            value: 0
+      - expr: 'kap:slo_error_ratio:rate5m{slo="tool-latency"}'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'kap:slo_error_ratio:rate5m{namespace="team-a",agent="triage",slo="tool-latency"}'
+            value: 0
+      # 10% of runs cost more than $0.50, exactly the budget of a 90% target.
+      # Ratios of rates are not exact in floating point.
+      - expr: 'round(kap:slo_error_ratio:rate5m{slo="run-cost"}, 0.000001)'
+        eval_time: 70m
+        exp_samples:
+          - labels: '{namespace="team-a",agent="triage",slo="run-cost"}'
+            value: 0.1
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: KapAgentErrorBudgetBurn
+        exp_alerts: []

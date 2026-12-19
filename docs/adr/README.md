@@ -19,6 +19,7 @@ decision that changes is superseded by a new record.
 | [0011](0011-runs-api-authorization.md) | Authorize the runs API with Kubernetes RBAC | Superseded by 0012 |
 | [0012](0012-records-api-aggregation.md) | Serve recorded data through API aggregation | Accepted |
 | [0013](0013-run-traces.md) | Export runs as OpenTelemetry traces from the server | Accepted |
+| [0014](0014-slo-rules.md) | Generate the rules of agent SLOs as PrometheusRules | Accepted |
 
 ## Template
 
