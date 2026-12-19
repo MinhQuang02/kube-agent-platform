@@ -1,0 +1,5 @@
+# Lets the images transformer also set the data plane images, which the
+# controller receives in environment variables.
+images:
+  - path: spec/template/spec/containers/env/value
+    kind: Deployment

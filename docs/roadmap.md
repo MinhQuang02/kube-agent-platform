@@ -17,18 +17,19 @@ tested increment. Items may move between milestones as the design evolves; the
 
 ## Milestone 2: Data plane
 
-- [ ] Sidecar injection webhook and pod admission checks against bypass
-- [ ] Traffic redirection init container
-- [ ] Model proxy for the OpenAI and Anthropic APIs with streaming and token and cost accounting
-- [ ] Keyless model access through the credential broker
-- [ ] Run identification for every workload mode
-- [ ] Run limits, loop detection and run kill switch
-- [ ] Egress authorization by host name
-- [ ] MCP tool call authorization with argument conditions
+- [x] Sidecar injection webhook and pod admission checks against bypass
+- [x] Traffic redirection init container
+- [x] Model proxy for the OpenAI and Anthropic APIs with streaming and token and cost accounting
+- [x] Keyless model access with credentials distributed by the server
+- [x] Run identification for every workload mode
+- [x] Run limits and loop detection
+- [x] Egress authorization by host name
+- [x] MCP tool call authorization with argument conditions
 
 ## Milestone 3: Server, budgets and recording
 
 - [x] Configuration distribution to sidecars
+- [ ] Run kill switch for individual runs
 - [ ] Budget ledger with leases and alert thresholds
 - [ ] Run and step recording in PostgreSQL with retention
 - [ ] Tamper-evident audit log with signed checkpoints and verification

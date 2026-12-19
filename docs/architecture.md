@@ -39,9 +39,9 @@ flowchart TB
 | Component | Responsibility | Status |
 |---|---|---|
 | Controller manager | Reconciles the custom resources: agent workloads and identities, task Jobs, quarantine NetworkPolicies, status of providers, tool servers, policies and budgets; issues and renews the platform's certificates | Available |
-| Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | In development |
-| Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | In development |
-| Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | In development |
+| Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | Available |
+| Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | Available |
+| Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | Available |
 | Server (`kap-server`) | Distributes configuration and credentials to sidecars; later holds budget ledgers, records runs and audit events and serves the API | Configuration distribution available; other functions planned |
 | Web console and `kubectl` plugin | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
 

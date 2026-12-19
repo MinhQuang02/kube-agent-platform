@@ -361,3 +361,33 @@ func TestInbound(t *testing.T) {
 		t.Errorf("raw relay read %q, %v", buf, err)
 	}
 }
+
+func TestInboundRefusesReservedPorts(t *testing.T) {
+	called := false
+	in := &Inbound{
+		Handler: func(*url.URL) http.Handler {
+			called = true
+			return http.NotFoundHandler()
+		},
+		Destination:   func(net.Conn) (netip.AddrPort, error) { return netip.MustParseAddrPort("10.0.0.5:15000"), nil },
+		ReservedPorts: []uint16{15000, 15001},
+	}
+	l := listen(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = in.Serve(ctx, l) }()
+
+	c, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_, _ = c.Write([]byte("GET / HTTP/1.1\r\nHost: x\r\n\r\n"))
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := c.Read(make([]byte, 1)); err == nil {
+		t.Error("connection to a reserved port was relayed")
+	}
+	if called {
+		t.Error("handler created for a reserved port")
+	}
+}

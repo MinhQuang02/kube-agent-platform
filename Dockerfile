@@ -26,6 +26,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
         -X github.com/MinhQuang02/kube-agent-platform/internal/version.Date=${DATE}" \
       -o /out/app ./cmd/${BINARY}
 
+# The traffic redirection init container needs the iptables binaries.
+FROM registry.k8s.io/build-image/distroless-iptables:v0.11.3@sha256:59e36fe0907c035386bde9c9030ba5eeacb3c3eb7c1a8aade9ccaa9e3856b146 AS init
+COPY --from=builder /out/app /kap-init
+ENTRYPOINT ["/kap-init"]
+
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=builder /out/app /app
 USER 65532:65532

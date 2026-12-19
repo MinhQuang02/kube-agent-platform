@@ -63,12 +63,14 @@ flowchart LR
 | Managed `Service`, `Task` and `Scheduled` agent workloads, and attach mode for existing pods | Available |
 | `AgentTask` execution with maximum run duration and termination on request | Available |
 | Suspend and network quarantine of an agent | Available |
-| Capability grants for models, tools and egress hosts, and CEL guardrail policies | Policy engine available; enforcement in development |
-| Keyless model access with token and cost accounting (OpenAI and Anthropic APIs) | In development |
-| Per-run limits on steps, tokens, cost and duration, loop detection, run kill switch | In development |
-| MCP tool call authorization with argument-level rules | Planned |
+| Capability grants for models, tools and egress hosts, and CEL guardrail policies, enforced by an injected sidecar | Available |
+| Keyless model access with token and cost accounting (OpenAI and Anthropic APIs) | Available |
+| Per-run limits on steps, tool calls, tokens, cost and duration, and loop detection | Available |
+| Run kill switch for individual runs | Planned |
+| MCP tool call authorization with argument-level rules | Available |
+| Egress authorization by host name, without TLS interception | Available |
 | Hierarchical budgets | API available; enforcement planned |
-| Flight recorder, OpenTelemetry export and tamper-evident audit log | Planned |
+| Flight recorder, OpenTelemetry export and tamper-evident audit log | Step events available as structured logs; recording planned |
 | Fleet inventory and blast-radius analysis | Planned |
 | Correlation of eBPF runtime events with runs | Planned |
 | Web console and `kubectl` plugin | Planned |

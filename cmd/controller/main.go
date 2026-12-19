@@ -2,9 +2,14 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
+	"fmt"
 	"os"
+	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -18,78 +23,121 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	ctrlwebhook "sigs.k8s.io/controller-runtime/pkg/webhook"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
 	"github.com/MinhQuang02/kube-agent-platform/internal/controller"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
+	"github.com/MinhQuang02/kube-agent-platform/internal/redirect"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
+	"github.com/MinhQuang02/kube-agent-platform/internal/webhook"
 )
 
+// Names of the webhook configurations installed with the platform.
+const (
+	mutatingWebhookName   = "kap-sidecar-injector"
+	validatingWebhookName = "kap-pod-validator"
+)
+
+type options struct {
+	metricsAddr          string
+	probeAddr            string
+	secureMetrics        bool
+	enableHTTP2          bool
+	enableLeaderElection bool
+	namespace            string
+	serverService        string
+	serverURL            string
+
+	enableWebhooks   bool
+	webhookPort      int
+	webhookCertDir   string
+	webhookService   string
+	sidecarImage     string
+	initImage        string
+	pullPolicy       string
+	excludePorts     string
+	excludeCIDRs     string
+	sidecarLogLevel  string
+	certSyncInterval time.Duration
+}
+
 func main() {
-	var (
-		metricsAddr          string
-		probeAddr            string
-		secureMetrics        bool
-		enableHTTP2          bool
-		enableLeaderElection bool
-		namespace            string
-		serverService        string
-	)
-	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8443",
+	var o options
+	flag.StringVar(&o.metricsAddr, "metrics-bind-address", ":8443",
 		"The address the metrics endpoint binds to. Use 0 to disable the metrics endpoint.")
-	flag.BoolVar(&secureMetrics, "metrics-secure", true,
+	flag.BoolVar(&o.secureMetrics, "metrics-secure", true,
 		"Serve metrics over HTTPS with authentication and authorization.")
-	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the health probe endpoint binds to.")
-	flag.BoolVar(&enableLeaderElection, "leader-elect", false,
+	flag.StringVar(&o.probeAddr, "health-probe-bind-address", ":8081", "The address the health probe endpoint binds to.")
+	flag.BoolVar(&o.enableLeaderElection, "leader-elect", false,
 		"Enable leader election to ensure only one active controller manager.")
-	flag.BoolVar(&enableHTTP2, "enable-http2", false,
-		"Enable HTTP/2 for the metrics server. Disabled by default to mitigate HTTP/2 stream reset attacks.")
-	flag.StringVar(&namespace, "namespace", envOr("POD_NAMESPACE", "kap-system"),
+	flag.BoolVar(&o.enableHTTP2, "enable-http2", false,
+		"Enable HTTP/2 for the metrics and webhook servers. Disabled by default to mitigate HTTP/2 stream reset attacks.")
+	flag.StringVar(&o.namespace, "namespace", envOr("POD_NAMESPACE", "kap-system"),
 		"Namespace of the platform's components, where certificates are stored.")
-	flag.StringVar(&serverService, "server-service", "kap-server", "Name of the server's Service.")
-	opts := zap.Options{}
-	opts.BindFlags(flag.CommandLine)
+	flag.StringVar(&o.serverService, "server-service", "kap-server", "Name of the server's Service.")
+	flag.StringVar(&o.serverURL, "server-url", "", "URL at which sidecars reach the server. Defaults to the server's Service.")
+	flag.BoolVar(&o.enableWebhooks, "enable-webhooks", true, "Serve the sidecar injection and pod validation webhooks.")
+	flag.IntVar(&o.webhookPort, "webhook-port", 9443, "Port of the webhook server.")
+	flag.StringVar(&o.webhookCertDir, "webhook-cert-dir", "/tmp/kap/webhook-certs", "Directory for the webhook serving certificate.")
+	flag.StringVar(&o.webhookService, "webhook-service", "kap-webhook", "Name of the webhook's Service.")
+	flag.StringVar(&o.sidecarImage, "sidecar-image", os.Getenv("KAP_SIDECAR_IMAGE"), "Image of the injected sidecar.")
+	flag.StringVar(&o.initImage, "init-image", os.Getenv("KAP_INIT_IMAGE"), "Image of the injected traffic redirection init container.")
+	flag.StringVar(&o.pullPolicy, "sidecar-image-pull-policy", string(corev1.PullIfNotPresent), "Pull policy of the injected images.")
+	flag.StringVar(&o.excludePorts, "sidecar-exclude-outbound-ports", "53",
+		"Comma-separated outbound ports that bypass the sidecar in every pod.")
+	flag.StringVar(&o.excludeCIDRs, "sidecar-exclude-outbound-cidrs", "",
+		"Comma-separated destination networks that bypass the sidecar in every pod.")
+	flag.StringVar(&o.sidecarLogLevel, "sidecar-log-level", "info", "Log level of injected sidecars.")
+	flag.DurationVar(&o.certSyncInterval, "certificate-sync-interval", time.Hour, "How often certificates are checked and distributed.")
+	zapOpts := zap.Options{}
+	zapOpts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
-	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&zapOpts)))
 	log := ctrl.Log.WithName("setup")
 	log.Info("starting controller manager", "version", version.String())
+	if err := run(o); err != nil {
+		log.Error(err, "controller manager failed")
+		os.Exit(1)
+	}
+}
 
+func run(o options) error {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kapv1alpha1.AddToScheme(scheme))
 
 	var tlsOpts []func(*tls.Config)
-	if !enableHTTP2 {
+	if !o.enableHTTP2 {
 		tlsOpts = append(tlsOpts, func(c *tls.Config) { c.NextProtos = []string{"http/1.1"} })
 	}
-	metricsOpts := metricsserver.Options{
-		BindAddress:   metricsAddr,
-		SecureServing: secureMetrics,
-		TLSOpts:       tlsOpts,
-	}
-	if secureMetrics {
+	metricsOpts := metricsserver.Options{BindAddress: o.metricsAddr, SecureServing: o.secureMetrics, TLSOpts: tlsOpts}
+	if o.secureMetrics {
 		metricsOpts.FilterProvider = filters.WithAuthenticationAndAuthorization
 	}
 
 	// Only pods governed by an agent are cached.
 	governedPods, err := labels.Parse(kapv1alpha1.LabelAgent)
 	if err != nil {
-		log.Error(err, "invalid pod selector")
-		os.Exit(1)
+		return err
 	}
-
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
+	cfg := ctrl.GetConfigOrDie()
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 		Scheme:                 scheme,
 		Metrics:                metricsOpts,
-		HealthProbeBindAddress: probeAddr,
-		LeaderElection:         enableLeaderElection,
+		HealthProbeBindAddress: o.probeAddr,
+		LeaderElection:         o.enableLeaderElection,
 		LeaderElectionID:       "controller.kap.dev",
+		WebhookServer: ctrlwebhook.NewServer(ctrlwebhook.Options{
+			Port:    o.webhookPort,
+			CertDir: o.webhookCertDir,
+			TLSOpts: tlsOpts,
+		}),
 		Cache: cache.Options{
-			ByObject: map[client.Object]cache.ByObject{
-				&corev1.Pod{}: {Label: governedPods},
-			},
+			ByObject: map[client.Object]cache.ByObject{&corev1.Pod{}: {Label: governedPods}},
 		},
 		Client: client.Options{
 			// Secrets are read on demand and never cached.
@@ -97,21 +145,17 @@ func main() {
 		},
 	})
 	if err != nil {
-		log.Error(err, "unable to create manager")
-		os.Exit(1)
+		return fmt.Errorf("creating manager: %w", err)
 	}
 
 	ctx := ctrl.SetupSignalHandler()
 	if err := controller.SetupIndexes(ctx, mgr); err != nil {
-		log.Error(err, "unable to set up field indexes")
-		os.Exit(1)
+		return fmt.Errorf("setting up field indexes: %w", err)
 	}
 	compiler, err := policy.NewCompiler()
 	if err != nil {
-		log.Error(err, "unable to create policy compiler")
-		os.Exit(1)
+		return err
 	}
-
 	c := mgr.GetClient()
 	setups := []struct {
 		name  string
@@ -126,35 +170,104 @@ func main() {
 	}
 	for _, s := range setups {
 		if err := s.setup(mgr); err != nil {
-			log.Error(err, "unable to create controller", "controller", s.name)
-			os.Exit(1)
+			return fmt.Errorf("creating %s controller: %w", s.name, err)
 		}
 	}
 
-	rotator := &controller.CertificateRotator{Certs: &certs.Manager{
-		Client:    c,
-		Namespace: namespace,
-		DNSNames:  controller.ServiceDNSNames(serverService, namespace),
-	}}
+	// Certificates are managed with an uncached client: the controller reads
+	// only its own Secrets and the platform's webhook configurations.
+	direct, err := client.New(cfg, client.Options{Scheme: scheme})
+	if err != nil {
+		return err
+	}
+	dnsNames := controller.ServiceDNSNames(o.serverService, o.namespace)
+	rotator := &controller.CertificateRotator{
+		Client:   direct,
+		Interval: o.certSyncInterval,
+	}
+	if o.enableWebhooks {
+		dnsNames = append(dnsNames, controller.ServiceDNSNames(o.webhookService, o.namespace)...)
+		rotator.CertDir = o.webhookCertDir
+		rotator.MutatingWebhook = mutatingWebhookName
+		rotator.ValidatingWebhook = validatingWebhookName
+	}
+	rotator.Certs = &certs.Manager{Client: direct, Namespace: o.namespace, DNSNames: dnsNames}
+	// The webhook server needs its certificate before it starts.
+	if err := syncWithRetry(ctx, rotator); err != nil {
+		return fmt.Errorf("preparing certificates: %w", err)
+	}
 	if err := mgr.Add(rotator); err != nil {
-		log.Error(err, "unable to set up certificate rotation")
-		os.Exit(1)
+		return err
 	}
 
+	if o.enableWebhooks {
+		if err := setupWebhooks(mgr, o, rotator); err != nil {
+			return err
+		}
+		if err := mgr.AddReadyzCheck("webhook", mgr.GetWebhookServer().StartedChecker()); err != nil {
+			return err
+		}
+	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
-		log.Error(err, "unable to set up health check")
-		os.Exit(1)
+		return err
 	}
 	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
-		log.Error(err, "unable to set up ready check")
-		os.Exit(1)
+		return err
 	}
+	return mgr.Start(ctx)
+}
 
-	log.Info("starting manager")
-	if err := mgr.Start(ctx); err != nil {
-		log.Error(err, "problem running manager")
-		os.Exit(1)
+func setupWebhooks(mgr ctrl.Manager, o options, rotator *controller.CertificateRotator) error {
+	if o.sidecarImage == "" || o.initImage == "" {
+		return errors.New("--sidecar-image and --init-image are required when webhooks are enabled")
 	}
+	ports, err := redirect.ParsePorts(o.excludePorts)
+	if err != nil {
+		return fmt.Errorf("--sidecar-exclude-outbound-ports: %w", err)
+	}
+	cidrs, err := redirect.ParseCIDRs(o.excludeCIDRs)
+	if err != nil {
+		return fmt.Errorf("--sidecar-exclude-outbound-cidrs: %w", err)
+	}
+	cidrStrings := make([]string, len(cidrs))
+	for i, p := range cidrs {
+		cidrStrings[i] = p.String()
+	}
+	serverURL := o.serverURL
+	if serverURL == "" {
+		serverURL = "https://" + o.serverService + "." + o.namespace + ".svc"
+	}
+	cfg := webhook.InjectorConfig{
+		SidecarImage:         o.sidecarImage,
+		InitImage:            o.initImage,
+		ImagePullPolicy:      corev1.PullPolicy(o.pullPolicy),
+		ServerURL:            strings.TrimSuffix(serverURL, "/"),
+		CA:                   rotator.CA,
+		ExcludeOutboundPorts: ports,
+		ExcludeOutboundCIDRs: cidrStrings,
+		LogLevel:             o.sidecarLogLevel,
+	}
+	decoder := admission.NewDecoder(mgr.GetScheme())
+	server := mgr.GetWebhookServer()
+	server.Register("/mutate-pods", &ctrlwebhook.Admission{Handler: &webhook.Injector{Client: mgr.GetClient(), Config: cfg, Decoder: decoder}})
+	server.Register("/validate-pods", &ctrlwebhook.Admission{Handler: &webhook.Validator{Config: cfg, Decoder: decoder}})
+	return nil
+}
+
+func syncWithRetry(ctx context.Context, r *controller.CertificateRotator) error {
+	var err error
+	for attempt := range 6 {
+		if err = r.Sync(ctx); err == nil {
+			return nil
+		}
+		ctrl.Log.WithName("setup").Error(err, "preparing certificates failed", "attempt", attempt+1)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+		}
+	}
+	return err
 }
 
 func envOr(key, fallback string) string {
