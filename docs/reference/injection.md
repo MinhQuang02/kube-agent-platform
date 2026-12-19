@@ -129,7 +129,33 @@ Ephemeral containers must drop `NET_RAW` too: debug governed pods with
 `kubectl debug --profile=restricted`.
 
 Agent images that run as user `15337` without declaring it in the pod spec
-would bypass redirection and must not be used.
+would bypass redirection and must not be used; the sidecar detects them at
+runtime, as described below.
+
+## Traffic around the sidecar
+
+The redirection rules exempt the sidecar's user, so a container that runs as
+user `15337` reaches the network without passing the sidecar. The validating
+webhook rejects containers that declare this user, but cannot see an image
+whose `USER` is `15337`, or a root container that changes its user at runtime.
+
+The sidecar therefore scans the pod's sockets every two seconds: the socket
+tables of the pod's network namespace, which list each socket's owner, against
+the sockets among its own file descriptors. A socket of the sidecar's user
+that the sidecar does not own, and that is still open on the next scan, means
+another container runs as that user. The sidecar then:
+
+1. denies every further model call, tool call and egress connection of the pod
+   until it restarts, reporting the lockdown in its `/status` endpoint;
+2. reports the sockets to the server, which records a `BypassDetected` warning
+   event on the Agent, increments `kap_bypass_detections_total` and
+   quarantines the agent. The quarantine adds a NetworkPolicy that isolates
+   the agent's pods whatever user their containers run as, and lasts until an
+   operator releases it.
+
+Run the server with `--quarantine-on-bypass=false` to record the event without
+quarantining. Detection is unavailable in sandboxes that do not provide the
+socket tables; the sidecar then logs a warning at startup.
 
 ## Pod Security Standards
 

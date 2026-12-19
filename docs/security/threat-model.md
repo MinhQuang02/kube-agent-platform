@@ -57,6 +57,7 @@ flowchart LR
 | Steals provider or tool credentials | Agents never receive credentials: the sidecar adds them to forwarded requests. The token with which the sidecar authenticates to the server is mounted only into the sidecar, and the server answers only the pod's own sidecar |
 | Impersonates another agent toward the server | The server identifies sidecars by their projected service account token and the pod it names, and sets the agent of every report from that identity |
 | Exhausts budgets or loops | Run limits on steps, tool calls, tokens, cost and duration; loop detection; budgets enforced with leases |
+| Runs as the sidecar's user to evade redirection | The webhook rejects containers that declare the user; the sidecar detects sockets of its user outside itself, locks the pod down and has the agent quarantined |
 | Keeps acting during an incident | Run stop, suspend and quarantine; quarantine adds a NetworkPolicy that isolates the pod independently of the sidecar |
 | Executes unexpected programs or reads credential files | Recorded as runtime events with Tetragon, attributed to runs |
 | Reads Kubernetes secrets with its service account | Reported in the agent's access graph with `BroadGrant` findings; reduce the service account's RBAC permissions or disable token mounting |
@@ -83,10 +84,15 @@ flowchart LR
   such as paste or storage services, with care. Hosts behind a shared content
   delivery network may accept requests for other domains inside a TLS session
   whose server name is allowed.
-- **Images that run as the sidecar's user.** Redirection exempts the sidecar's
-  user ID, `15337`. An image whose `USER` is `15337` and that is deployed
-  without a `runAsUser` in the pod spec bypasses the redirection. Use images
-  that run as another user, or set `runAsUser` on agent containers.
+- **Containers that run as the sidecar's user.** Redirection exempts the
+  sidecar's user ID, `15337`. An image whose `USER` is `15337` and that is
+  deployed without a `runAsUser` in the pod spec, or a root container that
+  changes its user at runtime, bypasses the redirection. The sidecar detects
+  the sockets of such a container within seconds, denies every further request
+  of the pod and has the agent quarantined, but traffic sent before detection
+  is not governed, and a container that sends only short-lived UDP datagrams
+  between two scans may not be detected. Use images that run as another user,
+  set `runAsUser` on agent containers, and run agent containers as non-root.
 - **Excluded destinations.** Destinations excluded with
   `--sidecar-exclude-outbound-ports` and `--sidecar-exclude-outbound-cidrs` are
   not governed.

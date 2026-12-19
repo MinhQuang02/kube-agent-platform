@@ -26,6 +26,7 @@ import (
 
 // +kubebuilder:rbac:groups=kap.dev,resources=agents;agentpolicies;agentbudgets;modelproviders;toolservers,verbs=get;list;watch
 // +kubebuilder:rbac:groups=kap.dev,resources=agentbudgets/status,verbs=get;patch
+// +kubebuilder:rbac:groups=kap.dev,resources=agents,verbs=patch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get
@@ -55,8 +56,12 @@ type Options struct {
 	// Ledger allocates budget leases; nil if the server has no database, in
 	// which case enforced budgets block model calls.
 	Ledger Ledger
-	// Metrics registers the budget metrics if set.
+	// Metrics registers the server's metrics that are not derived from step
+	// events, if set.
 	Metrics prometheus.Registerer
+	// QuarantineOnBypass quarantines agents whose sidecar detects traffic
+	// around it.
+	QuarantineOnBypass bool
 	// Audit exports audit chains; nil if recording is not configured.
 	Audit AuditStore
 	// Fleet reads the recent activity of agents, and AccessUse their use of
@@ -139,6 +144,12 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 			mux.Handle(RuntimeEventsPath, runtime)
 		}
 	}
+	violations := &ViolationsHandler{Auth: auth, Pods: pods, Client: mgr.GetClient(),
+		Recorder: mgr.GetEventRecorder(FieldManager), Quarantine: o.QuarantineOnBypass, Logger: o.Logger}
+	if o.Metrics != nil {
+		violations.RegisterMetrics(o.Metrics)
+	}
+	mux.Handle(ViolationsPath, violations)
 	mux.Handle(LeasesPath, &LeasesHandler{Auth: auth, Pods: pods, Reader: mgr.GetClient(), Ledger: o.Ledger, Logger: o.Logger})
 	if o.Ledger != nil {
 		status := &BudgetStatus{Client: mgr.GetClient(), Ledger: o.Ledger, Recorder: mgr.GetEventRecorder(FieldManager), Logger: o.Logger}

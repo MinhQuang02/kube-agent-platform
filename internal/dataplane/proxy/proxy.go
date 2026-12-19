@@ -82,6 +82,7 @@ type Proxy struct {
 	now       func() time.Time
 
 	cfg              atomic.Pointer[config.Snapshot]
+	lockdown         atomic.Pointer[string]
 	tracker          *run.Tracker
 	inflight         inflight
 	inboundTransport http.RoundTripper
@@ -220,8 +221,25 @@ func (p *Proxy) emit(step *event.Step, start time.Time) {
 	p.sink.Emit(*step)
 }
 
+// Lockdown denies every further request of the pod, until the sidecar
+// restarts. The first reason is kept.
+func (p *Proxy) Lockdown(reason string) {
+	p.lockdown.CompareAndSwap(nil, &reason)
+}
+
+// LockdownReason returns the reason of a lockdown, or "" without one.
+func (p *Proxy) LockdownReason() string {
+	if r := p.lockdown.Load(); r != nil {
+		return *r
+	}
+	return ""
+}
+
 // stateDenial returns a denial if the agent may not issue requests.
-func stateDenial(s *config.Snapshot) (event.Decision, bool) {
+func (p *Proxy) stateDenial(s *config.Snapshot) (event.Decision, bool) {
+	if r := p.lockdown.Load(); r != nil {
+		return event.Decision{Source: policy.SourceAgentState, Reason: "the pod is locked down: " + *r}, true
+	}
 	switch {
 	case s.Quarantined:
 		return event.Decision{Source: policy.SourceAgentState, Reason: "agent is quarantined"}, true

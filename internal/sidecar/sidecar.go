@@ -309,10 +309,12 @@ type Status struct {
 	ActiveRuns    int             `json:"activeRuns"`
 	LastError     string          `json:"lastError,omitempty"`
 	Budgets       []budget.Status `json:"budgets,omitempty"`
+	// Lockdown is the reason why every request of the pod is denied.
+	Lockdown string `json:"lockdown,omitempty"`
 }
 
 func (s *Sidecar) status() Status {
-	st := Status{Version: version.String(), ActiveRuns: s.proxy.Tracker().Len()}
+	st := Status{Version: version.String(), ActiveRuns: s.proxy.Tracker().Len(), Lockdown: s.proxy.LockdownReason()}
 	if snap := s.proxy.Config(); snap != nil {
 		st.Ready = true
 		st.ConfigVersion = snap.Version

@@ -51,6 +51,8 @@ func main() {
 	flag.StringVar(&o.Audience, "token-audience", "kap-server", "Audience that sidecar tokens must be issued for.")
 	flag.DurationVar(&o.MaxWait, "max-wait", time.Minute, "Maximum long-polling duration of configuration requests.")
 	flag.DurationVar(&o.SecretTTL, "credential-refresh-interval", time.Minute, "How often credentials are read again from Secrets.")
+	flag.BoolVar(&o.QuarantineOnBypass, "quarantine-on-bypass", true,
+		"Quarantine agents whose sidecar detects a container that reaches the network around it.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "Address of the health probe endpoints.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":9090",
 		"Address of the metrics endpoint, which serves agent metrics derived from step events. Use 0 to disable it.")
@@ -132,6 +134,7 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 	}
 	metrics := server.NewMetrics(ctrlmetrics.Registry)
 	o.Recorder = metrics
+	o.Metrics = ctrlmetrics.Registry
 	o.AccessReviews = clientset.AuthorizationV1().SubjectAccessReviews()
 	if db.url != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -147,7 +150,6 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		o.Runs = st
 		o.Steps = st
 		o.Ledger = st
-		o.Metrics = ctrlmetrics.Registry
 		o.Audit = st
 		o.Fleet = st
 		o.AccessUse = st

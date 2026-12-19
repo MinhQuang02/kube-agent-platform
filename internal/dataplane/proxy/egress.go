@@ -36,7 +36,7 @@ func (p *Proxy) AuthorizeEgress(h http.Header, host string, port int) event.Deci
 		stopReason = p.tracker.StopReason(rn)
 	}
 
-	switch d, denied := stateDenial(s); {
+	switch d, denied := p.stateDenial(s); {
 	case denied:
 		step.Decision = d
 	case stopReason != "":

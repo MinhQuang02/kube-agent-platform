@@ -61,6 +61,19 @@ per-agent budgets.
 
 Every server replica exposes the same values, so aggregate them with `max`.
 
+## Isolation metrics
+
+The server counts reports of sidecars that detected a container of their pod
+reaching the network around them (see
+[traffic around the sidecar](injection.md#traffic-around-the-sidecar)):
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `kap_bypass_detections_total` | Counter | `namespace`, `agent` | Reports of sockets that a container opened as the sidecar's user. |
+
+Each report is counted by the server replica that received it, so aggregate
+with `sum`.
+
 ## Runtime event metrics
 
 The server counts runtime events from node agents that it did not record:
@@ -134,6 +147,7 @@ kubectl apply -k config/prometheus
 | `KapAgentModelLatencyHigh` | The 95th percentile model call duration exceeds one minute for 15 minutes. |
 | `KapAgentRunLimitsExceeded` | More than five requests of an agent are denied by run limits within 15 minutes. |
 | `KapBudgetNearlyExhausted` | A budget's usage exceeds 90% of its limit in the current period. |
+| `KapSidecarBypassDetected` | A sidecar reported traffic around it within the last ten minutes. |
 | `KapServerDown` | No server instance has been scraped successfully for five minutes. |
 
 Adjust the thresholds to your agents by copying the rule file, or declare
