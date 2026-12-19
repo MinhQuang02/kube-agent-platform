@@ -70,7 +70,7 @@ flowchart LR
 | MCP tool call authorization with argument-level rules | Available |
 | Egress authorization by host name, without TLS interception | Available |
 | Daily, weekly and monthly budgets per team or agent, enforced with leases | Available |
-| Prometheus metrics and alerting rules per agent | Available |
+| Prometheus metrics, alerting rules and Grafana dashboards for the fleet, each agent and the platform | Available |
 | Service level objectives per agent, with generated burn rate alerts | Available |
 | Flight recorder: every run and step recorded in PostgreSQL, readable with `kubectl get runs.records.kap.dev` through an aggregated API | Available |
 | Tamper-evident audit log: per-agent hash chains with signed checkpoints, exportable for verification | Available |

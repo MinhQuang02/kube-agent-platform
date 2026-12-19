@@ -7,7 +7,7 @@
 - [Policy reference](reference/policy.md): how requests are authorized
 - [Sidecar injection reference](reference/injection.md): governed pods, injected containers and environment, pod requirements
 - [Sidecar reference](reference/sidecar.md): listeners, endpoints, run attribution and denial responses of the data plane
-- [Metrics reference](reference/metrics.md): agent metrics, recording rules and alerts
+- [Metrics reference](reference/metrics.md): agent metrics, recording rules, alerts and Grafana dashboards
 - [Tracing reference](reference/tracing.md): OpenTelemetry export of runs, span model and trace context
 - [SLO reference](reference/slos.md): service level objectives, generated rules and burn rate alerts
 - [Runtime events reference](reference/runtime-events.md): process, network and file events of agent containers from Tetragon
