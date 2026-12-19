@@ -10,6 +10,10 @@ rules:
   - apiGroups: ["kap.dev"]
     resources: ["agents", "agenttasks", "modelproviders", "toolservers", "agentpolicies", "agentbudgets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"]
+  # Recorded runs, served by kap-server.
+  - apiGroups: ["kap.dev"]
+    resources: ["agents/runs"]
+    verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -25,6 +29,9 @@ rules:
   - apiGroups: ["kap.dev"]
     resources: ["modelproviders", "toolservers", "agentpolicies", "agentbudgets"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: ["kap.dev"]
+    resources: ["agents/runs"]
+    verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -36,3 +43,6 @@ rules:
   - apiGroups: ["kap.dev"]
     resources: ["agents", "agenttasks", "modelproviders", "toolservers", "agentpolicies", "agentbudgets"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: ["kap.dev"]
+    resources: ["agents/runs"]
+    verbs: ["get", "list"]

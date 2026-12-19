@@ -59,6 +59,30 @@ kubectl get job hello-world
 kubectl logs job/hello-world
 ```
 
+## Control egress
+
+Agents run with a sidecar that intercepts their outbound connections. The
+egress sample declares an agent that may connect to `kubernetes.io` only, and
+a task that tries to reach `kubernetes.io` and `example.com`:
+
+```sh
+kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/main/config/samples/egress.yaml
+kubectl wait agenttask/fetch --for=jsonpath='{.status.phase}'=Succeeded --timeout=2m
+kubectl logs job/fetch -c agent
+```
+
+```text
+kubernetes.io: 200
+example.com: refused
+```
+
+The sidecar reports both connections as steps, including the reason for the
+denial:
+
+```sh
+kubectl logs job/fetch -c kap-sidecar | grep '"msg":"step"'
+```
+
 ## Run a service agent
 
 Service agents are long-running. KAP manages a Deployment for them and reports
@@ -119,6 +143,34 @@ kubectl get agentpolicy ticket-guardrails
 
 A policy whose CEL conditions do not compile reports `READY=False`, and its
 `Ready` condition names the failing rule. See the [policy reference](reference/policy.md).
+
+## Inspect recorded runs
+
+The server records every run and its steps when it is connected to
+PostgreSQL. Deploy the development database and restart the server:
+
+```sh
+kubectl apply -k "https://github.com/MinhQuang02/kube-agent-platform/config/postgres?ref=main"
+kubectl -n kap-system rollout restart deployment/kap-server
+kubectl -n kap-system rollout status deployment/kap-server
+```
+
+Run the egress task again, then list the runs of the namespace through the
+server's API as a service account that holds the `view` role:
+
+```sh
+kubectl delete agenttask fetch
+kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/main/config/samples/egress.yaml
+kubectl create serviceaccount run-reader
+kubectl create rolebinding run-reader --clusterrole=view --serviceaccount=default:run-reader
+kubectl -n kap-system port-forward service/kap-server 8443:443 &
+curl -sk -H "Authorization: Bearer $(kubectl create token run-reader)" \
+  https://localhost:8443/v1/namespaces/default/runs
+```
+
+Each run lists its steps, denials, tokens and cost. Read the steps of a run with
+`/v1/namespaces/default/agents/<agent>/runs/<run ID>`. See the
+[API reference](reference/api.md).
 
 ## Clean up
 

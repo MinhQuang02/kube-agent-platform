@@ -8,6 +8,7 @@
 - [Sidecar injection reference](reference/injection.md): governed pods, injected containers and environment, pod requirements
 - [Sidecar reference](reference/sidecar.md): listeners, endpoints, run attribution and denial responses of the data plane
 - [Metrics reference](reference/metrics.md): agent metrics, recording rules and alerts
+- [Server API reference](reference/api.md): recorded runs, authorization and database setup
 
 ## Architecture
 

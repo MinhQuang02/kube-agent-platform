@@ -1,0 +1,463 @@
+// Package store records runs and their steps in PostgreSQL.
+//
+// Steps are stored in a table partitioned by day, so that retention drops
+// whole partitions, and are aggregated into one row per run as they are
+// recorded. Recording is idempotent: a step delivered more than once is
+// recorded and counted once.
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"embed"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// Advisory lock keys that serialize schema changes across server replicas.
+const (
+	migrationLockKey   = 0x6b61700001
+	maintenanceLockKey = 0x6b61700002
+)
+
+const (
+	// partitionsBehind and partitionsAhead are the days around the current
+	// one for which step partitions are kept available.
+	partitionsBehind = 2
+	partitionsAhead  = 3
+
+	// Steps whose time is outside this window around the time they are
+	// received are recorded at the time of receipt.
+	maxStepAge  = 24 * time.Hour
+	maxStepSkew = time.Hour
+
+	// MaxPageSize bounds the number of runs or steps returned at once.
+	MaxPageSize = 1000
+)
+
+// ErrNotFound is returned for runs that are not recorded.
+var ErrNotFound = errors.New("run not found")
+
+// Run summarizes a recorded run.
+type Run struct {
+	Namespace  string     `json:"namespace"`
+	Agent      string     `json:"agent"`
+	ID         string     `json:"id"`
+	Mode       string     `json:"mode,omitempty"`
+	StartedAt  time.Time  `json:"startedAt"`
+	LastStepAt time.Time  `json:"lastStepAt"`
+	EndedAt    *time.Time `json:"endedAt,omitempty"`
+
+	Steps        int64 `json:"steps"`
+	ModelCalls   int64 `json:"modelCalls"`
+	ToolCalls    int64 `json:"toolCalls"`
+	Egress       int64 `json:"egressConnections"`
+	Denials      int64 `json:"denials"`
+	InputTokens  int64 `json:"inputTokens"`
+	OutputTokens int64 `json:"outputTokens"`
+	// CostMicros is the cost of the run's model calls in millionths of a US
+	// dollar.
+	CostMicros int64 `json:"costMicros"`
+}
+
+// RunQuery selects runs, most recently started first.
+type RunQuery struct {
+	Namespace string
+	// Agent restricts the runs to one agent if set.
+	Agent string
+	// Since excludes runs that started earlier.
+	Since time.Time
+	// Limit is the maximum number of runs; it defaults to 100.
+	Limit int
+	// Cursor continues a previous query.
+	Cursor string
+}
+
+// RunPage is a page of runs. Next is the cursor of the following page, empty
+// on the last page.
+type RunPage struct {
+	Runs []Run  `json:"runs"`
+	Next string `json:"next,omitempty"`
+}
+
+// Store records runs and steps in PostgreSQL.
+type Store struct {
+	pool *pgxpool.Pool
+	now  func() time.Time
+}
+
+// Options configures a Store.
+type Options struct {
+	// URL is a PostgreSQL connection string.
+	URL string
+	// Now returns the current time. It defaults to time.Now.
+	Now func() time.Time
+}
+
+// Open connects to the database, applies pending schema migrations and
+// creates the step partitions around the current day.
+func Open(ctx context.Context, o Options) (*Store, error) {
+	cfg, err := pgxpool.ParseConfig(o.URL)
+	if err != nil {
+		return nil, fmt.Errorf("parsing the database URL: %w", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to the database: %w", err)
+	}
+	s := &Store{pool: pool, now: o.Now}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	if err := s.migrate(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	if err := s.ensurePartitions(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Close releases the database connections.
+func (s *Store) Close() { s.pool.Close() }
+
+// Ping checks the database connection.
+func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
+
+func (s *Store) migrate(ctx context.Context) error {
+	files, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		return err
+	}
+	type migration struct {
+		version int
+		path    string
+	}
+	var pending []migration
+	for _, f := range files {
+		name := strings.TrimPrefix(f, "migrations/")
+		v, err := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
+		if err != nil {
+			return fmt.Errorf("migration %s has no version prefix", name)
+		}
+		pending = append(pending, migration{v, f})
+	}
+	sort.Slice(pending, func(i, j int) bool { return pending[i].version < pending[j].version })
+
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(migrationLockKey)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS kap_schema_migrations (
+			version    integer     PRIMARY KEY,
+			applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
+			return fmt.Errorf("creating the migrations table: %w", err)
+		}
+		var current int
+		if err := tx.QueryRow(ctx, `SELECT coalesce(max(version), 0) FROM kap_schema_migrations`).Scan(&current); err != nil {
+			return err
+		}
+		for _, m := range pending {
+			if m.version <= current {
+				continue
+			}
+			sql, err := migrations.ReadFile(m.path)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, string(sql)); err != nil {
+				return fmt.Errorf("applying migration %s: %w", m.path, err)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO kap_schema_migrations (version) VALUES ($1)`, m.version); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func day(t time.Time) time.Time {
+	t = t.UTC()
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func partitionName(d time.Time) string { return "kap_steps_p" + d.Format("20060102") }
+
+// ensurePartitions creates the step partitions around the current day.
+func (s *Store) ensurePartitions(ctx context.Context) error {
+	today := day(s.now())
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(maintenanceLockKey)); err != nil {
+			return err
+		}
+		for i := -partitionsBehind; i <= partitionsAhead; i++ {
+			d := today.AddDate(0, 0, i)
+			sql := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s PARTITION OF kap_steps FOR VALUES FROM ('%s') TO ('%s')`,
+				pgx.Identifier{partitionName(d)}.Sanitize(), d.Format(time.RFC3339), d.AddDate(0, 0, 1).Format(time.RFC3339))
+			if _, err := tx.Exec(ctx, sql); err != nil {
+				return fmt.Errorf("creating step partition for %s: %w", d.Format(time.DateOnly), err)
+			}
+		}
+		return nil
+	})
+}
+
+// Maintain creates upcoming step partitions and removes runs and steps older
+// than retention. It is safe to call concurrently from several replicas.
+func (s *Store) Maintain(ctx context.Context, retention time.Duration) error {
+	if err := s.ensurePartitions(ctx); err != nil {
+		return err
+	}
+	if retention <= 0 {
+		return nil
+	}
+	cutoff := s.now().Add(-retention)
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(maintenanceLockKey)); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+			WHERE i.inhparent = 'kap_steps'::regclass`)
+		if err != nil {
+			return err
+		}
+		names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			d, err := time.Parse("20060102", strings.TrimPrefix(name, "kap_steps_p"))
+			if err != nil || !strings.HasPrefix(name, "kap_steps_p") {
+				continue
+			}
+			// A partition is dropped once all of its steps are older than
+			// the cutoff.
+			if d.AddDate(0, 0, 1).After(cutoff) {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `DROP TABLE `+pgx.Identifier{name}.Sanitize()); err != nil {
+				return fmt.Errorf("dropping step partition %s: %w", name, err)
+			}
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM kap_runs WHERE last_step_at < $1`, cutoff)
+		return err
+	})
+}
+
+// Record stores steps and updates the runs they belong to.
+func (s *Store) Record(ctx context.Context, steps []event.Step) error {
+	if len(steps) == 0 {
+		return nil
+	}
+	now := s.now()
+	rows := make([][]any, 0, len(steps))
+	for i := range steps {
+		st := steps[i]
+		if st.ID == "" {
+			st.ID = randomID()
+		}
+		data, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
+		recorded := st.Time
+		if recorded.IsZero() || recorded.Before(now.Add(-maxStepAge)) || recorded.After(now.Add(maxStepSkew)) {
+			recorded = now
+		}
+		rows = append(rows, []any{recorded, st.ID, st.Namespace, st.Agent, st.RunID, string(st.Kind), st.Decision.Allowed, data})
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TEMPORARY TABLE kap_incoming_steps (
+			time timestamptz, id text, namespace text, agent text, run_id text, kind text, allowed boolean, data jsonb
+		) ON COMMIT DROP`); err != nil {
+			return err
+		}
+		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"kap_incoming_steps"},
+			[]string{"time", "id", "namespace", "agent", "run_id", "kind", "allowed", "data"}, pgx.CopyFromRows(rows)); err != nil {
+			return fmt.Errorf("copying steps: %w", err)
+		}
+		_, err := tx.Exec(ctx, recordSQL)
+		return err
+	})
+}
+
+// recordSQL inserts the incoming steps that are not recorded yet and adds
+// exactly those to the totals of their runs.
+const recordSQL = `
+WITH inserted AS (
+    INSERT INTO kap_steps (time, id, namespace, agent, run_id, kind, allowed, data)
+    SELECT DISTINCT ON (time, id) time, id, namespace, agent, run_id, kind, allowed, data FROM kap_incoming_steps
+    ON CONFLICT DO NOTHING
+    RETURNING time, namespace, agent, run_id, kind, allowed, data
+)
+INSERT INTO kap_runs AS r (namespace, agent, run_id, mode, started_at, last_step_at, ended_at,
+    steps, model_calls, tool_calls, egress, denials, input_tokens, output_tokens, cost_micros)
+SELECT namespace, agent, run_id,
+    coalesce(max(data->>'mode'), ''),
+    min(time),
+    max(time),
+    max(time) FILTER (WHERE kind = 'RunEnded'),
+    count(*) FILTER (WHERE kind <> 'RunEnded'),
+    count(*) FILTER (WHERE kind = 'ModelCall'),
+    count(*) FILTER (WHERE kind = 'ToolCall'),
+    count(*) FILTER (WHERE kind = 'Egress'),
+    count(*) FILTER (WHERE kind <> 'RunEnded' AND NOT allowed),
+    coalesce(sum((data->'usage'->>'inputTokens')::bigint), 0),
+    coalesce(sum((data->'usage'->>'outputTokens')::bigint), 0),
+    coalesce(sum((data->'usage'->>'costMicros')::bigint), 0)
+FROM inserted
+WHERE run_id <> ''
+GROUP BY namespace, agent, run_id
+ON CONFLICT (namespace, agent, run_id) DO UPDATE SET
+    mode          = CASE WHEN r.mode = '' THEN EXCLUDED.mode ELSE r.mode END,
+    started_at    = least(r.started_at, EXCLUDED.started_at),
+    last_step_at  = greatest(r.last_step_at, EXCLUDED.last_step_at),
+    ended_at      = greatest(r.ended_at, EXCLUDED.ended_at),
+    steps         = r.steps + EXCLUDED.steps,
+    model_calls   = r.model_calls + EXCLUDED.model_calls,
+    tool_calls    = r.tool_calls + EXCLUDED.tool_calls,
+    egress        = r.egress + EXCLUDED.egress,
+    denials       = r.denials + EXCLUDED.denials,
+    input_tokens  = r.input_tokens + EXCLUDED.input_tokens,
+    output_tokens = r.output_tokens + EXCLUDED.output_tokens,
+    cost_micros   = r.cost_micros + EXCLUDED.cost_micros`
+
+const runColumns = `namespace, agent, run_id, mode, started_at, last_step_at, ended_at,
+    steps, model_calls, tool_calls, egress, denials, input_tokens, output_tokens, cost_micros`
+
+func scanRun(row pgx.CollectableRow) (Run, error) {
+	var r Run
+	err := row.Scan(&r.Namespace, &r.Agent, &r.ID, &r.Mode, &r.StartedAt, &r.LastStepAt, &r.EndedAt,
+		&r.Steps, &r.ModelCalls, &r.ToolCalls, &r.Egress, &r.Denials, &r.InputTokens, &r.OutputTokens, &r.CostMicros)
+	return r, err
+}
+
+type cursor struct {
+	StartedAt time.Time `json:"s"`
+	Agent     string    `json:"a"`
+	ID        string    `json:"i"`
+}
+
+// ErrInvalidCursor is returned for cursors that were not issued by ListRuns.
+var ErrInvalidCursor = errors.New("invalid cursor")
+
+// ListRuns returns runs of a namespace, most recently started first.
+func (s *Store) ListRuns(ctx context.Context, q RunQuery) (RunPage, error) {
+	limit := q.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	limit = min(limit, MaxPageSize)
+	where := []string{"namespace = $1"}
+	args := []any{q.Namespace}
+	if q.Agent != "" {
+		args = append(args, q.Agent)
+		where = append(where, fmt.Sprintf("agent = $%d", len(args)))
+	}
+	if !q.Since.IsZero() {
+		args = append(args, q.Since)
+		where = append(where, fmt.Sprintf("started_at >= $%d", len(args)))
+	}
+	if q.Cursor != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(q.Cursor)
+		var c cursor
+		if err != nil || json.Unmarshal(raw, &c) != nil {
+			return RunPage{}, ErrInvalidCursor
+		}
+		args = append(args, c.StartedAt, c.Agent, c.ID)
+		n := len(args)
+		where = append(where, fmt.Sprintf("(started_at, agent, run_id) < ($%d, $%d, $%d)", n-2, n-1, n))
+	}
+	args = append(args, limit+1)
+	sql := fmt.Sprintf(`SELECT %s FROM kap_runs WHERE %s ORDER BY started_at DESC, agent DESC, run_id DESC LIMIT $%d`,
+		runColumns, strings.Join(where, " AND "), len(args))
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return RunPage{}, err
+	}
+	runs, err := pgx.CollectRows(rows, scanRun)
+	if err != nil {
+		return RunPage{}, err
+	}
+	page := RunPage{Runs: runs}
+	if len(runs) > limit {
+		page.Runs = runs[:limit]
+		last := page.Runs[limit-1]
+		raw, _ := json.Marshal(cursor{StartedAt: last.StartedAt, Agent: last.Agent, ID: last.ID})
+		page.Next = base64.RawURLEncoding.EncodeToString(raw)
+	}
+	if page.Runs == nil {
+		page.Runs = []Run{}
+	}
+	return page, nil
+}
+
+// GetRun returns a run.
+func (s *Store) GetRun(ctx context.Context, namespace, agent, id string) (*Run, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+runColumns+` FROM kap_runs WHERE namespace = $1 AND agent = $2 AND run_id = $3`,
+		namespace, agent, id)
+	if err != nil {
+		return nil, err
+	}
+	r, err := pgx.CollectExactlyOneRow(rows, scanRun)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// Steps returns up to limit steps of a run in the order they happened.
+func (s *Store) Steps(ctx context.Context, r *Run, limit int) ([]event.Step, error) {
+	if limit <= 0 || limit > MaxPageSize {
+		limit = MaxPageSize
+	}
+	// The run's time range restricts the query to the partitions that can
+	// hold its steps.
+	rows, err := s.pool.Query(ctx, `SELECT data FROM kap_steps
+		WHERE namespace = $1 AND agent = $2 AND run_id = $3 AND time >= $4 AND time <= $5
+		ORDER BY time, id LIMIT $6`,
+		r.Namespace, r.Agent, r.ID, r.StartedAt, r.LastStepAt, limit)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (event.Step, error) {
+		var st event.Step
+		var data []byte
+		if err := row.Scan(&data); err != nil {
+			return st, err
+		}
+		err := json.Unmarshal(data, &st)
+		return st, err
+	})
+	if steps == nil {
+		steps = []event.Step{}
+	}
+	return steps, err
+}
+
+func randomID() string {
+	var b [12]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}

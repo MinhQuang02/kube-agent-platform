@@ -3,7 +3,9 @@
 package main
 
 import (
+	"context"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -19,12 +21,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/server"
+	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
 )
 
@@ -35,6 +39,7 @@ func main() {
 		metricsAddr   string
 		secureMetrics bool
 		logLevel      string
+		db            databaseOptions
 	)
 	flag.StringVar(&o.Address, "address", ":8443", "Address of the HTTPS API.")
 	flag.StringVar(&o.CertFile, "tls-cert-file", "/etc/kap/tls/tls.crt", "Serving certificate.")
@@ -46,6 +51,9 @@ func main() {
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":9090",
 		"Address of the metrics endpoint, which serves agent metrics derived from step events. Use 0 to disable it.")
 	flag.BoolVar(&secureMetrics, "metrics-secure", true, "Serve metrics over HTTPS with authentication and authorization.")
+	flag.StringVar(&db.url, "database-url", os.Getenv("KAP_DATABASE_URL"),
+		"PostgreSQL connection string for recording runs and steps. Recording is disabled if empty.")
+	flag.DurationVar(&db.retention, "retention", 30*24*time.Hour, "How long recorded runs and steps are kept.")
 	flag.StringVar(&logLevel, "log-level", "info", "Log level: debug, info, warn or error.")
 	flag.Parse()
 
@@ -64,13 +72,18 @@ func main() {
 	if secureMetrics {
 		metricsOpts.FilterProvider = filters.WithAuthenticationAndAuthorization
 	}
-	if err := run(o, probeAddr, metricsOpts); err != nil {
+	if err := run(o, probeAddr, metricsOpts, db); err != nil {
 		log.Error("server failed", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options) error {
+type databaseOptions struct {
+	url       string
+	retention time.Duration
+}
+
+func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, db databaseOptions) error {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kapv1alpha1.AddToScheme(scheme))
@@ -98,7 +111,27 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options) 
 	if err != nil {
 		return err
 	}
-	o.Recorder = server.NewMetrics(ctrlmetrics.Registry)
+	metrics := server.NewMetrics(ctrlmetrics.Registry)
+	o.Recorder = metrics
+	o.AccessReviews = clientset.AuthorizationV1().SubjectAccessReviews()
+	if db.url != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		st, err := store.Open(ctx, store.Options{URL: db.url})
+		cancel()
+		if err != nil {
+			return fmt.Errorf("opening the run store: %w", err)
+		}
+		defer st.Close()
+		// The store comes first: if it fails, the sidecar sends the batch
+		// again, and metrics must not count it twice.
+		o.Recorder = server.Recorders{st, metrics}
+		o.Runs = st
+		if err := mgr.Add(maintenance(st, db.retention, o.Logger)); err != nil {
+			return err
+		}
+	} else {
+		o.Logger.Warn("no database is configured; runs and steps are not recorded")
+	}
 	ready, err := server.Setup(mgr, clientset.AuthenticationV1().TokenReviews(), o)
 	if err != nil {
 		return err
@@ -110,4 +143,23 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options) 
 		return err
 	}
 	return mgr.Start(ctrl.SetupSignalHandler())
+}
+
+// maintenance creates step partitions ahead of time and applies the retention
+// period, once at startup and then every hour.
+func maintenance(st *store.Store, retention time.Duration, log *slog.Logger) manager.RunnableFunc {
+	return func(ctx context.Context) error {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			if err := st.Maintain(ctx, retention); err != nil && ctx.Err() == nil {
+				log.Error("database maintenance failed", "error", err)
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-t.C:
+			}
+		}
+	}
 }

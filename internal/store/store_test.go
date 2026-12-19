@@ -1,0 +1,290 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
+)
+
+// testStore opens a store in a schema of its own. The tests run only if
+// KAP_TEST_DATABASE_URL names a PostgreSQL database they may write to.
+func testStore(t *testing.T, now func() time.Time) *Store {
+	t.Helper()
+	base := os.Getenv("KAP_TEST_DATABASE_URL")
+	if base == "" {
+		t.Skip("KAP_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	schema := fmt.Sprintf("kap_test_%d", time.Now().UnixNano())
+	conn, err := pgx.Connect(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = conn.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+		_ = conn.Close(context.Background())
+	})
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	s, err := Open(ctx, Options{URL: u.String(), Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return s
+}
+
+var base = time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+
+func model(id, run string, at time.Time, cost int64) event.Step {
+	return event.Step{
+		ID: id, Time: at, Kind: event.KindModelCall, Namespace: "team-a", Agent: "triage", Mode: "Service", RunID: run,
+		Provider: "openai", Model: "gpt", Decision: event.Decision{Allowed: true},
+		Usage: &event.Usage{InputTokens: 100, OutputTokens: 10, CostMicros: cost},
+	}
+}
+
+func TestRecordAggregatesRuns(t *testing.T) {
+	s := testStore(t, func() time.Time { return base.Add(time.Minute) })
+	ctx := context.Background()
+	steps := []event.Step{
+		model("s1", "run-1", base, 1000),
+		{ID: "s2", Time: base.Add(time.Second), Kind: event.KindToolCall, Namespace: "team-a", Agent: "triage", RunID: "run-1",
+			Server: "tickets", Tool: "close", Decision: event.Decision{Allowed: false, Source: "Policy", Reason: "denied"}},
+		{ID: "s3", Time: base.Add(2 * time.Second), Kind: event.KindEgress, Namespace: "team-a", Agent: "triage", RunID: "run-1",
+			Host: "example.com", Decision: event.Decision{Allowed: true}},
+		// Steps without a run are recorded but not aggregated.
+		{ID: "s4", Time: base, Kind: event.KindEgress, Namespace: "team-a", Agent: "triage", Decision: event.Decision{Allowed: true}},
+	}
+	if err := s.Record(ctx, steps); err != nil {
+		t.Fatal(err)
+	}
+	// Redelivered steps are counted once.
+	if err := s.Record(ctx, steps[:2]); err != nil {
+		t.Fatal(err)
+	}
+	ended := event.Step{ID: "s5", Time: base.Add(3 * time.Second), Kind: event.KindRunEnded, Namespace: "team-a", Agent: "triage",
+		RunID: "run-1", Decision: event.Decision{Allowed: true}, RunUsage: &event.RunUsage{Steps: 3}}
+	if err := s.Record(ctx, []event.Step{model("s6", "run-1", base.Add(2500*time.Millisecond), 500), ended}); err != nil {
+		t.Fatal(err)
+	}
+
+	r, err := s.GetRun(ctx, "team-a", "triage", "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Run{
+		Namespace: "team-a", Agent: "triage", ID: "run-1", Mode: "Service",
+		Steps: 4, ModelCalls: 2, ToolCalls: 1, Egress: 1, Denials: 1, InputTokens: 200, OutputTokens: 20, CostMicros: 1500,
+	}
+	got := *r
+	if !got.StartedAt.Equal(base) || !got.LastStepAt.Equal(base.Add(3*time.Second)) || got.EndedAt == nil || !got.EndedAt.Equal(base.Add(3*time.Second)) {
+		t.Errorf("times = %v %v %v", got.StartedAt, got.LastStepAt, got.EndedAt)
+	}
+	got.StartedAt, got.LastStepAt, got.EndedAt = time.Time{}, time.Time{}, nil
+	if got != want {
+		t.Errorf("run = %+v\nwant  %+v", got, want)
+	}
+
+	recorded, err := s.Steps(ctx, r, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, st := range recorded {
+		ids = append(ids, st.ID)
+	}
+	if fmt.Sprint(ids) != "[s1 s2 s3 s6 s5]" {
+		t.Errorf("steps = %v", ids)
+	}
+	if recorded[1].Decision.Reason != "denied" || recorded[1].Tool != "close" {
+		t.Errorf("step details were not preserved: %+v", recorded[1])
+	}
+
+	if _, err := s.GetRun(ctx, "team-a", "triage", "missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing run: %v", err)
+	}
+	if _, err := s.GetRun(ctx, "team-a", "triage", ""); !errors.Is(err, ErrNotFound) {
+		t.Errorf("steps without a run formed a run: %v", err)
+	}
+}
+
+func TestRecordClampsStepTimes(t *testing.T) {
+	now := base
+	s := testStore(t, func() time.Time { return now })
+	ctx := context.Background()
+	if err := s.Record(ctx, []event.Step{
+		model("past", "run-past", base.AddDate(-1, 0, 0), 1),
+		model("future", "run-future", base.AddDate(1, 0, 0), 1),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"run-past", "run-future"} {
+		r, err := s.GetRun(ctx, "team-a", "triage", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !r.StartedAt.Equal(base) {
+			t.Errorf("%s started at %v, want the time of receipt", id, r.StartedAt)
+		}
+	}
+}
+
+func TestRecordConcurrently(t *testing.T) {
+	s := testStore(t, func() time.Time { return base })
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for w := range 8 {
+		wg.Go(func() {
+			var batch []event.Step
+			for i := range 50 {
+				batch = append(batch, model(fmt.Sprintf("w%d-%d", w, i), "shared", base.Add(time.Duration(i)*time.Millisecond), 10))
+			}
+			errs <- s.Record(ctx, batch)
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := s.GetRun(ctx, "team-a", "triage", "shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Steps != 400 || r.CostMicros != 4000 {
+		t.Errorf("run = %+v", r)
+	}
+}
+
+func TestListRuns(t *testing.T) {
+	s := testStore(t, func() time.Time { return base.Add(time.Hour) })
+	ctx := context.Background()
+	var steps []event.Step
+	for i := range 5 {
+		st := model(fmt.Sprintf("a%d", i), fmt.Sprintf("run-a%d", i), base.Add(time.Duration(i)*time.Minute), 1)
+		steps = append(steps, st)
+	}
+	other := model("b0", "run-b0", base.Add(90*time.Second), 1)
+	other.Agent = "billing"
+	elsewhere := model("c0", "run-c0", base, 1)
+	elsewhere.Namespace = "team-b"
+	steps = append(steps, other, elsewhere)
+	if err := s.Record(ctx, steps); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := s.ListRuns(ctx, RunQuery{Namespace: "team-a", Limit: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := runIDs(page.Runs); got != "[run-a4 run-a3 run-a2 run-b0]" || page.Next == "" {
+		t.Fatalf("first page = %s, next %q", got, page.Next)
+	}
+	page, err = s.ListRuns(ctx, RunQuery{Namespace: "team-a", Limit: 4, Cursor: page.Next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := runIDs(page.Runs); got != "[run-a1 run-a0]" || page.Next != "" {
+		t.Fatalf("second page = %s, next %q", got, page.Next)
+	}
+
+	page, err = s.ListRuns(ctx, RunQuery{Namespace: "team-a", Agent: "billing"})
+	if err != nil || runIDs(page.Runs) != "[run-b0]" {
+		t.Errorf("agent filter = %v, %v", page.Runs, err)
+	}
+	page, err = s.ListRuns(ctx, RunQuery{Namespace: "team-a", Since: base.Add(3 * time.Minute)})
+	if err != nil || runIDs(page.Runs) != "[run-a4 run-a3]" {
+		t.Errorf("since filter = %s, %v", runIDs(page.Runs), err)
+	}
+	page, err = s.ListRuns(ctx, RunQuery{Namespace: "team-c"})
+	if err != nil || page.Runs == nil || len(page.Runs) != 0 {
+		t.Errorf("empty namespace = %#v, %v", page.Runs, err)
+	}
+	if _, err := s.ListRuns(ctx, RunQuery{Namespace: "team-a", Cursor: "not-a-cursor"}); !errors.Is(err, ErrInvalidCursor) {
+		t.Errorf("invalid cursor: %v", err)
+	}
+}
+
+func runIDs(runs []Run) string {
+	ids := make([]string, len(runs))
+	for i := range runs {
+		ids[i] = runs[i].ID
+	}
+	return fmt.Sprint(ids)
+}
+
+func TestMaintainAppliesRetention(t *testing.T) {
+	now := base
+	s := testStore(t, func() time.Time { return now })
+	ctx := context.Background()
+	if err := s.Record(ctx, []event.Step{
+		model("old", "run-old", base.Add(-36*time.Hour), 1),
+		model("new", "run-new", base, 1),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Time moves on: partitions for the new day are created and data older
+	// than the retention period is removed.
+	now = base.Add(48 * time.Hour)
+	if err := s.Maintain(ctx, 72*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetRun(ctx, "team-a", "triage", "run-old"); err != nil {
+		t.Errorf("run within retention was removed: %v", err)
+	}
+	if err := s.Record(ctx, []event.Step{model("later", "run-later", now.Add(2*24*time.Hour), 1)}); err != nil {
+		t.Errorf("recording into a new partition: %v", err)
+	}
+
+	if err := s.Maintain(ctx, 24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"run-old", "run-new"} {
+		if _, err := s.GetRun(ctx, "team-a", "triage", id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s survived retention: %v", id, err)
+		}
+	}
+	var partitions int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM pg_inherits WHERE inhparent = 'kap_steps'::regclass
+		AND inhrelid::regclass::text <= 'kap_steps_p20261219'`).Scan(&partitions); err != nil {
+		t.Fatal(err)
+	}
+	if partitions != 0 {
+		t.Errorf("%d expired partitions remain", partitions)
+	}
+}
+
+func TestOpenIsIdempotent(t *testing.T) {
+	s := testStore(t, func() time.Time { return base })
+	if err := s.migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var versions int
+	if err := s.pool.QueryRow(context.Background(), `SELECT count(*) FROM kap_schema_migrations`).Scan(&versions); err != nil {
+		t.Fatal(err)
+	}
+	if versions != 1 {
+		t.Errorf("migrations recorded = %d", versions)
+	}
+}

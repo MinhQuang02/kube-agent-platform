@@ -64,6 +64,20 @@ jobs:
   test:
     name: Unit and integration tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_USER: kap
+          POSTGRES_PASSWORD: kap
+          POSTGRES_DB: kap
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kap -d kap"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +88,7 @@ jobs:
       - name: Run tests
         env:
           KAP_REQUIRE_ENVTEST: "1"
+          KAP_TEST_DATABASE_URL: postgres://kap:kap@localhost:5432/kap?sslmode=disable
         run: make test
       - name: Summarize coverage
         run: |
@@ -216,6 +231,9 @@ jobs:
       - name: Deploy platform
         run: |
           make deploy CONTROLLER_IMG="$CONTROLLER_IMG" SERVER_IMG="$SERVER_IMG" SIDECAR_IMG="$SIDECAR_IMG" INIT_IMG="$INIT_IMG"
+          kubectl apply -k config/postgres
+          kubectl -n kap-system rollout status deployment/kap-postgres --timeout=180s
+          kubectl -n kap-system rollout restart deployment/kap-server
           kubectl -n kap-system rollout status deployment/kap-controller --timeout=180s
           kubectl -n kap-system rollout status deployment/kap-server --timeout=180s
       - name: Run end-to-end tests
@@ -228,6 +246,7 @@ jobs:
           kubectl -n kap-system logs deployment/kap-controller --tail=500
           kubectl -n kap-system describe deployment kap-server
           kubectl -n kap-system logs deployment/kap-server --tail=200
+          kubectl -n kap-system logs deployment/kap-postgres --tail=50
           kubectl get agents,agenttasks,agentpolicies -A -o yaml
           for pod in $(kubectl get pods -A -l kap.dev/agent -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{" "}{end}'); do
             echo "--- sidecar logs of $pod"

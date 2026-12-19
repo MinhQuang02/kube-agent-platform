@@ -58,6 +58,9 @@ type Usage struct {
 
 // Step is one governed request of a run.
 type Step struct {
+	// ID identifies the step, so that a step delivered more than once is
+	// recorded once.
+	ID        string                `json:"id,omitempty"`
 	Time      time.Time             `json:"time"`
 	Kind      Kind                  `json:"kind"`
 	Namespace string                `json:"namespace"`

@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -25,18 +24,20 @@ type Recorder interface {
 	Record(ctx context.Context, steps []event.Step) error
 }
 
-// Recorders sends events to several recorders.
+// Recorders sends events to several recorders in order and stops at the
+// first error. A failed batch is retried by the sidecar, so recorders that
+// are not idempotent, such as metrics, belong after those that can fail, such
+// as the database.
 type Recorders []Recorder
 
 // Record implements Recorder.
 func (rs Recorders) Record(ctx context.Context, steps []event.Step) error {
-	var errs []error
 	for _, r := range rs {
 		if err := r.Record(ctx, steps); err != nil {
-			errs = append(errs, err)
+			return err
 		}
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 // EventsHandler accepts batches of step events from sidecars. The agent,

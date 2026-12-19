@@ -24,6 +24,7 @@ import (
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get
 // +kubebuilder:rbac:groups=authentication.k8s.io,resources=tokenreviews,verbs=create
+// +kubebuilder:rbac:groups=authorization.k8s.io,resources=subjectaccessreviews,verbs=create
 
 // Options configure the server.
 type Options struct {
@@ -41,7 +42,11 @@ type Options struct {
 	// Recorder receives the step events reported by sidecars. Event reports
 	// are rejected if it is nil.
 	Recorder Recorder
-	Logger   *slog.Logger
+	// Runs serves recorded runs to users; nil if recording is not configured.
+	Runs RunStore
+	// AccessReviews authorizes users of the runs API.
+	AccessReviews AccessReviewer
+	Logger        *slog.Logger
 }
 
 // Setup registers the server with a manager whose cache holds platform
@@ -83,6 +88,14 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 	})
 	if o.Recorder != nil {
 		mux.Handle(EventsPath, &EventsHandler{Auth: auth, Pods: pods, Recorder: o.Recorder, Logger: o.Logger})
+	}
+	if o.AccessReviews != nil {
+		(&RunsHandler{
+			Users:  &UserAuthenticator{Reviews: reviews},
+			Access: &AccessAuthorizer{Reviews: o.AccessReviews},
+			Store:  o.Runs,
+			Logger: o.Logger,
+		}).Register(mux)
 	}
 	if err := mgr.Add(&httpsServer{opts: o, handler: mux}); err != nil {
 		return nil, err

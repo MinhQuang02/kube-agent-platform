@@ -71,7 +71,8 @@ flowchart LR
 | Egress authorization by host name, without TLS interception | Available |
 | Hierarchical budgets | API available; enforcement planned |
 | Prometheus metrics and alerting rules per agent | Available |
-| Flight recorder, OpenTelemetry export and tamper-evident audit log | Planned |
+| Flight recorder: every run and step recorded in PostgreSQL, served by an RBAC-authorized API | Available |
+| OpenTelemetry export and tamper-evident audit log | Planned |
 | Fleet inventory and blast-radius analysis | Planned |
 | Correlation of eBPF runtime events with runs | Planned |
 | Web console and `kubectl` plugin | Planned |
