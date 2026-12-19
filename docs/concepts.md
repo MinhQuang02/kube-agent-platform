@@ -99,6 +99,7 @@ Kubernetes API, so they can be listed like other resources:
 
 ```sh
 kubectl get runs.records.kap.dev -n team-a -l kap.dev/agent=triage
+kubectl get steps.records.kap.dev -n team-a --field-selector step.decision.allowed=false
 ```
 
 ### Runtime events

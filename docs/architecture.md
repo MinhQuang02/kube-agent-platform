@@ -226,12 +226,12 @@ their service accounts, compared with its observed use. Field selectors on
 access graphs answer which agents can reach a model, tool, host or secret. See
 [ADR 0015](adr/0015-access-graphs.md).
 
-Users read runs, audit chains and agent summaries through the aggregated API
+Users read runs, steps, audit chains and agent summaries through the aggregated API
 `records.kap.dev/v1alpha1`, which the server registers with the Kubernetes API
 server's aggregation layer. The API server authenticates users with any of its
 methods and proxies their requests with their identity, which the server
 accepts only from the API server's front proxy certificate; both authorize the
-request with the cluster's RBAC rules. kubectl lists runs as tables
+request with the cluster's RBAC rules. kubectl lists runs and steps as tables
 (`kubectl get runs.records.kap.dev`). See the [API reference](reference/api.md)
 and [ADR 0012](adr/0012-records-api-aggregation.md).
 

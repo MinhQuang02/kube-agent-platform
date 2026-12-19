@@ -426,6 +426,28 @@ func listRunsWithKubectlClient(t *testing.T, ns, agent, runID string) {
 		t.Errorf("access graph = %s", raw)
 	}
 
+	// The denied requests of the namespace include the egress connection.
+	raw, err = rest.Get().AbsPath(recordsAPI[len("https://kubernetes.default.svc"):]+"/namespaces/"+ns+"/steps").
+		Param("fieldSelector", "step.decision.allowed=false").DoRaw(ctx)
+	if err != nil {
+		t.Fatalf("listing denied steps: %v", err)
+	}
+	steps := &recordsv1alpha1.StepList{}
+	if err := json.Unmarshal(raw, steps); err != nil || len(steps.Items) == 0 {
+		t.Fatalf("denied steps = %s, %v", raw, err)
+	}
+	egress := false
+	for i := range steps.Items {
+		item := &steps.Items[i]
+		if item.Step.Decision.Allowed {
+			t.Errorf("allowed step among denied steps: %+v", item)
+		}
+		egress = egress || (item.Labels[recordsv1alpha1.AgentLabel] == agent && item.Step.Kind == "Egress" && item.Step.Host == "example.com")
+	}
+	if !egress {
+		t.Errorf("the denied egress connection is not listed: %s", raw)
+	}
+
 	// The API is registered for discovery, as kubectl api-resources shows.
 	resources, err := clientset.Discovery().ServerResourcesForGroupVersion(recordsv1alpha1.GroupVersion.String())
 	if err != nil || len(resources.APIResources) == 0 || resources.APIResources[0].Name != "runs" {

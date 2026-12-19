@@ -88,6 +88,39 @@ Stops a run by annotating its agent with `stop.kap.dev/<run ID>`. The sidecars
 of the agent deny all further requests of the run; other runs continue. Use
 `--reason` to set the reason reported to the agent.
 
+## Steps
+
+### `kubectl kap steps`
+
+Lists recorded steps across runs, most recent first: governed requests, ends
+of runs and runtime events.
+
+| Flag | Description |
+|---|---|
+| `-A`, `--all-namespaces` | List the steps of all namespaces. |
+| `--agent` | List only the steps of one agent. |
+| `--run` | List only the steps of one run. |
+| `--pod` | List only the steps of one pod. |
+| `--kind` | List only steps of one kind, such as `ToolCall` or `ProcessExec`. |
+| `--denied` | List only denied requests. |
+| `--since` | List only steps within a duration, such as `1h`, or since an RFC 3339 time. |
+| `--limit` | Maximum number of steps, 50 by default; `0` lists all. |
+| `-o`, `--output` | `json` or `yaml` instead of a table. |
+
+```text
+$ kubectl kap steps --denied --since 1h
+AGE   AGENT    KIND       TARGET                 DECISION                                      RUN
+5m    triage   Egress     pypi.org:443           denied (Capability)                           run-7f3a9c2e1b4d6a80
+9m    triage   ToolCall   tickets/close_ticket   denied (Policy ticket-safety/no-bulk-close)   run-1c0d8e2f4a6b9375
+```
+
+Runtime events of a service agent belong to no run; list them by agent and
+pod:
+
+```sh
+kubectl kap steps --agent support-assistant --pod support-assistant-6f7c9-2xkqp --kind ProcessExec
+```
+
 ## Agents
 
 | Command | Effect |
@@ -135,8 +168,9 @@ kubectl kap audit verify -f triage-audit.json --keys audit-keys.pem
 | `runs` | `list` on `runs.records.kap.dev` in the namespace, or cluster-wide with `-A` |
 | `runs show`, `runs stop` without `--agent` | `get` on `runs.records.kap.dev` |
 | `runs show` | `get` on `agents/runs` in `records.kap.dev` for the agent |
+| `steps` | `list` on `steps.records.kap.dev` in the namespace, or cluster-wide with `-A`; with `--agent` alone, `get` on `agents/steps` for the agent |
 | `runs stop`, `suspend`, `resume`, `quarantine`, `release` | `patch` on `agents.kap.dev` |
 | `audit export`, `audit verify` | `get` on `agents/audit` in `records.kap.dev`; `get` on the `kap-audit-public-keys` ConfigMap without `--keys` |
 
-The built-in `view` role grants reading runs, `edit` and `admin` also grant the
+The built-in `view` role grants reading runs and steps, `edit` and `admin` also grant the
 agent commands and audit exports.

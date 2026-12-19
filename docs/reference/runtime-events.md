@@ -90,7 +90,7 @@ The server attributes each event to the agent named by its pod's
 | Agent mode | Attribution |
 |---|---|
 | `Task`, `Scheduled` | The run of the pod: each pod executes exactly one run, whose ID is the pod UID. Runtime events appear in the run's timeline, and the run's summary counts them as `runtimeEvents`. |
-| `Service` | The agent and the pod. A service pod handles many runs at once, so its runtime events cannot be assigned to one of them; they appear in the agent's audit chain. |
+| `Service` | The agent and the pod. A service pod handles many runs at once, so its runtime events cannot be assigned to one of them; they are listed as [steps](api.md#list-steps) of the agent and the pod, and appear in the agent's audit chain. |
 
 Runtime events are counted apart from a run's governed requests. Run limits,
 step counts, the `kap_steps_total` metric and SLOs measure governed requests
@@ -116,6 +116,17 @@ TIME     KIND            TARGET                                               DE
 +3.322s  NetworkConnect  151.101.0.223:443                                    observed             by /usr/bin/curl, container agent, pid 31, uid 1000
 +3.324s  Egress          pypi.org:443                                         denied (Capability)  egress to host "pypi.org" is not granted to the agent
 +3.910s  FileAccess      /var/run/secrets/kubernetes.io/serviceaccount/token  observed             read, by /usr/bin/python3, container agent, pid 7, uid 1000
+```
+
+The runtime events of a service agent's pod, or of any agent, are listed with
+`kubectl kap steps`:
+
+```console
+$ kubectl kap steps --agent support-assistant --pod support-assistant-6f7c9-2xkqp --since 10m
+AGE   AGENT               KIND             TARGET                                   DECISION   RUN
+12s   support-assistant   NetworkConnect   10.96.0.10:53                            observed   -
+12s   support-assistant   ProcessExec      /usr/bin/nslookup api.example.com        observed   -
+3m    support-assistant   ModelCall        openai/gpt-4.1-mini                      allowed    run-4b1e7c9a0d2f3e58
 ```
 
 ## Trust model

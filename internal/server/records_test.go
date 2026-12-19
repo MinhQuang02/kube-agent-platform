@@ -170,7 +170,7 @@ func TestRecordsDiscovery(t *testing.T) {
 	mux, _, _, _ := newRecordsAPI(t)
 	// Discovery needs no authentication, like the Kubernetes API server's.
 	list := decode[metav1.APIResourceList](t, apiGet(mux, "", p))
-	if list.GroupVersion != "records.kap.dev/v1alpha1" || len(list.APIResources) != 5 || list.APIResources[0].Name != "runs" ||
+	if list.GroupVersion != "records.kap.dev/v1alpha1" || len(list.APIResources) != 7 || list.APIResources[0].Name != "runs" ||
 		list.APIResources[3].Name != "agentsummaries" {
 		t.Errorf("resources = %+v", list)
 	}

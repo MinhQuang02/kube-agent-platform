@@ -6,6 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net"
+	"strconv"
+	"strings"
 	"time"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
@@ -230,4 +233,51 @@ type RuntimeEvent struct {
 	Port        int     `json:"port,omitempty"`
 	Path        string  `json:"path,omitempty"`
 	Operation   string  `json:"operation,omitempty"`
+}
+
+// Target describes what a step acted on: a model, a tool, a host and port, a
+// program or a file. It is empty for steps without a target.
+func (s *Step) Target() string {
+	switch s.Kind {
+	case KindModelCall:
+		return s.Provider + "/" + s.Model
+	case KindToolCall:
+		return s.Server + "/" + s.Tool
+	case KindEgress, KindNetworkConnect:
+		if s.Port != 0 {
+			return net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
+		}
+		return s.Host
+	case KindProcessExec:
+		if s.Process != nil {
+			return strings.TrimSpace(s.Process.Binary + " " + s.Process.Arguments)
+		}
+	case KindFileAccess:
+		return s.Path
+	}
+	return ""
+}
+
+// Outcome summarizes a step's decision: allowed, denied with the deciding
+// layer and rule, observed for runtime events, or empty for the end of a run.
+func (s *Step) Outcome() string {
+	switch {
+	case s.Kind == KindRunEnded:
+		return ""
+	case s.Kind.IsRuntime():
+		return "observed"
+	case s.Decision.Allowed:
+		return "allowed"
+	}
+	d := s.Decision
+	by := []string{string(d.Source)}
+	switch {
+	case d.Policy != "":
+		by = append(by, d.Policy+"/"+d.Rule)
+	case d.Limit != "":
+		by = append(by, d.Limit)
+	case d.Budget != "":
+		by = append(by, d.Budget)
+	}
+	return "denied (" + strings.Join(by, " ") + ")"
 }

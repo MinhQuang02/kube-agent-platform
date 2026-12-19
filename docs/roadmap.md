@@ -31,7 +31,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Configuration distribution to sidecars
 - [x] Run kill switch for individual runs
 - [x] Budget ledger with leases and alert thresholds
-- [x] Run and step recording in PostgreSQL with retention, and an RBAC-authorized runs API
+- [x] Run and step recording in PostgreSQL with retention, and RBAC-authorized runs and steps APIs
 - [x] Tamper-evident audit log with signed checkpoints and verification
 - [x] OpenTelemetry export following the generative AI semantic conventions
 - [x] Prometheus metrics and alerting rules derived from step events
@@ -47,7 +47,7 @@ tested increment. Items may move between milestones as the design evolves; the
 
 ## Milestone 5: Console and CLI
 
-- [x] `kubectl kap` plugin: runs, run timelines, run stop, suspend, quarantine, audit verification
+- [x] `kubectl kap` plugin: runs, run timelines, step queries, run stop, suspend, quarantine, audit verification
 - [ ] Web console: fleet, agent details, run timelines, policies, budgets, blast radius, audit
 
 ## Later

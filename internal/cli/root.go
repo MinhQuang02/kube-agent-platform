@@ -82,7 +82,7 @@ agents, and exports and verifies audit chains.`,
 	f.StringVarP(&g.namespace, "namespace", "n", "", "The namespace of the agents.")
 	f.StringVar(&g.platformNamespace, "platform-namespace", "kap-system", "The namespace in which the platform is installed.")
 
-	root.AddCommand(newRunsCommand(g), newAuditCommand(g))
+	root.AddCommand(newRunsCommand(g), newStepsCommand(g), newAuditCommand(g))
 	root.AddCommand(newAgentCommands(g)...)
 	root.AddCommand(&cobra.Command{
 		Use:   "version",
