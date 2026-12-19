@@ -103,7 +103,7 @@ func (s *Store) ListSteps(ctx context.Context, q StepQuery) (StepPage, error) {
 	if err != nil {
 		return StepPage{}, err
 	}
-	page := StepPage{Steps: make([]event.Step, 0, min(len(found), limit))}
+	page := StepPage{Steps: make([]event.Step, 0, len(found))}
 	for i := range found {
 		if i == limit {
 			raw, _ := json.Marshal(found[i-1].cursor)
