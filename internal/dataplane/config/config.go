@@ -32,6 +32,16 @@ type Bundle struct {
 
 	// StoppedRuns maps the IDs of runs that operators stopped to the reason.
 	StoppedRuns map[string]string `json:"stoppedRuns,omitempty"`
+
+	// Budgets lists the AgentBudgets that select the agent.
+	Budgets []BudgetRef `json:"budgets,omitempty"`
+}
+
+// BudgetRef identifies an AgentBudget in the agent's namespace.
+type BudgetRef struct {
+	Name string `json:"name"`
+	// Enforce blocks model calls once the budget is exhausted.
+	Enforce bool `json:"enforce,omitempty"`
 }
 
 // CredentialKey returns the key of a secret reference in Bundle.Credentials.
@@ -73,6 +83,7 @@ type Snapshot struct {
 	Suspended      bool
 	Quarantined    bool
 	StoppedRuns    map[string]string
+	Budgets        []BudgetRef
 }
 
 // Build compiles a bundle into a snapshot.
@@ -102,6 +113,7 @@ func Build(compiler *policy.Compiler, b *Bundle) (*Snapshot, error) {
 		Suspended:      agent.Spec.Suspend,
 		Quarantined:    agent.Spec.Quarantine != nil,
 		StoppedRuns:    b.StoppedRuns,
+		Budgets:        b.Budgets,
 	}
 	if o := agent.Spec.Observability; o != nil && o.PayloadCapture != "" {
 		s.PayloadCapture = o.PayloadCapture

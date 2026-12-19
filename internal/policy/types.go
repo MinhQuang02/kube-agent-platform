@@ -73,6 +73,9 @@ const (
 
 	// SourceAgentState means the agent is suspended or quarantined.
 	SourceAgentState Source = "AgentState"
+
+	// SourceBudget means an AgentBudget is exhausted or could not be checked.
+	SourceBudget Source = "Budget"
 )
 
 // RuleMatch records a guardrail rule that matched a request.

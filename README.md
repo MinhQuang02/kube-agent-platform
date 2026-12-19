@@ -69,7 +69,7 @@ flowchart LR
 | Run kill switch for individual runs | Available |
 | MCP tool call authorization with argument-level rules | Available |
 | Egress authorization by host name, without TLS interception | Available |
-| Hierarchical budgets | API available; enforcement planned |
+| Daily, weekly and monthly budgets per team or agent, enforced with leases | Available |
 | Prometheus metrics and alerting rules per agent | Available |
 | Flight recorder: every run and step recorded in PostgreSQL, served by an RBAC-authorized API | Available |
 | OpenTelemetry export and tamper-evident audit log | Planned |

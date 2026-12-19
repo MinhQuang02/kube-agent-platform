@@ -4,6 +4,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -16,9 +17,11 @@ import (
 	"time"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/budget"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/run"
+	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
@@ -55,6 +58,16 @@ type Options struct {
 	// not propagate the run ID. Defaults to the runs of requests relayed by
 	// Inbound.
 	ActiveRun func() string
+	// Budgets enforces the agent's AgentBudgets. Without it, model calls of
+	// agents with enforced budgets are denied.
+	Budgets Budgets
+}
+
+// Budgets enforces AgentBudgets on model calls.
+type Budgets interface {
+	Update(budgets []budget.Budget)
+	Admit(ctx context.Context) *budget.Denial
+	Record(tokens int64, cost money.Micros)
 }
 
 // Proxy governs the model and tool traffic of an agent.
@@ -65,6 +78,7 @@ type Proxy struct {
 	log       *slog.Logger
 	maxBody   int64
 	activeRun func() string
+	budgets   Budgets
 	now       func() time.Time
 
 	cfg              atomic.Pointer[config.Snapshot]
@@ -82,6 +96,7 @@ func New(o Options) *Proxy {
 		log:       o.Logger,
 		maxBody:   o.MaxRequestBody,
 		activeRun: o.ActiveRun,
+		budgets:   o.Budgets,
 		now:       time.Now,
 		tracker:   run.NewTracker(run.Limits{}),
 	}
@@ -112,7 +127,31 @@ func (p *Proxy) Update(s *config.Snapshot) {
 	for id, reason := range s.StoppedRuns {
 		p.tracker.Stop(id, reason)
 	}
+	if p.budgets != nil {
+		budgets := make([]budget.Budget, len(s.Budgets))
+		for i, b := range s.Budgets {
+			budgets[i] = budget.Budget{Name: b.Name, Enforce: b.Enforce}
+		}
+		p.budgets.Update(budgets)
+	}
 	p.cfg.Store(s)
+}
+
+// admitBudgets checks the agent's enforced budgets before a model call.
+func (p *Proxy) admitBudgets(ctx context.Context, s *config.Snapshot) (event.Decision, bool) {
+	if p.budgets == nil {
+		for _, b := range s.Budgets {
+			if b.Enforce {
+				return event.Decision{Source: policy.SourceBudget, Budget: b.Name,
+					Reason: fmt.Sprintf("budget %q cannot be enforced without the platform server", b.Name)}, true
+			}
+		}
+		return event.Decision{}, false
+	}
+	if d := p.budgets.Admit(ctx); d != nil {
+		return event.Decision{Source: policy.SourceBudget, Budget: d.Budget, Reason: d.Reason}, true
+	}
+	return event.Decision{}, false
 }
 
 // Config returns the enforced configuration, or nil before the first update.

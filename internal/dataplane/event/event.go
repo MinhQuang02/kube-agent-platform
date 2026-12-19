@@ -31,6 +31,7 @@ type Decision struct {
 	Policy  string             `json:"policy,omitempty"`
 	Rule    string             `json:"rule,omitempty"`
 	Limit   string             `json:"limit,omitempty"`
+	Budget  string             `json:"budget,omitempty"`
 	Matches []policy.RuleMatch `json:"matches,omitempty"`
 }
 

@@ -13,7 +13,7 @@ decision that changes is superseded by a new record.
 | [0005](0005-runs-as-the-unit-of-governance.md) | Runs as the unit of governance | Accepted |
 | [0006](0006-capabilities-and-cel-guardrails.md) | Capabilities and CEL guardrails | Accepted |
 | [0007](0007-store-runs-outside-etcd.md) | Store runs and steps outside etcd | Accepted |
-| [0008](0008-budget-ledger-with-leases.md) | Budget ledger with leases | Proposed |
+| [0008](0008-budget-ledger-with-leases.md) | Budget ledger with leases | Accepted |
 | [0009](0009-tamper-evident-audit-log.md) | Tamper-evident audit log | Proposed |
 | [0010](0010-configuration-distribution.md) | Configuration distribution by authenticated long polling | Accepted |
 | [0011](0011-runs-api-authorization.md) | Authorize the runs API with Kubernetes RBAC | Accepted |

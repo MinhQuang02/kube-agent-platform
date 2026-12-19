@@ -92,6 +92,10 @@ func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request) {
 			deny(llm.ErrorLimitExceeded, limitDecision(err))
 			return
 		}
+		if d, denied := p.admitBudgets(r.Context(), s); denied {
+			deny(llm.ErrorBudgetExhausted, d)
+			return
+		}
 	}
 
 	var recorder *llm.UsageRecorder
@@ -130,6 +134,9 @@ func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request) {
 		usage, _ := recorder.Finish()
 		cost := prov.Pricing(req.Model).Cost(usage)
 		p.tracker.RecordUsage(rn, usage.Total(), cost)
+		if p.budgets != nil {
+			p.budgets.Record(usage.Total(), cost)
+		}
 		step.Usage = &event.Usage{
 			InputTokens:       usage.InputTokens,
 			CachedInputTokens: usage.CachedInputTokens,

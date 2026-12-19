@@ -284,7 +284,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 	if err := s.pool.QueryRow(context.Background(), `SELECT count(*) FROM kap_schema_migrations`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 1 {
+	if versions != 2 {
 		t.Errorf("migrations recorded = %d", versions)
 	}
 }

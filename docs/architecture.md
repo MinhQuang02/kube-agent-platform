@@ -42,7 +42,7 @@ flowchart TB
 | Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | Available |
 | Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | Available |
 | Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | Available |
-| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them through its API; later holds budget ledgers and the audit log | Configuration distribution, metrics and run recording available; other functions planned |
+| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them through its API; allocates budget leases from its ledger; later holds the audit log | Available, except the audit log |
 | Web console and `kubectl` plugin | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
 
 ## Resource model
@@ -177,11 +177,17 @@ Job's `activeDeadlineSeconds`.
 
 ## Budgets
 
-Budgets span many sidecars, so the server keeps the authoritative ledger per
-budget and period. Sidecars obtain leases, which are small pre-authorized
-amounts of budget, and spend them locally, so the hot path does not wait on the
-server for every call. Lease sizes bound how far concurrent sidecars can
-overshoot a limit.
+Budgets span many sidecars, so the server keeps the authoritative ledger of
+each budget, subject and period in PostgreSQL. A sidecar holds a lease of every
+budget that applies to its agent: an allocation that it spends locally, so model
+calls do not wait for the server. When the allocation runs low, the sidecar
+renews the lease and reports its cumulative consumption, which makes retries
+safe. Allocations shrink as the budget approaches its limit and are serialized
+per ledger, so concurrent sidecars can exceed a limit only by the calls they
+admit before their allocation is spent. Expired leases return their unused
+allocation. The server reports usage, exhaustion and threshold alerts in the
+AgentBudget's status and Events. See
+[ADR 0008](adr/0008-budget-ledger-with-leases.md).
 
 ## Observability
 

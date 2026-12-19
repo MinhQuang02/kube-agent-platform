@@ -8,9 +8,11 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/budget"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/proxy"
 	"github.com/MinhQuang02/kube-agent-platform/internal/sidecar"
@@ -80,6 +82,11 @@ func run() error {
 			}
 		}
 		o.Source = &sidecar.ServerSource{URL: serverURL, TokenFile: tokenFile, CA: ca, Logger: log}
+		leases, err := sidecar.NewLeaseClient(serverURL, tokenFile, ca)
+		if err != nil {
+			return err
+		}
+		o.Budgets = budget.NewManager(leases, log)
 		if sendEvents {
 			var err error
 			sink, err = sidecar.NewServerSink(sidecar.ServerSinkOptions{URL: serverURL, TokenFile: tokenFile, CA: ca, Logger: log})
@@ -104,20 +111,20 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if sink == nil {
-		return s.Run(ctx)
+	// Background workers outlive the sidecar's listeners: budget leases are
+	// released with the final consumption, and events emitted during
+	// shutdown, such as the end of a task's run, are still sent.
+	workers, stopWorkers := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	if o.Budgets != nil {
+		wg.Go(func() { o.Budgets.Run(workers) })
 	}
-	// The sink outlives the sidecar so that events emitted during shutdown,
-	// such as the end of a task's run, are still sent.
-	sinkCtx, stopSink := context.WithCancel(context.Background())
-	sinkDone := make(chan struct{})
-	go func() {
-		defer close(sinkDone)
-		sink.Run(sinkCtx)
-	}()
+	if sink != nil {
+		wg.Go(func() { sink.Run(workers) })
+	}
 	err = s.Run(ctx)
-	stopSink()
-	<-sinkDone
+	stopWorkers()
+	wg.Wait()
 	return err
 }
 

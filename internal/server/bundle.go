@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +68,9 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name string) (*con
 		return nil, fmt.Errorf("listing agent policies: %w", err)
 	}
 	agentLabels := labels.Set(agent.Labels)
+	// Informer caches list objects in no particular order; the bundle's
+	// version must only change with its content.
+	slices.SortFunc(policies.Items, func(a, b kapv1alpha1.AgentPolicy) int { return strings.Compare(a.Name, b.Name) })
 	for i := range policies.Items {
 		p := &policies.Items[i]
 		selector, err := metav1.LabelSelectorAsSelector(&p.Spec.AgentSelector)
@@ -75,6 +79,23 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name string) (*con
 			bundle.Policies = append(bundle.Policies, kapv1alpha1.AgentPolicy{ObjectMeta: trimMeta(&p.ObjectMeta), Spec: p.Spec})
 		}
 	}
+
+	budgets := &kapv1alpha1.AgentBudgetList{}
+	if err := b.Reader.List(ctx, budgets, client.InNamespace(namespace)); err != nil {
+		return nil, fmt.Errorf("listing agent budgets: %w", err)
+	}
+	for i := range budgets.Items {
+		ab := &budgets.Items[i]
+		// A budget with an invalid selector is enforced, and its leases are
+		// refused, so that it fails closed.
+		if selected, err := BudgetSelects(ab, agent); selected || err != nil {
+			bundle.Budgets = append(bundle.Budgets, config.BudgetRef{
+				Name:    ab.Name,
+				Enforce: ab.Spec.OnExhausted != kapv1alpha1.ExhaustionActionAlert,
+			})
+		}
+	}
+	slices.SortFunc(bundle.Budgets, func(a, b config.BudgetRef) int { return strings.Compare(a.Name, b.Name) })
 
 	var refs []*kapv1alpha1.SecretKeyReference
 	for _, m := range agent.Spec.Models {
@@ -163,4 +184,16 @@ func (b *BundleBuilder) secret(ctx context.Context, key types.NamespacedName) (m
 // trimMeta keeps only the metadata the data plane uses.
 func trimMeta(m *metav1.ObjectMeta) metav1.ObjectMeta {
 	return metav1.ObjectMeta{Name: m.Name, Namespace: m.Namespace, Labels: m.Labels, Generation: m.Generation}
+}
+
+// BudgetSelects reports whether an AgentBudget applies to an agent.
+func BudgetSelects(b *kapv1alpha1.AgentBudget, agent *kapv1alpha1.Agent) (bool, error) {
+	if b.Namespace != agent.Namespace {
+		return false, nil
+	}
+	selector, err := metav1.LabelSelectorAsSelector(&b.Spec.AgentSelector)
+	if err != nil {
+		return false, fmt.Errorf("budget %s has an invalid agent selector: %w", b.Name, err)
+	}
+	return selector.Matches(labels.Set(agent.Labels)), nil
 }

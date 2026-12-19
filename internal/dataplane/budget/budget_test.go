@@ -1,0 +1,253 @@
+package budget
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/MinhQuang02/kube-agent-platform/internal/money"
+)
+
+// ledger is a fake server that allocates a cost limit in fixed grants.
+type ledger struct {
+	mu        sync.Mutex
+	limit     int64
+	grant     int64
+	consumed  int64
+	allocated int64
+	period    time.Time
+	calls     int
+	claims    []Claim
+	err       error
+	now       func() time.Time
+}
+
+func (l *ledger) Lease(_ context.Context, claims []Claim) ([]Grant, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.calls++
+	l.claims = append(l.claims, claims...)
+	if l.err != nil {
+		return nil, l.err
+	}
+	var out []Grant
+	for _, c := range claims {
+		l.consumed = max(l.consumed, c.Consumed.CostMicros)
+		g := Grant{Budget: c.Budget, PeriodStart: l.period, PeriodEnd: l.period.Add(24 * time.Hour), ExpiresAt: l.now().Add(2 * time.Minute)}
+		if c.Release {
+			l.allocated = l.consumed
+		} else {
+			remaining := l.limit - l.consumed
+			l.allocated = l.consumed + min(l.grant, max(remaining, 0))
+			g.Exhausted = remaining <= 0
+		}
+		alloc := l.allocated
+		g.AllocatedCostMicros = &alloc
+		out = append(out, g)
+	}
+	return out, nil
+}
+
+func newTestManager(l *ledger, budgets ...Budget) (*Manager, *time.Time) {
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	l.period = time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return now }
+	m := NewManager(l, nil)
+	m.now = func() time.Time { return now }
+	m.Update(budgets)
+	return m, &now
+}
+
+func TestAdmitWithinLease(t *testing.T) {
+	l := &ledger{limit: 1000, grant: 300}
+	m, _ := newTestManager(l, Budget{Name: "team", Enforce: true})
+	ctx := context.Background()
+
+	// The first call acquires a lease; later calls spend it locally.
+	for range 3 {
+		if d := m.Admit(ctx); d != nil {
+			t.Fatalf("denied: %+v", d)
+		}
+		m.Record(10, money.Micros(90))
+	}
+	if l.calls != 1 {
+		t.Errorf("lease requests = %d, want 1", l.calls)
+	}
+	// The allocation of 300 is spent after the fourth call; the next call
+	// renews and reports the consumption.
+	m.Record(10, money.Micros(90))
+	if d := m.Admit(ctx); d != nil {
+		t.Fatalf("denied after renewal: %+v", d)
+	}
+	if l.calls != 2 || l.consumed != 360 {
+		t.Errorf("calls = %d, consumed reported = %d", l.calls, l.consumed)
+	}
+}
+
+func TestAdmitDeniesExhaustedBudget(t *testing.T) {
+	l := &ledger{limit: 200, grant: 150}
+	m, now := newTestManager(l, Budget{Name: "team", Enforce: true})
+	ctx := context.Background()
+	if d := m.Admit(ctx); d != nil {
+		t.Fatal(d)
+	}
+	m.Record(5, money.Micros(150))
+	if d := m.Admit(ctx); d != nil {
+		t.Fatalf("the remaining 50 should be allocated: %+v", d)
+	}
+	m.Record(5, money.Micros(60))
+	d := m.Admit(ctx)
+	if d == nil || d.Budget != "team" {
+		t.Fatalf("exhausted budget admitted a call: %+v", d)
+	}
+	calls := l.calls
+	// Exhaustion is remembered without asking the server for every call.
+	if d := m.Admit(ctx); d == nil {
+		t.Fatal("exhausted budget admitted a call")
+	}
+	if l.calls != calls {
+		t.Errorf("server asked %d more times", l.calls-calls)
+	}
+	// A raised limit takes effect once the exhaustion is checked again.
+	l.mu.Lock()
+	l.limit = 1000
+	l.mu.Unlock()
+	*now = now.Add(exhaustedRetry)
+	if d := m.Admit(ctx); d != nil {
+		t.Errorf("denied after the limit was raised: %+v", d)
+	}
+}
+
+func TestAdmitIgnoresTrackingBudgets(t *testing.T) {
+	l := &ledger{limit: 0, grant: 100}
+	m, _ := newTestManager(l, Budget{Name: "observed", Enforce: false})
+	if d := m.Admit(context.Background()); d != nil {
+		t.Errorf("a budget that only tracks usage denied a call: %+v", d)
+	}
+	if l.calls != 0 {
+		t.Error("admission waited for the server")
+	}
+}
+
+func TestAdmitFailsClosedWithoutServer(t *testing.T) {
+	l := &ledger{limit: 1000, grant: 100, err: errors.New("connection refused")}
+	m, _ := newTestManager(l, Budget{Name: "team", Enforce: true})
+	d := m.Admit(context.Background())
+	if d == nil {
+		t.Fatal("call admitted without a lease")
+	}
+	if want := `budget "team" could not be checked: connection refused`; d.Reason != want {
+		t.Errorf("reason = %q", d.Reason)
+	}
+}
+
+func TestLeaseOutlivesServerOutage(t *testing.T) {
+	l := &ledger{limit: 1000, grant: 500}
+	m, _ := newTestManager(l, Budget{Name: "team", Enforce: true})
+	ctx := context.Background()
+	if d := m.Admit(ctx); d != nil {
+		t.Fatal(d)
+	}
+	l.mu.Lock()
+	l.err = errors.New("unavailable")
+	l.mu.Unlock()
+	m.Record(1, money.Micros(100))
+	if d := m.Admit(ctx); d != nil {
+		t.Errorf("call within the current lease denied during an outage: %+v", d)
+	}
+}
+
+func TestRenewalReportsCumulativeConsumption(t *testing.T) {
+	l := &ledger{limit: 1000, grant: 100}
+	m, _ := newTestManager(l, Budget{Name: "team", Enforce: true})
+	ctx := context.Background()
+	m.Admit(ctx)
+	m.Record(1, money.Micros(100))
+	m.Admit(ctx)
+	m.Record(1, money.Micros(50))
+	m.renew(ctx, []string{"team"})
+	var consumed []int64
+	for _, c := range l.claims {
+		consumed = append(consumed, c.Consumed.CostMicros)
+	}
+	if len(consumed) != 3 || consumed[0] != 0 || consumed[1] != 100 || consumed[2] != 150 {
+		t.Errorf("reported consumption = %v", consumed)
+	}
+}
+
+func TestNewPeriodStartsFromZero(t *testing.T) {
+	l := &ledger{limit: 200, grant: 200}
+	m, now := newTestManager(l, Budget{Name: "team", Enforce: true})
+	ctx := context.Background()
+	m.Admit(ctx)
+	m.Record(1, money.Micros(200))
+	if d := m.Admit(ctx); d == nil {
+		t.Fatal("exhausted budget admitted a call")
+	}
+	// The next day, the server starts a new period.
+	*now = now.Add(24 * time.Hour)
+	l.mu.Lock()
+	l.period = l.period.Add(24 * time.Hour)
+	l.consumed, l.allocated = 0, 0
+	l.mu.Unlock()
+	if d := m.Admit(ctx); d != nil {
+		t.Fatalf("denied in a new period: %+v", d)
+	}
+	last := l.claims[len(l.claims)-1]
+	if last.Consumed.CostMicros != 200 || last.PeriodStart.Day() != 19 {
+		t.Errorf("claim = %+v; the old period's consumption must be reported with it", last)
+	}
+	if st := m.Status()[0]; st.Consumed.CostMicros != 0 {
+		t.Errorf("consumption in the new period = %d", st.Consumed.CostMicros)
+	}
+}
+
+func TestConcurrentAdmissionsShareRenewal(t *testing.T) {
+	l := &ledger{limit: 100000, grant: 1000}
+	m, _ := newTestManager(l, Budget{Name: "team", Enforce: true})
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			if d := m.Admit(context.Background()); d != nil {
+				t.Errorf("denied: %+v", d)
+			}
+		})
+	}
+	wg.Wait()
+	if l.calls > 2 {
+		t.Errorf("lease requests = %d for concurrent admissions", l.calls)
+	}
+}
+
+func TestRunReleasesLeases(t *testing.T) {
+	l := &ledger{limit: 1000, grant: 300}
+	m, _ := newTestManager(l, Budget{Name: "team", Enforce: true})
+	m.Admit(context.Background())
+	m.Record(1, money.Micros(40))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { m.Run(ctx); close(done) }()
+	cancel()
+	<-done
+	last := l.claims[len(l.claims)-1]
+	if !last.Release || last.Consumed.CostMicros != 40 {
+		t.Errorf("final claim = %+v", last)
+	}
+	if l.allocated != 40 {
+		t.Errorf("allocation after release = %d", l.allocated)
+	}
+}
+
+func TestUpdateKeepsState(t *testing.T) {
+	l := &ledger{limit: 1000, grant: 300}
+	m, _ := newTestManager(l, Budget{Name: "team", Enforce: true})
+	m.Admit(context.Background())
+	m.Record(1, money.Micros(10))
+	m.Update([]Budget{{Name: "team", Enforce: false}, {Name: "org", Enforce: true}})
+	st := m.Status()
+	if len(st) != 2 || st[0].Consumed.CostMicros != 10 || st[0].Enforced || st[1].Budget != "org" {
+		t.Errorf("status = %+v", st)
+	}
+}

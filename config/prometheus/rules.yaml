@@ -62,6 +62,17 @@ spec:
           annotations:
             summary: "Runs of agent {{ $labels.namespace }}/{{ $labels.agent }} keep exceeding their limits"
             description: "{{ $value }} requests were denied by run limits over the last 15 minutes, which indicates runaway or looping runs."
+        - alert: KapBudgetNearlyExhausted
+          expr: |
+            max by (namespace, budget, subject, dimension) (kap_budget_usage)
+              / on (namespace, budget, dimension) group_left
+            max by (namespace, budget, dimension) (kap_budget_limit)
+            > 0.9
+          labels:
+            severity: warning
+          annotations:
+            summary: "Budget {{ $labels.namespace }}/{{ $labels.budget }} is nearly exhausted"
+            description: "{{ $value | humanizePercentage }} of the {{ $labels.dimension }} limit is used in the current period."
         - alert: KapServerDown
           expr: absent(up{job="kap-server-metrics"} == 1)
           for: 5m

@@ -45,6 +45,20 @@ All agent metrics carry the `namespace` and `agent` labels.
 Requests denied before they reach an upstream, and egress connections, are not
 included in `kap_step_duration_seconds`.
 
+## Budget metrics
+
+When the server is connected to a database, it exposes the usage of every
+AgentBudget in the current period. The `dimension` label is `cost` (US dollars)
+or `tokens`; `subject` is empty for shared budgets and the agent's name for
+per-agent budgets.
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `kap_budget_usage` | Gauge | `namespace`, `budget`, `subject`, `dimension` | Usage in the current period. |
+| `kap_budget_limit` | Gauge | `namespace`, `budget`, `subject`, `dimension` | Limit per period; `subject` is empty. |
+
+Every server replica exposes the same values, so aggregate them with `max`.
+
 ## Example queries
 
 Hourly spend per agent:
@@ -59,6 +73,14 @@ Share of an agent's requests denied by guardrail policies:
 sum by (namespace, agent) (rate(kap_denials_total{source="Policy"}[15m]))
 /
 sum by (namespace, agent) (rate(kap_steps_total[15m]))
+```
+
+Budgets above 90% of their cost limit:
+
+```promql
+max by (namespace, budget, subject) (kap_budget_usage{dimension="cost"})
+  / on (namespace, budget) group_left
+max by (namespace, budget) (kap_budget_limit{dimension="cost"}) > 0.9
 ```
 
 Median cost per run:
@@ -89,6 +111,7 @@ kubectl apply -k config/prometheus
 | `KapAgentToolErrorRateHigh` | More than 25% of an agent's tool calls fail for 15 minutes. |
 | `KapAgentModelLatencyHigh` | The 95th percentile model call duration exceeds one minute for 15 minutes. |
 | `KapAgentRunLimitsExceeded` | More than five requests of an agent are denied by run limits within 15 minutes. |
+| `KapBudgetNearlyExhausted` | A budget's usage exceeds 90% of its limit in the current period. |
 | `KapServerDown` | No server instance has been scraped successfully for five minutes. |
 
 Adjust the thresholds to your agents by copying the rule file.

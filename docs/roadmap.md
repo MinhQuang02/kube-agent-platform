@@ -30,7 +30,7 @@ tested increment. Items may move between milestones as the design evolves; the
 
 - [x] Configuration distribution to sidecars
 - [x] Run kill switch for individual runs
-- [ ] Budget ledger with leases and alert thresholds
+- [x] Budget ledger with leases and alert thresholds
 - [x] Run and step recording in PostgreSQL with retention, and an RBAC-authorized runs API
 - [ ] Tamper-evident audit log with signed checkpoints and verification
 - [ ] OpenTelemetry export following the generative AI semantic conventions
