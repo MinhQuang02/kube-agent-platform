@@ -1,0 +1,82 @@
+# Tracing reference
+
+The server exports every run as an OpenTelemetry trace to an OTLP endpoint,
+following the semantic conventions for generative AI. Traces show what an agent
+did in the same backend as the rest of your services: Jaeger, Grafana Tempo,
+Langfuse, Honeycomb or any other OTLP-compatible system.
+
+## Configuration
+
+The server reads the standard OpenTelemetry exporter environment variables from
+the optional `kap-otel` ConfigMap and `kap-otel` Secret in the platform
+namespace. Export is enabled when an endpoint is set:
+
+```sh
+kubectl -n kap-system create configmap kap-otel \
+  --from-literal=OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.observability.svc:4318
+kubectl -n kap-system rollout restart deployment/kap-server
+```
+
+Credentials such as API keys belong in the Secret:
+
+```sh
+kubectl -n kap-system create secret generic kap-otel \
+  --from-literal=OTEL_EXPORTER_OTLP_HEADERS='authorization=Bearer <token>'
+```
+
+| Variable | Description |
+|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | The collector endpoint. Export is disabled when neither is set. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | `http/protobuf` (default) or `grpc`. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with every export, such as credentials. |
+| `OTEL_EXPORTER_OTLP_CERTIFICATE`, `OTEL_EXPORTER_OTLP_COMPRESSION`, `OTEL_EXPORTER_OTLP_TIMEOUT` | TLS trust, compression and timeout, as defined by OpenTelemetry. |
+| `OTEL_TRACES_EXPORTER` | `none` disables the export. |
+
+## Spans
+
+Each run is a trace. Its root span covers the run and is exported when the run
+ends; every step is a child span:
+
+| Step | Span name | Kind | Main attributes |
+|---|---|---|---|
+| Run | `invoke_agent <agent>` | `SERVER` for service agents, `INTERNAL` otherwise | `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name`, `gen_ai.agent.id` (`<namespace>/<agent>`), `kap.run.steps`, `kap.run.tool_calls`, `kap.run.tokens`, `kap.cost.usd` |
+| Model call | `chat <model>`, `embeddings <model>` or `text_completion <model>` | `CLIENT` | `gen_ai.operation.name`, `gen_ai.provider.name` (the ModelProvider's name), `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `kap.cost.usd`, `http.response.status_code` |
+| Tool call | `execute_tool <tool>` | `INTERNAL` | `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.type=extension`, `mcp.method.name=tools/call`, `kap.tool_server.name` |
+| Egress connection | `connect <host>` | `CLIENT` | `server.address`, `server.port`, `network.transport=tcp` |
+
+Every step span also carries `kap.run.id`, `kap.step.id`, `k8s.pod.name` and
+`kap.decision.allowed`. The resource of an agent's spans has `service.name`
+set to the agent's name and `service.namespace` and `k8s.namespace.name` set to
+its namespace.
+
+A denied request has the span status `ERROR` with the reason as description,
+`error.type=kap.denied`, and the attributes `kap.decision.source`,
+`kap.decision.reason` and, where they apply, `kap.policy.name`,
+`kap.policy.rule`, `kap.limit` and `kap.budget.name`. Upstream failures set
+`error.type` to the HTTP status code, and tool results that report an error
+set it to `tool_error`.
+
+Spans carry metadata only; prompts, completions and tool arguments are not
+exported.
+
+## Trace context
+
+When a request to a service agent carries a W3C `traceparent` header, the run
+it starts joins the caller's trace: the run span is a child of the caller's
+span, so the agent's model and tool calls appear inside the caller's trace.
+Runs of callers that did not sample their trace are not exported. Without a
+trace context, trace and span IDs are derived from the namespace, agent, run
+and step IDs, so spans exported by different server replicas, or exported again
+for a batch that a sidecar sent twice, belong to the same trace.
+
+The agent receives the `traceparent` header unchanged, so an agent instrumented
+with OpenTelemetry continues the same trace with its own spans.
+
+## Delivery
+
+Spans are exported in batches every two seconds or when 512 spans are queued.
+Exporting never delays or fails the recording of steps: when 20000 spans are
+waiting, or when an export fails, spans are dropped and counted in
+`kap_trace_spans_dropped_total`; see the [metrics reference](metrics.md). The
+run span is exported when the run ends; runs that never end, for example
+because their pod was deleted, have step spans without their root.

@@ -166,6 +166,40 @@ func TestInboundExplicitRun(t *testing.T) {
 	}
 }
 
+func TestInboundTraceContext(t *testing.T) {
+	llm := fakeLLM(t)
+	p, rec := newTestProxy(t, testBundle(llm.URL, "http://mcp.invalid"))
+	seen := make(chan http.Header, 4)
+	agent := agentServer(t, p, seen)
+	target, _ := url.Parse(agent.URL)
+	const tp = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+
+	before := time.Now()
+	serve(p.Inbound(target), http.MethodGet, "/", "", http.Header{"Traceparent": {tp}})
+	if h := <-seen; h.Get("Traceparent") != tp {
+		t.Errorf("the agent did not receive the trace context: %v", h)
+	}
+	steps := rec.all()
+	if len(steps) != 2 {
+		t.Fatalf("got %d steps", len(steps))
+	}
+	for _, s := range steps {
+		if s.TraceParent != tp {
+			t.Errorf("%s step trace context = %q", s.Kind, s.TraceParent)
+		}
+	}
+	if started := steps[1].RunUsage.StartedAt; started.Before(before) || started.After(steps[0].Time) {
+		t.Errorf("run start = %v, first step at %v", started, steps[0].Time)
+	}
+
+	// An invalid trace context is ignored.
+	serve(p.Inbound(target), http.MethodGet, "/", "", http.Header{"Traceparent": {"00-invalid"}})
+	<-seen
+	if s := rec.last(t); s.TraceParent != "" {
+		t.Errorf("invalid trace context recorded: %q", s.TraceParent)
+	}
+}
+
 func TestInboundTaskAgentRelaysOnly(t *testing.T) {
 	b := testBundle("http://llm.invalid", "http://mcp.invalid")
 	b.Agent.Spec.Mode = kapv1alpha1.AgentModeTask

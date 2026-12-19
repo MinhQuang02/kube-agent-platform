@@ -1,15 +1,23 @@
-// Command mockllm is an OpenAI-compatible model server for end-to-end tests.
-// It accepts only requests that carry the expected API key, so a successful
-// call through the sidecar proves that the platform injected the credential.
+// Command mockllm is an OpenAI-compatible model server and an OTLP trace
+// receiver for end-to-end tests. The model server accepts only requests that
+// carry the expected API key, so a successful call through the sidecar proves
+// that the platform injected the credential. The receiver logs every span it
+// receives as a JSON line.
 package main
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"time"
+
+	collectortrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	commonv1 "go.opentelemetry.io/proto/otlp/common/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 func main() {
@@ -52,6 +60,74 @@ func main() {
 			`"choices":[{"index":0,"message":{"role":"assistant","content":"mock-completion"},"finish_reason":"stop"}],"usage":%s}`,
 			req.Model, usage)
 	})
+	mux.HandleFunc("POST /v1/traces", receiveTraces)
 	srv := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
+}
+
+// span is the logged form of a received span.
+type span struct {
+	Name          string            `json:"otlpSpan"`
+	Service       string            `json:"service"`
+	TraceID       string            `json:"traceId"`
+	SpanID        string            `json:"spanId"`
+	ParentSpanID  string            `json:"parentSpanId,omitempty"`
+	StatusCode    string            `json:"status"`
+	StatusMessage string            `json:"statusMessage,omitempty"`
+	Attributes    map[string]string `json:"attributes"`
+}
+
+// receiveTraces accepts OTLP/HTTP trace exports in the protobuf encoding.
+func receiveTraces(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	req := &collectortrace.ExportTraceServiceRequest{}
+	if err := proto.Unmarshal(body, req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	for _, rs := range req.GetResourceSpans() {
+		service := ""
+		for _, kv := range rs.GetResource().GetAttributes() {
+			if kv.GetKey() == "service.name" {
+				service = value(kv.GetValue())
+			}
+		}
+		for _, ss := range rs.GetScopeSpans() {
+			for _, s := range ss.GetSpans() {
+				out := span{
+					Name: s.GetName(), Service: service,
+					TraceID: hex.EncodeToString(s.GetTraceId()), SpanID: hex.EncodeToString(s.GetSpanId()),
+					ParentSpanID: hex.EncodeToString(s.GetParentSpanId()),
+					StatusCode:   s.GetStatus().GetCode().String(), StatusMessage: s.GetStatus().GetMessage(),
+					Attributes: map[string]string{},
+				}
+				for _, kv := range s.GetAttributes() {
+					out.Attributes[kv.GetKey()] = value(kv.GetValue())
+				}
+				line, _ := json.Marshal(out)
+				fmt.Println(string(line))
+			}
+		}
+	}
+	resp, _ := proto.Marshal(&collectortrace.ExportTraceServiceResponse{})
+	w.Header().Set("Content-Type", "application/x-protobuf")
+	_, _ = w.Write(resp)
+}
+
+func value(v *commonv1.AnyValue) string {
+	switch x := v.GetValue().(type) {
+	case *commonv1.AnyValue_StringValue:
+		return x.StringValue
+	case *commonv1.AnyValue_IntValue:
+		return fmt.Sprint(x.IntValue)
+	case *commonv1.AnyValue_DoubleValue:
+		return fmt.Sprint(x.DoubleValue)
+	case *commonv1.AnyValue_BoolValue:
+		return fmt.Sprint(x.BoolValue)
+	}
+	return v.String()
 }

@@ -59,6 +59,15 @@ per-agent budgets.
 
 Every server replica exposes the same values, so aggregate them with `max`.
 
+## Trace export metrics
+
+When traces are exported (see the [tracing reference](tracing.md)):
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `kap_trace_spans_exported_total` | Counter | | Spans exported to the OTLP endpoint. |
+| `kap_trace_spans_dropped_total` | Counter | `reason` | Spans dropped because the queue was full (`queue_full`) or the export failed (`export_failed`). |
+
 ## Example queries
 
 Hourly spend per agent:

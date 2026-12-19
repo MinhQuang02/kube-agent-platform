@@ -228,6 +228,9 @@ func TestDataPlane(t *testing.T) {
 	// signs and exports for verification.
 	verifyAuditChain(t, ns, "caller")
 
+	// The server exports the run as an OpenTelemetry trace.
+	verifyTrace(t, "caller", string(pod.UID))
+
 	// The sidecar reports its steps to the server, which exposes them as
 	// metrics.
 	metrics := scrapeServerMetrics(t, ns)
@@ -394,6 +397,64 @@ func listRunsWithKubectlClient(t *testing.T, ns, agent, runID string) {
 	resources, err := clientset.Discovery().ServerResourcesForGroupVersion(recordsv1alpha1.GroupVersion.String())
 	if err != nil || len(resources.APIResources) == 0 || resources.APIResources[0].Name != "runs" {
 		t.Errorf("discovery = %+v, %v", resources, err)
+	}
+}
+
+// receivedSpan is a span as the OTLP receiver of the mock server logs it.
+type receivedSpan struct {
+	Name         string            `json:"otlpSpan"`
+	Service      string            `json:"service"`
+	TraceID      string            `json:"traceId"`
+	SpanID       string            `json:"spanId"`
+	ParentSpanID string            `json:"parentSpanId"`
+	Status       string            `json:"status"`
+	Attributes   map[string]string `json:"attributes"`
+}
+
+// verifyTrace checks the spans of a run that the OTLP receiver named by
+// KAP_E2E_OTLP_RECEIVER (namespace/deployment) received.
+func verifyTrace(t *testing.T, agent, runID string) {
+	t.Helper()
+	receiver := os.Getenv("KAP_E2E_OTLP_RECEIVER")
+	if receiver == "" {
+		t.Log("KAP_E2E_OTLP_RECEIVER is not set; not checking trace export")
+		return
+	}
+	ns, name, _ := strings.Cut(receiver, "/")
+	var spans map[string]receivedSpan
+	eventually(t, "the run to be exported as a trace", func(ctx context.Context) error {
+		pods := &corev1.PodList{}
+		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{"app": name}); err != nil {
+			return err
+		}
+		spans = map[string]receivedSpan{}
+		for i := range pods.Items {
+			logs, err := podLogs(ctx, ns, pods.Items[i].Name, "")
+			if err != nil {
+				return err
+			}
+			for _, line := range strings.Split(logs, "\n") {
+				var s receivedSpan
+				if json.Unmarshal([]byte(line), &s) == nil && s.Attributes["kap.run.id"] == runID {
+					spans[s.Name] = s
+				}
+			}
+		}
+		if _, ok := spans["invoke_agent "+agent]; !ok || len(spans) < 3 {
+			return fmt.Errorf("received spans %v", spans)
+		}
+		return nil
+	})
+	root, chat, connect := spans["invoke_agent "+agent], spans["chat mock-1"], spans["connect example.com"]
+	if root.Service != agent || root.Attributes["gen_ai.operation.name"] != "invoke_agent" || root.Attributes["kap.run.tokens"] != "17" {
+		t.Errorf("run span = %+v", root)
+	}
+	if chat.TraceID != root.TraceID || chat.ParentSpanID != root.SpanID || chat.Attributes["gen_ai.usage.input_tokens"] != "12" ||
+		chat.Attributes["gen_ai.provider.name"] != "mock" || chat.Status != "STATUS_CODE_UNSET" {
+		t.Errorf("chat span = %+v", chat)
+	}
+	if connect.TraceID != root.TraceID || connect.Status != "STATUS_CODE_ERROR" || connect.Attributes["kap.decision.source"] != "Capability" {
+		t.Errorf("connect span = %+v", connect)
 	}
 }
 

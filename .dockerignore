@@ -4,4 +4,4 @@
 !api/
 !cmd/
 !internal/
-!test/e2e/mockllm/main.go
+!test/e2e/mockllm/

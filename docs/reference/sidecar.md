@@ -65,6 +65,12 @@ header and in `baggage`. The response to the caller carries the run ID in the
 complete. Runs named by the caller end after `--run-idle-timeout` without
 requests. The run of a task or scheduled pod ends when the sidecar stops.
 
+When the inbound request that starts a run carries a valid W3C `traceparent`
+header, the sidecar records it in the `traceParent` field of every step of the
+run, so that the run's spans join the caller's trace; see the
+[tracing reference](tracing.md). The `RunEnded` step reports the time the run
+started in `runUsage.startedAt`.
+
 ## Denials
 
 | Cause | Model calls | Tool calls | Plain HTTP egress | Other egress |

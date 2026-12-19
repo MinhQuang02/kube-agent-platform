@@ -18,6 +18,7 @@ decision that changes is superseded by a new record.
 | [0010](0010-configuration-distribution.md) | Configuration distribution by authenticated long polling | Accepted |
 | [0011](0011-runs-api-authorization.md) | Authorize the runs API with Kubernetes RBAC | Superseded by 0012 |
 | [0012](0012-records-api-aggregation.md) | Serve recorded data through API aggregation | Accepted |
+| [0013](0013-run-traces.md) | Export runs as OpenTelemetry traces from the server | Accepted |
 
 ## Template
 

@@ -9,6 +9,7 @@ import (
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/run"
 )
 
 // inflight counts the inbound requests being served per run.
@@ -56,7 +57,8 @@ func (f *inflight) single() string {
 // run that ends when the response is complete. The run ID is passed to the
 // agent in both forms, so that agents that propagate either attribute their
 // outbound calls to the run, and returned to the caller in the X-Kap-Run-Id
-// response header.
+// response header. The W3C trace context of the request that starts a run is
+// recorded with its steps, so that the run's spans join the caller's trace.
 func (p *Proxy) Inbound(target *url.URL) http.Handler {
 	rp := &httputil.ReverseProxy{
 		Transport:     p.inboundTransport,
@@ -97,6 +99,11 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 		if !fromBaggage {
 			r.Header.Add("Baggage", BaggageRunID+"="+id)
 		}
+		if tp := r.Header.Get("Traceparent"); tp != "" {
+			if _, ok := event.ParseTraceParent(tp); ok {
+				p.tracker.SetTraceParent(id, tp)
+			}
+		}
 
 		w.Header().Set(HeaderRunID, id)
 
@@ -115,26 +122,30 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 // request.
 func (p *Proxy) EndRun(id string) {
 	if usage, ok := p.tracker.End(id); ok {
-		p.emitRunEnded(id, usage.Steps, usage.ToolCalls, usage.Tokens, int64(usage.Cost))
+		p.emitRunEnded(id, usage)
 	}
 }
 
 // ExpireRuns ends runs that have been inactive for longer than idle.
 func (p *Proxy) ExpireRuns(idle time.Duration) {
 	for id, usage := range p.tracker.Expire(idle) {
-		p.emitRunEnded(id, usage.Steps, usage.ToolCalls, usage.Tokens, int64(usage.Cost))
+		p.emitRunEnded(id, usage)
 	}
 }
 
-func (p *Proxy) emitRunEnded(id string, steps, toolCalls, tokens, costMicros int64) {
+func (p *Proxy) emitRunEnded(id string, usage run.Usage) {
 	s := p.cfg.Load()
-	if s == nil || steps == 0 {
+	if s == nil || usage.Steps == 0 {
 		return
 	}
 	now := p.now()
 	step := p.newStep(s, event.KindRunEnded, now)
 	step.RunID = id
+	step.TraceParent = usage.TraceParent
 	step.Decision = event.Decision{Allowed: true}
-	step.RunUsage = &event.RunUsage{Steps: steps, ToolCalls: toolCalls, Tokens: tokens, CostMicros: costMicros}
+	step.RunUsage = &event.RunUsage{
+		Steps: usage.Steps, ToolCalls: usage.ToolCalls, Tokens: usage.Tokens, CostMicros: int64(usage.Cost),
+		StartedAt: usage.Started,
+	}
 	p.emit(step, now)
 }

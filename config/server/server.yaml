@@ -39,6 +39,15 @@ spec:
                   name: kap-database
                   key: url
                   optional: true
+          # Runs are exported as OpenTelemetry traces when the optional
+          # kap-otel ConfigMap or Secret sets OTEL_EXPORTER_OTLP_ENDPOINT.
+          envFrom:
+            - configMapRef:
+                name: kap-otel
+                optional: true
+            - secretRef:
+                name: kap-otel
+                optional: true
           ports:
             - name: https
               containerPort: 8443
