@@ -1,0 +1,241 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"testing"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+)
+
+const (
+	curlImage   = "curlimages/curl:8.17.0"
+	providerKey = "sk-e2e-provider-key"
+)
+
+func mockLLMImage() string {
+	if img := os.Getenv("MOCKLLM_IMG"); img != "" {
+		return img
+	}
+	return "ghcr.io/minhquang02/kap-mockllm:e2e"
+}
+
+// deployMockLLM runs an OpenAI-compatible server that only accepts the
+// provider key, and returns its base URL.
+func deployMockLLM(t *testing.T, ns string) string {
+	t.Helper()
+	ctx := context.Background()
+	labels := map[string]string{"app": "mockllm"}
+	deploy := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "mockllm", Namespace: ns},
+		Spec: appsv1.DeploymentSpec{
+			Selector: &metav1.LabelSelector{MatchLabels: labels},
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: labels},
+				Spec: corev1.PodSpec{Containers: []corev1.Container{{
+					Name:            "mockllm",
+					Image:           mockLLMImage(),
+					ImagePullPolicy: corev1.PullIfNotPresent,
+					Env:             []corev1.EnvVar{{Name: "EXPECTED_API_KEY", Value: providerKey}},
+					Ports:           []corev1.ContainerPort{{ContainerPort: 8080}},
+					ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{
+						HTTPGet: &corev1.HTTPGetAction{Path: "/healthz", Port: intstr.FromInt32(8080)},
+					}},
+				}}},
+			},
+		},
+	}
+	svc := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "mockllm", Namespace: ns},
+		Spec: corev1.ServiceSpec{
+			Selector: labels,
+			Ports:    []corev1.ServicePort{{Port: 8080, TargetPort: intstr.FromInt32(8080)}},
+		},
+	}
+	for _, obj := range []client.Object{deploy, svc} {
+		if err := c.Create(ctx, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, "mock model server to become available", func(ctx context.Context) error {
+		d := &appsv1.Deployment{}
+		if err := c.Get(ctx, client.ObjectKeyFromObject(deploy), d); err != nil {
+			return err
+		}
+		if d.Status.AvailableReplicas != 1 {
+			return fmt.Errorf("available replicas = %d", d.Status.AvailableReplicas)
+		}
+		return nil
+	})
+	return fmt.Sprintf("http://mockllm.%s.svc:8080/v1", ns)
+}
+
+func podLogs(ctx context.Context, ns, pod, container string) (string, error) {
+	stream, err := clientset.CoreV1().Pods(ns).GetLogs(pod, &corev1.PodLogOptions{Container: container}).Stream(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer stream.Close()
+	b, err := io.ReadAll(stream)
+	return string(b), err
+}
+
+// agentScript calls the model through the sidecar, attempts egress to a host
+// that is not granted, and checks that the provider key is not visible.
+const agentScript = `
+set -u
+echo "base url: $OPENAI_BASE_URL"
+curl -sS -f -X POST "$OPENAI_BASE_URL/chat/completions" -H 'Content-Type: application/json' \
+  -d '{"model":"mock-1","messages":[{"role":"user","content":"hello"}]}' || exit 10
+echo
+if curl -sS -m 10 -o /dev/null https://example.com; then echo "EGRESS-ALLOWED"; exit 11; fi
+echo "EGRESS-DENIED"
+if env | grep -q "` + providerKey + `"; then echo "KEY-VISIBLE"; exit 12; fi
+echo "DONE"
+`
+
+func TestDataPlane(t *testing.T) {
+	ns := namespace(t)
+	ctx := context.Background()
+	baseURL := deployMockLLM(t, ns)
+
+	objs := []client.Object{
+		&corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "mock-llm", Namespace: ns},
+			StringData: map[string]string{"api-key": providerKey},
+		},
+		&kapv1alpha1.ModelProvider{
+			ObjectMeta: metav1.ObjectMeta{Name: "mock", Namespace: ns},
+			Spec: kapv1alpha1.ModelProviderSpec{
+				Type:           kapv1alpha1.ProviderTypeOpenAI,
+				BaseURL:        baseURL,
+				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
+				Models: []kapv1alpha1.ModelDefinition{{
+					Name:    "mock-1",
+					Pricing: &kapv1alpha1.ModelPricing{InputPerMillionTokens: "1.00", OutputPerMillionTokens: "2.00"},
+				}},
+			},
+		},
+		&kapv1alpha1.Agent{
+			ObjectMeta: metav1.ObjectMeta{Name: "caller", Namespace: ns},
+			Spec: kapv1alpha1.AgentSpec{
+				Mode:   kapv1alpha1.AgentModeTask,
+				Models: []kapv1alpha1.ModelAccess{{Provider: "mock"}},
+				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+					Spec: corev1.PodSpec{Containers: []corev1.Container{container(curlImage, "sh", "-c", agentScript)}},
+				}},
+			},
+		},
+	}
+	for _, obj := range objs {
+		if err := c.Create(ctx, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task := &kapv1alpha1.AgentTask{
+		ObjectMeta: metav1.ObjectMeta{Name: "call-model", Namespace: ns},
+		Spec:       kapv1alpha1.AgentTaskSpec{Agent: "caller"},
+	}
+	if err := c.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+
+	var pod *corev1.Pod
+	eventually(t, "task to finish", func(ctx context.Context) error {
+		current := &kapv1alpha1.AgentTask{}
+		if err := c.Get(ctx, client.ObjectKeyFromObject(task), current); err != nil {
+			return err
+		}
+		if !current.IsFinished() {
+			return fmt.Errorf("phase = %q", current.Status.Phase)
+		}
+		pods := &corev1.PodList{}
+		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1alpha1.LabelAgentTask: task.Name}); err != nil {
+			return err
+		}
+		if len(pods.Items) == 0 {
+			return fmt.Errorf("task pod not found")
+		}
+		pod = &pods.Items[0]
+		if current.Status.Phase != kapv1alpha1.AgentTaskSucceeded {
+			logs, _ := podLogs(ctx, ns, pod.Name, "agent")
+			sidecarLogs, _ := podLogs(ctx, ns, pod.Name, "kap-sidecar")
+			t.Fatalf("task phase %q: %s\nagent logs:\n%s\nsidecar logs:\n%s", current.Status.Phase, current.Status.Message, logs, sidecarLogs)
+		}
+		return nil
+	})
+
+	if pod.Annotations["kap.dev/sidecar"] != "injected" {
+		t.Errorf("pod annotations = %v", pod.Annotations)
+	}
+	agentLogs, err := podLogs(ctx, ns, pod.Name, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"mock-completion", "EGRESS-DENIED", "DONE"} {
+		if !strings.Contains(agentLogs, want) {
+			t.Errorf("agent logs lack %q:\n%s", want, agentLogs)
+		}
+	}
+	sidecarLogs, err := podLogs(ctx, ns, pod.Name, "kap-sidecar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"kind":"ModelCall"`, `"model":"mock-1"`, `"costMicros":22`, `"kind":"Egress"`, `"host":"example.com"`} {
+		if !strings.Contains(sidecarLogs, want) {
+			t.Errorf("sidecar logs lack %s:\n%s", want, sidecarLogs)
+		}
+	}
+	if strings.Contains(sidecarLogs, providerKey) {
+		t.Error("sidecar logs contain the provider key")
+	}
+}
+
+func TestAdmissionRejectsBypass(t *testing.T) {
+	ns := namespace(t)
+	ctx := context.Background()
+	agent := &kapv1alpha1.Agent{
+		ObjectMeta: metav1.ObjectMeta{Name: "guarded", Namespace: ns},
+		Spec: kapv1alpha1.AgentSpec{
+			Mode: kapv1alpha1.AgentModeTask,
+			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{Containers: []corev1.Container{container(busyboxImage, "true")}},
+			}},
+		},
+	}
+	if err := c.Create(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+
+	bypass := container(busyboxImage, "sleep", "60")
+	bypass.SecurityContext.Capabilities.Add = []corev1.Capability{"NET_ADMIN"}
+	bypass.SecurityContext.AllowPrivilegeEscalation = ptr.To(false)
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "bypass", Namespace: ns, Labels: map[string]string{kapv1alpha1.LabelAgent: "guarded"}},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{bypass}},
+	}
+	err := c.Create(ctx, pod)
+	if err == nil || !strings.Contains(err.Error(), "NET_ADMIN") {
+		t.Errorf("pod with NET_ADMIN admitted or rejected for another reason: %v", err)
+	}
+
+	orphan := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "orphan", Namespace: ns, Labels: map[string]string{kapv1alpha1.LabelAgent: "absent"}},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{container(busyboxImage, "true")}},
+	}
+	if err := c.Create(ctx, orphan); err == nil {
+		t.Error("pod labeled for a missing agent was admitted")
+	}
+}

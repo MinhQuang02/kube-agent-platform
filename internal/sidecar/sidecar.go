@@ -175,8 +175,17 @@ func (s *Sidecar) Listen() error {
 	}); err != nil {
 		return fail(err)
 	}
+	var reserved []uint16
+	for _, srv := range servers {
+		if a, ok := srv.listener.Addr().(*net.TCPAddr); ok {
+			reserved = append(reserved, uint16(a.Port))
+		}
+	}
 	if err := add(ListenerInbound, s.opts.InboundAddr, func(l net.Listener) func(context.Context) error {
-		in := &intercept.Inbound{Handler: s.proxy.Inbound, Logger: s.log}
+		if a, ok := l.Addr().(*net.TCPAddr); ok {
+			reserved = append(reserved, uint16(a.Port))
+		}
+		in := &intercept.Inbound{Handler: s.proxy.Inbound, Logger: s.log, ReservedPorts: reserved}
 		return func(ctx context.Context) error { return in.Serve(ctx, l) }
 	}); err != nil {
 		return fail(err)

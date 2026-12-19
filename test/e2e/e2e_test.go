@@ -18,6 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -33,7 +34,10 @@ const (
 	interval     = 2 * time.Second
 )
 
-var c client.Client
+var (
+	c         client.Client
+	clientset kubernetes.Interface
+)
 
 func TestMain(m *testing.M) {
 	scheme := runtime.NewScheme()
@@ -47,6 +51,11 @@ func TestMain(m *testing.M) {
 	c, err = client.New(cfg, client.Options{Scheme: scheme})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "creating client: %v\n", err)
+		os.Exit(1)
+	}
+	clientset, err = kubernetes.NewForConfig(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "creating clientset: %v\n", err)
 		os.Exit(1)
 	}
 	os.Exit(m.Run())

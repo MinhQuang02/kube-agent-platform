@@ -40,11 +40,19 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            # Images of the injected data plane; kustomize sets them with the
+            # images of the release.
+            - name: KAP_SIDECAR_IMAGE
+              value: sidecar:latest
+            - name: KAP_INIT_IMAGE
+              value: init:latest
           ports:
             - name: metrics
               containerPort: 8443
             - name: health
               containerPort: 8081
+            - name: webhook
+              containerPort: 9443
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -68,6 +76,15 @@ spec:
               memory: 64Mi
             limits:
               memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Receives the webhook serving certificate.
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
       terminationGracePeriodSeconds: 10
 ---
 apiVersion: v1

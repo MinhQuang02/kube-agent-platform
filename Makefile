@@ -3,6 +3,7 @@ REGISTRY ?= ghcr.io/minhquang02
 TAG ?= dev
 CONTROLLER_IMG ?= $(REGISTRY)/kap-controller:$(TAG)
 SERVER_IMG ?= $(REGISTRY)/kap-server:$(TAG)
+INIT_IMG ?= $(REGISTRY)/kap-init:$(TAG)
 SIDECAR_IMG ?= $(REGISTRY)/kap-sidecar:$(TAG)
 
 # Build metadata injected into binaries.
@@ -91,36 +92,39 @@ test-e2e: ## Run end-to-end tests against the current kubectl context.
 
 .PHONY: build
 build: ## Build binaries into bin/.
-	for c in controller server sidecar; do \
+	for c in controller server sidecar init; do \
 		CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(LOCALBIN)/kap-$$c ./cmd/$$c || exit 1; \
 	done
 
 .PHONY: run
 run: manifests ## Run the controller against the current kubectl context.
-	go run ./cmd/controller --metrics-secure=false --metrics-bind-address=:8080
+	go run ./cmd/controller --metrics-secure=false --metrics-bind-address=:8080 --enable-webhooks=false
 
 .PHONY: docker-build
-docker-build: ## Build the controller, server and sidecar images.
+docker-build: ## Build the controller, server, sidecar and init images.
 	$(call build-image,controller,$(CONTROLLER_IMG))
 	$(call build-image,server,$(SERVER_IMG))
 	$(call build-image,sidecar,$(SIDECAR_IMG))
+	$(call build-image,init,$(INIT_IMG),--target init)
 
+# build-image builds the binary $(1) into the image $(2); $(3) holds extra flags.
 define build-image
-	$(CONTAINER_TOOL) build --build-arg BINARY=$(1) \
+	$(CONTAINER_TOOL) build --build-arg BINARY=$(1) $(3) \
 		--build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) \
 		-t $(2) .
 endef
 
 .PHONY: docker-push
-docker-push: ## Push the controller, server and sidecar images.
+docker-push: ## Push the controller, server, sidecar and init images.
 	$(CONTAINER_TOOL) push $(CONTROLLER_IMG)
 	$(CONTAINER_TOOL) push $(SERVER_IMG)
 	$(CONTAINER_TOOL) push $(SIDECAR_IMG)
+	$(CONTAINER_TOOL) push $(INIT_IMG)
 
 # set-images points the kustomizations at the configured images; restore-images
 # reverts the change.
 define set-images
-	cd config/manager && $(KUSTOMIZE) edit set image controller=$(CONTROLLER_IMG)
+	cd config/manager && $(KUSTOMIZE) edit set image controller=$(CONTROLLER_IMG) sidecar=$(SIDECAR_IMG) init=$(INIT_IMG)
 	cd config/server && $(KUSTOMIZE) edit set image server=$(SERVER_IMG)
 endef
 define restore-images
@@ -160,7 +164,7 @@ kind-create: kind ## Create a local kind cluster.
 
 .PHONY: kind-load
 kind-load: kind docker-build ## Build the images and load them into the kind cluster.
-	$(KIND) load docker-image $(CONTROLLER_IMG) $(SERVER_IMG) $(SIDECAR_IMG) --name $(KIND_CLUSTER)
+	$(KIND) load docker-image $(CONTROLLER_IMG) $(SERVER_IMG) $(SIDECAR_IMG) $(INIT_IMG) --name $(KIND_CLUSTER)
 
 .PHONY: kind-delete
 kind-delete: kind ## Delete the local kind cluster.

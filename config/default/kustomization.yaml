@@ -12,3 +12,4 @@ resources:
   - ../rbac
   - ../manager
   - ../server
+  - ../webhook

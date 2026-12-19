@@ -1,0 +1,97 @@
+# The controller maintains the caBundle of these webhooks.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: kap-sidecar-injector
+webhooks:
+  # Pods of managed agents carry the kap.dev/agent label. Injection fails
+  # closed: such pods are not created while the webhook is unavailable.
+  - name: managed.sidecar.kap.dev
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    reinvocationPolicy: IfNeeded
+    timeoutSeconds: 10
+    clientConfig:
+      service:
+        name: kap-webhook
+        namespace: system
+        path: /mutate-pods
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: ["kube-system", "kap-system"]
+    objectSelector:
+      matchExpressions:
+        - key: kap.dev/agent
+          operator: Exists
+  # Pods of attached agents are matched by the agents' selectors in namespaces
+  # labeled kap.dev/injection=enabled.
+  - name: attached.sidecar.kap.dev
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    reinvocationPolicy: IfNeeded
+    timeoutSeconds: 10
+    clientConfig:
+      service:
+        name: kap-webhook
+        namespace: system
+        path: /mutate-pods
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+    namespaceSelector:
+      matchExpressions:
+        - key: kap.dev/injection
+          operator: In
+          values: ["enabled"]
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: ["kube-system", "kap-system"]
+    objectSelector:
+      matchExpressions:
+        - key: kap.dev/agent
+          operator: DoesNotExist
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: kap-pod-validator
+webhooks:
+  - name: pods.validation.kap.dev
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    timeoutSeconds: 10
+    clientConfig:
+      service:
+        name: kap-webhook
+        namespace: system
+        path: /validate-pods
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["pods/ephemeralcontainers"]
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: ["kube-system", "kap-system"]
+    objectSelector:
+      matchExpressions:
+        - key: kap.dev/agent
+          operator: Exists

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -33,6 +34,10 @@ type Inbound struct {
 	ProtocolTimeout time.Duration
 	// HandshakeTimeout bounds the time to receive request headers.
 	HandshakeTimeout time.Duration
+	// ReservedPorts are the sidecar's own ports. Inbound connections to them
+	// are refused, so that clients outside the pod cannot reach the explicit
+	// proxy, which acts with the agent's credentials, through the relay.
+	ReservedPorts []uint16
 }
 
 func (in *Inbound) defaults() {
@@ -85,7 +90,7 @@ func (in *Inbound) agentAddress(dst netip.AddrPort) string {
 
 func (in *Inbound) handle(ctx context.Context, raw net.Conn, httpConns *connListener) {
 	dst, err := in.Destination(raw)
-	if err != nil {
+	if err != nil || slices.Contains(in.ReservedPorts, dst.Port()) {
 		_ = raw.Close()
 		return
 	}
