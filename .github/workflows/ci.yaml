@@ -60,6 +60,8 @@ jobs:
         run: make verify-generated
       - name: Render install manifests
         run: make build-installer
+      - name: Build binaries and kubectl plugin archives
+        run: make build plugin-dist
 
   test:
     name: Unit and integration tests

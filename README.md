@@ -76,7 +76,8 @@ flowchart LR
 | OpenTelemetry export | Planned |
 | Fleet inventory and blast-radius analysis | Planned |
 | Correlation of eBPF runtime events with runs | Planned |
-| Web console and `kubectl` plugin | Planned |
+| `kubectl kap` plugin: run timelines, run stop, suspend, quarantine, audit export and verification | Available |
+| Web console | Planned |
 
 ## Quick start
 

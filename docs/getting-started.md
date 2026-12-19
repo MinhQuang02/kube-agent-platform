@@ -165,14 +165,20 @@ kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platfo
 kubectl get runs.records.kap.dev
 ```
 
-Each run lists its steps, denials, tokens and cost. Read the steps of a run
-through its agent:
+Each run lists its steps, denials, tokens and cost. With the
+[`kubectl kap` plugin](reference/kubectl-plugin.md) installed, show the
+timeline of a run and verify the audit chain of its agent:
 
 ```sh
-kubectl get --raw "/apis/records.kap.dev/v1alpha1/namespaces/default/agents/<agent>/runs/<run ID>"
+go install github.com/MinhQuang02/kube-agent-platform/cmd/kubectl-kap@latest
+kubectl kap runs
+kubectl kap runs show <run ID>
+kubectl kap audit verify fetcher
 ```
 
-See the [records API reference](reference/api.md).
+The egress connection to `example.com` appears as a denied step, and the audit
+chain verifies once the server signed its next checkpoint, within five
+minutes. See the [records API reference](reference/api.md).
 
 ## Clean up
 

@@ -97,6 +97,21 @@ build: ## Build binaries into bin/.
 	for c in controller server sidecar init; do \
 		CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(LOCALBIN)/kap-$$c ./cmd/$$c || exit 1; \
 	done
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(LOCALBIN)/kubectl-kap ./cmd/kubectl-kap
+
+PLUGIN_PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
+
+.PHONY: plugin-dist
+plugin-dist: ## Build the kubectl plugin archives for all platforms into dist/.
+	mkdir -p dist
+	for p in $(PLUGIN_PLATFORMS); do \
+		os=$${p%/*}; arch=$${p#*/}; ext=""; [ "$$os" = windows ] && ext=.exe; \
+		dir=$$(mktemp -d); \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" -o $$dir/kubectl-kap$$ext ./cmd/kubectl-kap || exit 1; \
+		cp LICENSE $$dir/; \
+		tar -C $$dir -czf dist/kubectl-kap_$${os}_$${arch}.tar.gz kubectl-kap$$ext LICENSE || exit 1; \
+		rm -rf $$dir; \
+	done
 
 .PHONY: run
 run: manifests ## Run the controller against the current kubectl context.
