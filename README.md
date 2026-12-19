@@ -72,7 +72,7 @@ flowchart LR
 | Daily, weekly and monthly budgets per team or agent, enforced with leases | Available |
 | Prometheus metrics, alerting rules and Grafana dashboards for the fleet, each agent and the platform | Available |
 | Service level objectives per agent, with generated burn rate alerts | Available |
-| Flight recorder: every run and step recorded in PostgreSQL, readable with `kubectl get runs.records.kap.dev` through an aggregated API | Available |
+| Flight recorder: every run and step recorded in PostgreSQL, readable with `kubectl get runs.records.kap.dev` and `kubectl get steps.records.kap.dev` through an aggregated API | Available |
 | Tamper-evident audit log: per-agent hash chains with signed checkpoints, exportable for verification | Available |
 | OpenTelemetry traces of every run, following the generative AI semantic conventions and joining callers' traces | Available |
 | Fleet inventory: every agent's declaration, state and activity over the last 24 hours and 7 days, with `kubectl get agentsummaries` | Available |

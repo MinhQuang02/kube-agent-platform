@@ -48,8 +48,10 @@ type Options struct {
 	// Recorder receives the step events reported by sidecars. Event reports
 	// are rejected if it is nil.
 	Recorder Recorder
-	// Runs serves recorded runs to users; nil if recording is not configured.
-	Runs RunStore
+	// Runs and Steps serve recorded runs and steps to users; nil if recording
+	// is not configured.
+	Runs  RunStore
+	Steps StepStore
 	// Ledger allocates budget leases; nil if the server has no database, in
 	// which case enforced budgets block model calls.
 	Ledger Ledger
@@ -159,6 +161,7 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 			Access:       &AccessAuthorizer{Reviews: o.AccessReviews},
 			Agents:       mgr.GetClient(),
 			Runs:         o.Runs,
+			Steps:        o.Steps,
 			Audit:        o.Audit,
 			Fleet:        o.Fleet,
 			AccessUse:    o.AccessUse,

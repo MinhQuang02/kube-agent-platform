@@ -62,6 +62,9 @@ type UserAuthenticator interface {
 //	GET /namespaces/{namespace}/agents/{agent}/runs        get agents/runs
 //	GET /namespaces/{namespace}/agents/{agent}/runs/{run}  get agents/runs
 //	GET /namespaces/{namespace}/agents/{agent}/audit       get agents/audit
+//	GET /steps                                             list steps (all namespaces)
+//	GET /namespaces/{namespace}/steps                      list steps
+//	GET /namespaces/{namespace}/agents/{agent}/steps       get agents/steps
 //	GET /agentsummaries                                    list agentsummaries
 //	GET /namespaces/{namespace}/agentsummaries             list agentsummaries
 //	GET /namespaces/{namespace}/agentsummaries/{name}      get agentsummaries
@@ -73,9 +76,10 @@ type RecordsAPI struct {
 	Access *AccessAuthorizer
 	// Agents reads the platform's objects, governed pods and RBAC objects.
 	Agents client.Reader
-	// Runs, Audit, Fleet and AccessUse are nil if recording is not
+	// Runs, Steps, Audit, Fleet and AccessUse are nil if recording is not
 	// configured.
 	Runs      RunStore
+	Steps     StepStore
 	Audit     AuditStore
 	Fleet     FleetStore
 	AccessUse AccessStore
@@ -97,6 +101,9 @@ func (a *RecordsAPI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/agents/{agent}/runs", a.listRuns)
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/agents/{agent}/runs/{run}", a.getRun)
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/agents/{agent}/audit", a.auditChain)
+	mux.HandleFunc("GET "+p+"/"+resourceSteps, a.listSteps)
+	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceSteps, a.listSteps)
+	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/agents/{agent}/"+subresourceSteps, a.listSteps)
 	mux.HandleFunc("GET "+p+"/"+resourceSummaries, a.listSummaries)
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceSummaries, a.listSummaries)
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceSummaries+"/{name}", a.getSummary)
@@ -139,6 +146,8 @@ func (a *RecordsAPI) resources(w http.ResponseWriter, _ *http.Request) {
 			{Name: resourceAgents + "/" + subresourceAud, Namespaced: true, Kind: "AuditChain", Verbs: []string{"get"}},
 			{Name: resourceSummaries, SingularName: "agentsummary", Namespaced: true, Kind: "AgentSummary", Verbs: []string{"get", "list"}},
 			{Name: resourceAccesses, SingularName: "agentaccess", Namespaced: true, Kind: "AgentAccess", Verbs: []string{"get", "list"}},
+			{Name: resourceSteps, SingularName: "step", Namespaced: true, Kind: "Step", Verbs: []string{"list"}},
+			{Name: resourceAgents + "/" + subresourceSteps, Namespaced: true, Kind: "StepList", Verbs: []string{"get"}},
 		},
 	})
 }
@@ -269,14 +278,10 @@ func (a *RecordsAPI) listRuns(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if v := q.Get("since"); v != "" {
-		since, err := time.Parse(time.RFC3339, v)
+		since, err := a.parseSince(v)
 		if err != nil {
-			d, derr := time.ParseDuration(v)
-			if derr != nil || d <= 0 {
-				writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, "since must be an RFC 3339 time or a positive duration")
-				return
-			}
-			since = a.now().Add(-d)
+			writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, err.Error())
+			return
 		}
 		query.Since = since
 	}

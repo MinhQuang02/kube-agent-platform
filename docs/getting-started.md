@@ -173,6 +173,7 @@ timeline of a run and verify the audit chain of its agent:
 go install github.com/MinhQuang02/kube-agent-platform/cmd/kubectl-kap@latest
 kubectl kap runs
 kubectl kap runs show <run ID>
+kubectl kap steps --denied
 kubectl kap audit verify fetcher
 ```
 

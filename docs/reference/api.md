@@ -27,6 +27,9 @@ configured with ordinary RBAC rules on the resources of the
 | List the runs of all namespaces | `list` on `runs`, cluster-wide | a ClusterRoleBinding |
 | Read a run by its ID, without steps | `get` on `runs` | `view`, `edit`, `admin` |
 | List the runs of an agent, read a run with its steps | `get` on `agents/runs` for the agent | `view`, `edit`, `admin` |
+| List the steps of a namespace | `list` on `steps` in the namespace | `view`, `edit`, `admin` |
+| List the steps of all namespaces | `list` on `steps`, cluster-wide | a ClusterRoleBinding |
+| List the steps of an agent | `get` on `agents/steps` for the agent | `view`, `edit`, `admin` |
 | Export an audit chain | `get` on `agents/audit` for the agent | `edit`, `admin` |
 | List or read agent summaries | `list` or `get` on `agentsummaries` | `view`, `edit`, `admin` |
 | List or read access graphs | `list` or `get` on `agentaccesses` | `edit`, `admin` |
@@ -118,6 +121,49 @@ agent; steps have the fields of the sidecar's step events, see the
 also include the process executions, network connections and file accesses
 observed in the run's pod, and `summary.runtimeEvents` counts them; `steps`
 and the other counts cover governed requests only.
+
+### Step
+
+A `Step` is one recorded step of an agent: a model call, tool call or egress
+connection with its policy decision, the end of a run, or a runtime event. Its
+name is the step ID, its creation timestamp the time of the step, and it
+carries the agent in the `kap.dev/agent` label. `step` holds the fields of
+the recorded step, which the [sidecar reference](sidecar.md) and the
+[runtime events reference](runtime-events.md) describe.
+
+```json
+{
+  "apiVersion": "records.kap.dev/v1alpha1",
+  "kind": "Step",
+  "metadata": {
+    "name": "01JFW3K8Q4ZP6D2N7Y5T0C9B1A",
+    "namespace": "team-a",
+    "creationTimestamp": "2026-12-19T10:00:03Z",
+    "labels": {"kap.dev/agent": "triage"}
+  },
+  "step": {
+    "id": "01JFW3K8Q4ZP6D2N7Y5T0C9B1A",
+    "time": "2026-12-19T10:00:03.324Z",
+    "kind": "Egress",
+    "namespace": "team-a",
+    "agent": "triage",
+    "mode": "Service",
+    "runId": "run-7f3a9c2e1b4d6a80",
+    "pod": "triage-7d9c5-x2kqp",
+    "host": "pypi.org",
+    "port": 443,
+    "decision": {
+      "allowed": false,
+      "source": "Capability",
+      "reason": "egress to host \"pypi.org\" is not granted to the agent"
+    }
+  }
+}
+```
+
+Unlike the steps of a run, which belong to one execution, steps can be listed
+across runs, pods and agents: the runtime events of service agents, which
+belong to no run, are read this way.
 
 ### AuditChain
 
@@ -302,6 +348,37 @@ Returns a `Run`. Through its agent, the run includes its steps in the order
 they happened; the `limit` query parameter caps their number (1 to 1000,
 default 1000). By run ID alone, as `kubectl get runs.records.kap.dev <run ID>`
 requests it, the run has no steps.
+
+### List steps
+
+```text
+GET /namespaces/{namespace}/steps
+GET /steps
+GET /namespaces/{namespace}/agents/{agent}/steps
+```
+
+Returns a `StepList`, most recent first, or a Table when the `Accept` header
+asks for one.
+
+| Query parameter | Description |
+|---|---|
+| `labelSelector` | `kap.dev/agent=<agent>` selects the steps of one agent; no other selector is supported. |
+| `fieldSelector` | Any of `step.kind`, `step.runID`, `step.pod`, `step.decision.allowed` and `metadata.namespace`, with `=` or `==`. |
+| `since` | Excludes earlier steps: an RFC 3339 time or a duration such as `1h`. |
+| `limit` | Maximum number of steps, capped at 1000. Defaults to 1000. |
+| `continue` | Continues a list from the `metadata.continue` value of the previous page. |
+
+```sh
+kubectl get steps.records.kap.dev -n team-a --field-selector step.decision.allowed=false
+```
+
+```text
+NAME                         AGENT    KIND       TARGET                 DECISION                                     RUN                    AGE
+01JFW3K8Q4ZP6D2N7Y5T0C9B1A   triage   Egress     pypi.org:443           denied (Capability)                          run-7f3a9c2e1b4d6a80   5m
+01JFW3H2B7RM1X0F4E8V6S3D9K   triage   ToolCall   tickets/close_ticket   denied (Policy ticket-safety/no-bulk-close)  run-1c0d8e2f4a6b9375   9m
+```
+
+`-o wide` adds the pod of each step.
 
 ### Export an audit chain
 

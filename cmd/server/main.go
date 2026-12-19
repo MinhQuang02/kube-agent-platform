@@ -145,6 +145,7 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		// again, and metrics must not count it twice.
 		o.Recorder = server.Recorders{st, metrics}
 		o.Runs = st
+		o.Steps = st
 		o.Ledger = st
 		o.Metrics = ctrlmetrics.Registry
 		o.Audit = st

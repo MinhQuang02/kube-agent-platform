@@ -104,6 +104,15 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeTestJSON(w, http.StatusOK, list)
 	case "GET " + records + "/namespaces/team-a/runs/run-1":
 		writeTestJSON(w, http.StatusOK, run1())
+	case "GET " + records + "/namespaces/team-a/steps", "GET " + records + "/steps", "GET " + records + "/namespaces/team-a/agents/triage/steps":
+		list := recordsv1alpha1.StepList{TypeMeta: metav1.TypeMeta{Kind: "StepList", APIVersion: "records.kap.dev/v1alpha1"}}
+		denied := event.Step{ID: "s2", Time: started.Add(time.Second), Kind: event.KindToolCall, Namespace: "team-a", Agent: "triage",
+			RunID: "run-1", Server: "tickets", Tool: "close_ticket",
+			Decision: event.Decision{Source: policy.SourcePolicy, Policy: "ticket-safety", Rule: "no-bulk-close"}}
+		exec := event.Step{ID: "rt-1", Time: started, Kind: event.KindProcessExec, Namespace: "team-a", Agent: "triage",
+			Pod: "triage-abc", Decision: event.Decision{Allowed: true}, Process: &event.Process{Binary: "/usr/bin/git", Arguments: "clone repo"}}
+		list.Items = []recordsv1alpha1.Step{{Step: denied}, {Step: exec}}
+		writeTestJSON(w, http.StatusOK, list)
 	case "GET " + records + "/namespaces/team-a/agents/triage/runs/run-1":
 		run := run1()
 		run.Steps = []event.Step{
@@ -365,5 +374,43 @@ func TestPrintRunWithRuntimeEvents(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}
+	}
+}
+
+func TestListSteps(t *testing.T) {
+	api, kap := setup(t)
+	code, out, errOut := kap("steps", "--denied", "--kind", "ToolCall", "--run", "run-1", "--pod", "triage-abc", "--since", "1h")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		"AGENT    KIND          TARGET                    DECISION                                      RUN",
+		"triage   ToolCall      tickets/close_ticket      denied (Policy ticket-safety/no-bulk-close)   run-1",
+		"triage   ProcessExec   /usr/bin/git clone repo   observed                                      -",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	query := api.queries[0]
+	for _, want := range []string{records + "/namespaces/team-a/steps?", "step.decision.allowed%3Dfalse", "step.kind%3DToolCall",
+		"step.runID%3Drun-1", "step.pod%3Dtriage-abc", "since=1h", "limit=50"} {
+		if !strings.Contains(query, want) {
+			t.Errorf("query %s lacks %s", query, want)
+		}
+	}
+
+	if code, _, errOut := kap("steps", "--agent", "triage"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if q := api.queries[1]; !strings.Contains(q, records+"/namespaces/team-a/agents/triage/steps?") {
+		t.Errorf("agent query = %s", q)
+	}
+	_, out, _ = kap("steps", "-A", "--agent", "triage", "-o", "json")
+	if q := api.queries[2]; !strings.Contains(q, records+"/steps?") || !strings.Contains(q, "labelSelector=kap.dev%2Fagent%3Dtriage") {
+		t.Errorf("cluster query = %s", q)
+	}
+	if !strings.Contains(out, `"kind": "StepList"`) {
+		t.Errorf("JSON output:\n%s", out)
 	}
 }

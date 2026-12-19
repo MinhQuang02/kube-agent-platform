@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -280,22 +279,8 @@ func formatOffset(d time.Duration) string {
 }
 
 func stepTarget(st *event.Step) string {
-	switch st.Kind {
-	case event.KindModelCall:
-		return st.Provider + "/" + st.Model
-	case event.KindToolCall:
-		return st.Server + "/" + st.Tool
-	case event.KindEgress, event.KindNetworkConnect:
-		if st.Port != 0 {
-			return net.JoinHostPort(st.Host, strconv.Itoa(st.Port))
-		}
-		return st.Host
-	case event.KindProcessExec:
-		if st.Process != nil {
-			return truncateText(strings.TrimSpace(st.Process.Binary+" "+st.Process.Arguments), maxTargetWidth)
-		}
-	case event.KindFileAccess:
-		return st.Path
+	if t := st.Target(); t != "" {
+		return truncateText(t, maxTargetWidth)
 	}
 	return "-"
 }
@@ -311,26 +296,10 @@ func truncateText(s string, n int) string {
 }
 
 func stepDecision(st *event.Step) string {
-	if st.Kind == event.KindRunEnded {
-		return "-"
+	if o := st.Outcome(); o != "" {
+		return o
 	}
-	if st.Kind.IsRuntime() {
-		return "observed"
-	}
-	d := st.Decision
-	if d.Allowed {
-		return "allowed"
-	}
-	by := []string{string(d.Source)}
-	switch {
-	case d.Policy != "":
-		by = append(by, d.Policy+"/"+d.Rule)
-	case d.Limit != "":
-		by = append(by, d.Limit)
-	case d.Budget != "":
-		by = append(by, d.Budget)
-	}
-	return "denied (" + strings.Join(by, " ") + ")"
+	return "-"
 }
 
 func stepDetails(st *event.Step) string {
