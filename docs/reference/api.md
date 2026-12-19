@@ -1,14 +1,15 @@
 # Records API reference
 
-The server serves the recorded runs and the audit chains of agents as the
-aggregated API `records.kap.dev/v1alpha1`. Clients reach it through the
-Kubernetes API server, with the same credentials they use for kubectl. Runs are
-recorded only if the server is connected to a database; see
-[Recording runs](#recording-runs).
+The server serves the recorded runs and the audit chains of agents, and
+summaries of the fleet of agents, as the aggregated API
+`records.kap.dev/v1alpha1`. Clients reach it through the Kubernetes API server,
+with the same credentials they use for kubectl. Runs are recorded only if the
+server is connected to a database; see [Recording runs](#recording-runs).
 
 ```sh
 kubectl get runs.records.kap.dev -n team-a
 kubectl get --raw /apis/records.kap.dev/v1alpha1/namespaces/team-a/agents/triage/runs/run-7f3a9c2e1b4d6a80
+kubectl get agentsummaries -A
 ```
 
 ## Authentication and authorization
@@ -26,6 +27,7 @@ configured with ordinary RBAC rules on the resources of the
 | Read a run by its ID, without steps | `get` on `runs` | `view`, `edit`, `admin` |
 | List the runs of an agent, read a run with its steps | `get` on `agents/runs` for the agent | `view`, `edit`, `admin` |
 | Export an audit chain | `get` on `agents/audit` for the agent | `edit`, `admin` |
+| List or read agent summaries | `list` or `get` on `agentsummaries` | `view`, `edit`, `admin` |
 
 To grant access to the runs of one agent only:
 
@@ -146,6 +148,54 @@ name.
 }
 ```
 
+### AgentSummary
+
+An `AgentSummary` describes an agent of the fleet: what it is, what it is
+granted, its state and its recent activity. Its name, namespace, labels,
+generation and creation time are the agent's, so the summaries of a namespace
+are the namespace's agents.
+
+```json
+{
+  "apiVersion": "records.kap.dev/v1alpha1",
+  "kind": "AgentSummary",
+  "metadata": {
+    "name": "support-assistant",
+    "namespace": "team-support",
+    "labels": { "tier": "production" },
+    "generation": 4,
+    "creationTimestamp": "2026-12-01T09:00:00Z"
+  },
+  "owner": "team-support",
+  "description": "Answers customer questions using the ticket knowledge base.",
+  "mode": "Service",
+  "workload": "Managed",
+  "state": "Active",
+  "ready": true,
+  "pods": 2,
+  "models": ["openai/gpt-5-mini"],
+  "tools": ["tickets/search_tickets", "tickets/get_ticket"],
+  "slos": ["availability", "latency", "run-cost"],
+  "lastActivityTime": "2026-12-19T10:41:07.512Z",
+  "last24Hours": {
+    "runsEnded": 1840, "steps": 6124, "modelCalls": 4410, "toolCalls": 1714,
+    "egressConnections": 0, "denials": 12,
+    "inputTokens": 5210400, "outputTokens": 602310, "costMicros": 3984120
+  },
+  "last7Days": { "runsEnded": 12015, "...": "..." }
+}
+```
+
+| Field | Description |
+|---|---|
+| `workload` | `Managed` when the platform runs the agent's pods from a template, `Attached` when it governs existing pods. |
+| `state` | `Active`, `Suspended` or `Quarantined`. A quarantined agent is reported as `Quarantined` even if it is also suspended. |
+| `ready`, `pods` | The agent's `Ready` condition and its number of running governed pods. |
+| `models`, `tools` | Granted models as `provider/model` and tools as `server/tool`. The second part is a glob pattern; `*` grants all models of the provider or all tools of the server. |
+| `hosts`, `slos` | Hosts the agent may connect to directly, and the names of its SLOs. |
+| `lastActivityTime` | Time of the agent's most recent recorded step within the retention period. |
+| `last24Hours`, `last7Days` | Totals of the agent's recorded steps over the last 24 and 168 hours, in whole hours including the current one. `runsEnded` counts the runs that reported their end, `denials` the requests that were denied, and `costMicros` the cost of model calls in millionths of a US dollar. Absent when recording is not configured. |
+
 ## Endpoints
 
 Paths are relative to `/apis/records.kap.dev/v1alpha1`.
@@ -228,6 +278,33 @@ To verify an export:
 4. Check that the latest checkpoint attests the last record, or that the
    records after it are recent enough to be covered by the next checkpoint.
 
+### List and read agent summaries
+
+```text
+GET /namespaces/{namespace}/agentsummaries
+GET /agentsummaries
+GET /namespaces/{namespace}/agentsummaries/{agent}
+```
+
+Returns an `AgentSummaryList` ordered by namespace and name, or one
+`AgentSummary`. kubectl lists them as a table with the owner, mode, state,
+pods, and the runs, denials and cost of the last 24 hours:
+
+```text
+$ kubectl get agentsummaries -n team-support
+NAME                OWNER          MODE      STATE    PODS   RUNS/24H   DENIALS/24H   COST/24H   LAST ACTIVITY   AGE
+support-assistant   team-support   Service   Active   2      1840       12            $3.98412   4s              18d
+```
+
+| Query parameter | Description |
+|---|---|
+| `labelSelector` | Selects agents by their labels, with the full label selector syntax. |
+| `fieldSelector` | `metadata.name` and `metadata.namespace`; no other field is supported. |
+| `limit` | Maximum number of summaries, capped at 500. Defaults to 500. |
+| `continue` | Continues a list from the `metadata.continue` value of the previous page. |
+
+Summaries are served without recording, with their activity fields absent.
+
 ### Errors
 
 Errors are returned as Kubernetes `Status` objects:
@@ -237,7 +314,7 @@ Errors are returned as Kubernetes `Status` objects:
 | `400` | `BadRequest` | Invalid namespace, agent name or query parameter. |
 | `401` | `Unauthorized` | The request did not come through the Kubernetes API server. |
 | `403` | `Forbidden` | The user lacks the required permission. |
-| `404` | `NotFound` | The run is not recorded. |
+| `404` | `NotFound` | The run is not recorded, or the agent does not exist. |
 | `405` | `MethodNotAllowed` | The API is read-only and does not support watches. |
 | `410` | `Expired` | The `continue` token is invalid; restart the list. |
 | `503` | `ServiceUnavailable` | Recording is not configured, or the database or the Kubernetes API is unavailable. |
@@ -255,8 +332,10 @@ kubectl -n kap-system rollout restart deployment/kap-server
 ```
 
 The server creates its tables on startup and migrates them on upgrades. Steps
-are stored in daily partitions; partitions, runs and audit records older than
-the retention period, 30 days by default (`--retention`), are deleted hourly.
+are stored in daily partitions, and the activity of every agent is totaled per
+hour as steps are recorded. Partitions, runs, hourly activity and audit records
+older than the retention period, 30 days by default (`--retention`), are
+deleted hourly.
 Audit checkpoints are signed every five minutes (`--audit-checkpoint-interval`).
 
 For development and evaluation, `config/postgres` deploys a single PostgreSQL

@@ -42,7 +42,7 @@ flowchart TB
 | Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | Available |
 | Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | Available |
 | Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | Available |
-| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them as the aggregated `records.kap.dev` API; exports runs as OpenTelemetry traces; allocates budget leases from its ledger; chains recorded steps into a signed audit log | Available |
+| Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events, exposes agent metrics, records runs and serves them, with summaries of the fleet, as the aggregated `records.kap.dev` API; exports runs as OpenTelemetry traces; allocates budget leases from its ledger; chains recorded steps into a signed audit log | Available |
 | `kubectl kap` plugin | Run lists and timelines, run stop, suspend and quarantine, audit export and verification | Available |
 | Web console | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
 
@@ -208,7 +208,11 @@ step counts by kind, denials, tokens and cost. Steps are stored in daily
 partitions that are dropped after the retention period, and steps carry IDs, so
 a batch that a sidecar delivers again after a failure is recorded once.
 
-Users read runs and audit chains through the aggregated API
+Recording also totals the steps of every agent per hour, in the same
+transaction, so that fleet summaries of the last 24 hours and 7 days read a few
+hundred rows per agent instead of aggregating runs or steps.
+
+Users read runs, audit chains and agent summaries through the aggregated API
 `records.kap.dev/v1alpha1`, which the server registers with the Kubernetes API
 server's aggregation layer. The API server authenticates users with any of its
 methods and proxies their requests with their identity, which the server

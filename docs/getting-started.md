@@ -178,7 +178,16 @@ kubectl kap audit verify fetcher
 
 The egress connection to `example.com` appears as a denied step, and the audit
 chain verifies once the server signed its next checkpoint, within five
-minutes. See the [records API reference](reference/api.md).
+minutes.
+
+The agent summaries show every agent of the namespace with its state and its
+activity over the last 24 hours:
+
+```sh
+kubectl get agentsummaries
+```
+
+See the [records API reference](reference/api.md).
 
 ## Clean up
 
