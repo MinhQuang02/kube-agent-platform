@@ -9,9 +9,14 @@ and egress connections that the sidecar governs. See
 
 ## Requirements
 
-- Tetragon 1.0 or later with its default JSON export to
-  `/var/run/cilium/tetragon/tetragon.log`, as the Tetragon Helm chart
-  configures it, and pod association enabled (the default).
+- Tetragon 1.0 or later with its JSON export enabled and pod association
+  (the defaults of its Helm chart). The node agent reads
+  `/var/log/tetragon/tetragon.log`, the export file of current Tetragon
+  releases. If Tetragon writes another file, as older releases do with
+  `/var/run/cilium/tetragon/tetragon.log`, change the `tetragon-export`
+  volume and the `--export-file` flag of the `kap-node-agent` DaemonSet; the
+  `export-filename` key of Tetragon's `tetragon-config` ConfigMap names the
+  file.
 - The platform's server connected to PostgreSQL, so that steps are recorded.
 
 ## Installation
@@ -135,7 +140,7 @@ these limits are dropped and counted in `kap_node_agent_events_dropped_total`.
 
 | Flag | Default | Description |
 |---|---|---|
-| `--export-file` | `/var/run/cilium/tetragon/tetragon.log` | Tetragon's JSON export file. The agent follows it across rotations. |
+| `--export-file` | `/var/log/tetragon/tetragon.log` | Tetragon's JSON export file. The agent follows it across rotations. |
 | `--from-start` | `false` | Read the export file from its beginning at startup rather than from its end. |
 | `--tracing-policy` | `kap-agent-runtime` | TracingPolicy whose network and file access events are reported. |
 | `--server-url` | `https://kap-server.kap-system.svc` | Base URL of the server. |
@@ -160,7 +165,7 @@ Its metrics:
 - **No runtime events are recorded.** Check that the node agent runs on the
   node of the agent's pod and that its log shows no delivery errors
   (`kubectl -n kap-node logs daemonset/kap-node-agent`), that Tetragon writes
-  `/var/run/cilium/tetragon/tetragon.log` on that node, and that
+  `/var/log/tetragon/tetragon.log` on that node, and that
   `kubectl get tracingpolicy kap-agent-runtime` exists. `kap_node_agent_events_read_total`
   stays at zero if the export holds no events of governed pods.
 - **Exec events are recorded but no connections or file accesses.** The

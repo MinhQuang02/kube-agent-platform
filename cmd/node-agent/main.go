@@ -46,7 +46,7 @@ func run() error {
 		logLevel    string
 		showVer     bool
 	)
-	flag.StringVar(&follower.Path, "export-file", "/var/run/cilium/tetragon/tetragon.log", "Tetragon's JSON export file.")
+	flag.StringVar(&follower.Path, "export-file", "/var/log/tetragon/tetragon.log", "Tetragon's JSON export file.")
 	flag.BoolVar(&follower.FromStart, "from-start", false,
 		"Read the export file from its beginning rather than from its end at startup.")
 	flag.StringVar(&parser.PolicyName, "tracing-policy", "kap-agent-runtime",

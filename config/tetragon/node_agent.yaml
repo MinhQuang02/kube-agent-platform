@@ -29,7 +29,7 @@ spec:
         - name: node-agent
           image: node-agent:latest
           args:
-            - --export-file=/var/run/cilium/tetragon/tetragon.log
+            - --export-file=/var/log/tetragon/tetragon.log
             - --server-url=https://kap-server.kap-system.svc
             - --ca-configmap=kap-system/kap-server-ca
             - --token-file=/var/run/secrets/kap.dev/token
@@ -59,7 +59,7 @@ spec:
               memory: 128Mi
           volumeMounts:
             - name: tetragon-export
-              mountPath: /var/run/cilium/tetragon
+              mountPath: /var/log/tetragon
               readOnly: true
             - name: kap-token
               mountPath: /var/run/secrets/kap.dev
@@ -67,7 +67,7 @@ spec:
       volumes:
         - name: tetragon-export
           hostPath:
-            path: /var/run/cilium/tetragon
+            path: /var/log/tetragon
             type: DirectoryOrCreate
         # Authenticates the agent to the server, which accepts runtime events
         # from this service account for pods on the agent's own node.
