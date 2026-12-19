@@ -148,7 +148,7 @@ the recorded step, which the [sidecar reference](sidecar.md) and the
     "namespace": "team-a",
     "agent": "triage",
     "mode": "Service",
-    "runId": "run-7f3a9c2e1b4d6a80",
+    "runID": "run-7f3a9c2e1b4d6a80",
     "pod": "triage-7d9c5-x2kqp",
     "host": "pypi.org",
     "port": 443,
@@ -156,7 +156,8 @@ the recorded step, which the [sidecar reference](sidecar.md) and the
       "allowed": false,
       "source": "Capability",
       "reason": "egress to host \"pypi.org\" is not granted to the agent"
-    }
+    },
+    "durationMs": 0
   }
 }
 ```
