@@ -62,6 +62,10 @@ func (c *sessionCodec) encode(s *session) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// A session that does not fit in a cookie is refused before it is sealed.
+	if len(plain) > maxCookieValue {
+		return "", errTokenTooLarge
+	}
 	nonce := make([]byte, c.aead.NonceSize(), c.aead.NonceSize()+len(plain)+c.aead.Overhead())
 	if _, err := rand.Read(nonce); err != nil {
 		return "", err
