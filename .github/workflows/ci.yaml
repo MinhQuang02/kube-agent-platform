@@ -120,6 +120,15 @@ jobs:
           push: false
           cache-from: type=gha,scope=controller
           cache-to: type=gha,mode=max,scope=controller
+      - name: Build multi-architecture server image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: BINARY=server
+          push: false
+          cache-from: type=gha,scope=server
+          cache-to: type=gha,mode=max,scope=server
       - name: Build multi-architecture sidecar image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -136,6 +145,7 @@ jobs:
     needs: [lint, test]
     env:
       CONTROLLER_IMG: ghcr.io/minhquang02/kap-controller:e2e
+      SERVER_IMG: ghcr.io/minhquang02/kap-server:e2e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,16 +162,25 @@ jobs:
           tags: ${{ env.CONTROLLER_IMG }}
           load: true
           cache-from: type=gha,scope=controller
+      - name: Build server image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-args: BINARY=server
+          tags: ${{ env.SERVER_IMG }}
+          load: true
+          cache-from: type=gha,scope=server
       - name: Create kind cluster
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: kap-e2e
-      - name: Load image into kind
-        run: kind load docker-image "$CONTROLLER_IMG" --name kap-e2e
+      - name: Load images into kind
+        run: kind load docker-image "$CONTROLLER_IMG" "$SERVER_IMG" --name kap-e2e
       - name: Deploy platform
         run: |
-          make deploy CONTROLLER_IMG="$CONTROLLER_IMG"
+          make deploy CONTROLLER_IMG="$CONTROLLER_IMG" SERVER_IMG="$SERVER_IMG"
           kubectl -n kap-system rollout status deployment/kap-controller --timeout=180s
+          kubectl -n kap-system rollout status deployment/kap-server --timeout=180s
       - name: Run end-to-end tests
         run: make test-e2e
       - name: Collect diagnostics
@@ -170,4 +189,6 @@ jobs:
           kubectl get pods -A -o wide
           kubectl -n kap-system describe deployment kap-controller
           kubectl -n kap-system logs deployment/kap-controller --tail=500
+          kubectl -n kap-system describe deployment kap-server
+          kubectl -n kap-system logs deployment/kap-server --tail=200
           kubectl get agents,agenttasks,agentpolicies -A -o yaml

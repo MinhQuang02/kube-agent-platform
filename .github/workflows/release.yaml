@@ -17,7 +17,7 @@ jobs:
       id-token: write
     strategy:
       matrix:
-        component: [controller, sidecar]
+        component: [controller, server, sidecar]
     env:
       IMAGE: ghcr.io/minhquang02/kap-${{ matrix.component }}
     steps:
@@ -74,7 +74,9 @@ jobs:
         env:
           VERSION: ${{ github.ref_name }}
         run: |
-          make build-installer CONTROLLER_IMG="ghcr.io/minhquang02/kap-controller:${VERSION#v}"
+          make build-installer \
+            CONTROLLER_IMG="ghcr.io/minhquang02/kap-controller:${VERSION#v}" \
+            SERVER_IMG="ghcr.io/minhquang02/kap-server:${VERSION#v}"
           cp config/crd/bases/*.yaml dist/
           (cd dist && sha256sum -- *.yaml > checksums.txt)
       - name: Publish release

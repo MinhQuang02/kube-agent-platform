@@ -109,10 +109,21 @@ speaks first, is then authorized by its destination address.
 
 The sidecar enforces a configuration bundle: the Agent and the AgentPolicies,
 ModelProviders and ToolServers that apply to it, the referenced credentials and
-the IDs of stopped runs. The bundle is read from `--bundle-file` as JSON or YAML
-and reloaded whenever the file changes. A bundle that fails to compile is
-rejected and the previous configuration stays in force; the error is reported in
-`/status`.
+the IDs of stopped runs. It obtains the bundle from one of two sources:
+
+- **Server** (`--server-url`): the sidecar long-polls the platform server and
+  authenticates with the projected service account token in `--token-file`,
+  which must be issued for the `kap-server` audience. The server's certificate
+  is verified with the certificate authority in `--server-ca-file` or the
+  `KAP_SERVER_CA` environment variable. When the server is unreachable, the
+  last bundle stays in force and the sidecar reconnects with exponential
+  backoff.
+- **File** (`--bundle-file`): the bundle is read as JSON or YAML and reloaded
+  whenever the file changes. This source suits development and environments
+  without the server.
+
+A bundle that fails to compile is rejected and the previous configuration stays
+in force; the error is reported in `/status`.
 
 ```yaml
 version: "42"
@@ -135,7 +146,10 @@ stoppedRuns:
 
 | Flag | Default | Description |
 |---|---|---|
-| `--bundle-file` | `$KAP_BUNDLE_FILE` | Path of the configuration bundle. |
+| `--server-url` | `$KAP_SERVER_URL` | Base URL of the platform server. |
+| `--server-ca-file` | `$KAP_SERVER_CA_FILE` | Certificate authority of the server; defaults to the PEM in `$KAP_SERVER_CA`, then to the system roots. |
+| `--token-file` | `/var/run/secrets/kap.dev/token` | Projected service account token for the server. |
+| `--bundle-file` | `$KAP_BUNDLE_FILE` | Path of a configuration bundle, used instead of the server. |
 | `--proxy-address` | `127.0.0.1:15000` | Address of the explicit proxy. |
 | `--outbound-address` | `127.0.0.1:15001` | Outbound interception address; empty disables it. |
 | `--inbound-address` | `:15006` | Inbound interception address; empty disables it. |

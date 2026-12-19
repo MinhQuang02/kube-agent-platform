@@ -20,6 +20,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
 	"github.com/MinhQuang02/kube-agent-platform/internal/controller"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
@@ -32,6 +33,8 @@ func main() {
 		secureMetrics        bool
 		enableHTTP2          bool
 		enableLeaderElection bool
+		namespace            string
+		serverService        string
 	)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8443",
 		"The address the metrics endpoint binds to. Use 0 to disable the metrics endpoint.")
@@ -42,6 +45,9 @@ func main() {
 		"Enable leader election to ensure only one active controller manager.")
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
 		"Enable HTTP/2 for the metrics server. Disabled by default to mitigate HTTP/2 stream reset attacks.")
+	flag.StringVar(&namespace, "namespace", envOr("POD_NAMESPACE", "kap-system"),
+		"Namespace of the platform's components, where certificates are stored.")
+	flag.StringVar(&serverService, "server-service", "kap-server", "Name of the server's Service.")
 	opts := zap.Options{}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
@@ -125,6 +131,16 @@ func main() {
 		}
 	}
 
+	rotator := &controller.CertificateRotator{Certs: &certs.Manager{
+		Client:    c,
+		Namespace: namespace,
+		DNSNames:  controller.ServiceDNSNames(serverService, namespace),
+	}}
+	if err := mgr.Add(rotator); err != nil {
+		log.Error(err, "unable to set up certificate rotation")
+		os.Exit(1)
+	}
+
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		log.Error(err, "unable to set up health check")
 		os.Exit(1)
@@ -139,4 +155,11 @@ func main() {
 		log.Error(err, "problem running manager")
 		os.Exit(1)
 	}
+}
+
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
 }
