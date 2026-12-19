@@ -200,7 +200,7 @@ func (m *Manager) Admit(ctx context.Context) *Denial {
 
 	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
 	defer cancel()
-	m.renew(ctx, pending)
+	m.renew(ctx, pending, func(st *state, now time.Time) bool { return !st.available(now) })
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -271,19 +271,21 @@ func (m *Manager) Run(ctx context.Context) {
 		m.mu.Unlock()
 		if len(due) > 0 {
 			rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			m.renew(rctx, due)
+			m.renew(rctx, due, (*state).needsRenewal)
 			cancel()
 		}
 	}
 }
 
-// renew claims new leases for the named budgets. Concurrent renewals of a
-// budget wait for the one in flight.
-func (m *Manager) renew(ctx context.Context, names []string) {
+// renew claims new leases for the named budgets that are still due when the
+// lock is taken: another renewal may have completed since the caller checked.
+// Concurrent renewals of a budget wait for the one in flight.
+func (m *Manager) renew(ctx context.Context, names []string, due func(*state, time.Time) bool) {
 	m.mu.Lock()
 	var claims []Claim
 	var waits []chan struct{}
 	done := make(chan struct{})
+	now := m.now()
 	for _, name := range names {
 		st := m.budgets[name]
 		if st == nil {
@@ -291,6 +293,9 @@ func (m *Manager) renew(ctx context.Context, names []string) {
 		}
 		if st.renewing != nil {
 			waits = append(waits, st.renewing)
+			continue
+		}
+		if !due(st, now) {
 			continue
 		}
 		st.renewing = done
