@@ -1,0 +1,103 @@
+# Threat model
+
+This page describes what Kube Agent Platform (KAP) protects, against whom, how,
+and which risks remain. It covers the platform as installed from
+`config/default`, with the optional Tetragon integration where noted.
+
+## Assets
+
+| Asset | Why it matters |
+|---|---|
+| Model provider and tool server credentials | Grant spending and access on behalf of the organization |
+| Data reachable by agents: tools, hosts, Kubernetes resources | The target of exfiltration and of destructive actions |
+| Budgets | Bound the cost of runaway or abused agents |
+| Recorded runs, steps and the audit chain | The evidence of what agents did |
+| The platform's control: policies, quarantine, run stop | Must keep working while an agent misbehaves |
+
+## Trust boundaries
+
+```mermaid
+flowchart LR
+    subgraph pod [Agent pod]
+        agent[Agent containers<br/>untrusted]
+        sidecar[kap-sidecar<br/>trusted]
+    end
+    users[Users<br/>Kubernetes RBAC] --> kube[(Kubernetes API)]
+    kube --> controller[Controller]
+    kube --> server[Server]
+    sidecar <-- "projected token, TLS" --> server
+    agent -- "all traffic" --> sidecar
+    sidecar --> external[Providers, tools, hosts]
+```
+
+- **Agent containers are untrusted.** Their code may be buggy, manipulated by
+  prompt injection through the data it reads, or written by an attacker.
+- **The sidecar, the init container, the controller, the server and the node
+  agent are trusted.** They run the platform's images, which the validating
+  webhook pins.
+- **Users are authorized by Kubernetes RBAC.** Platform resources, records and
+  incident actions are Kubernetes resources and subresources; the web console
+  acts with each user's own credential.
+- **Cluster administrators, nodes and the container runtime are trusted.** An
+  attacker with node or cluster-admin access is out of scope.
+
+## Threats and mitigations
+
+### A compromised or manipulated agent
+
+| Threat | Mitigation |
+|---|---|
+| Calls a model, tool or host it was not granted | Capabilities deny by default; every request passes the sidecar, which authorizes it against the Agent's grants and the guardrail policies |
+| Reaches the network around the sidecar over TCP | `kap-init` redirects all outbound TCP of the pod to the sidecar |
+| Reaches the network over UDP, ICMP or TCP to other DNS servers | `kap-init` rejects every outbound packet that is not redirected, except DNS to the pod's nameservers |
+| Sends raw frames with packet sockets | The injector drops `NET_RAW` from agent containers; the validating webhook rejects containers that keep it |
+| Removes the redirection rules | The validating webhook rejects containers with `NET_ADMIN`, `SYS_ADMIN`, `BPF` or privileged mode, and pods on the host network |
+| Runs as the sidecar's user, whose traffic is not redirected | The validating webhook rejects containers that declare the sidecar's user ID; see the residual risks for images that set it themselves |
+| Inspects or signals the sidecar | The validating webhook rejects shared process namespaces, `SYS_PTRACE`, and ephemeral containers that target the sidecar |
+| Steals provider or tool credentials | Agents never receive credentials: the sidecar adds them to forwarded requests. The token with which the sidecar authenticates to the server is mounted only into the sidecar, and the server answers only the pod's own sidecar |
+| Impersonates another agent toward the server | The server identifies sidecars by their projected service account token and the pod it names, and sets the agent of every report from that identity |
+| Exhausts budgets or loops | Run limits on steps, tool calls, tokens, cost and duration; loop detection; budgets enforced with leases |
+| Keeps acting during an incident | Run stop, suspend and quarantine; quarantine adds a NetworkPolicy that isolates the pod independently of the sidecar |
+| Executes unexpected programs or reads credential files | Recorded as runtime events with Tetragon, attributed to runs |
+| Reads Kubernetes secrets with its service account | Reported in the agent's access graph with `BroadGrant` findings; reduce the service account's RBAC permissions or disable token mounting |
+
+### Other actors
+
+| Threat | Mitigation |
+|---|---|
+| A user reads records or changes agents beyond their permissions | Records are served through the Kubernetes aggregation layer with SubjectAccessReviews; audit export requires `get` on `agents/audit`; the console has no permissions of its own |
+| A web page abuses a signed-in console user | Session cookies are `SameSite=Strict`; the console requires its own request header and rejects cross-site requests; a strict Content Security Policy applies |
+| Recorded steps are altered or deleted in the database | Each agent's steps form a hash chain whose head is signed every five minutes with a key the database does not hold; verification detects changed, missing and reordered records |
+| A sidecar reports false steps | Reports carry the verified agent and pod; a sidecar can report only for its own agent |
+| The server is unavailable | Sidecars keep enforcing the last configuration; budget leases bound the spending that proceeds without the server |
+
+## Residual risks
+
+- **DNS as a channel.** Pods resolve names through the cluster's resolvers,
+  which forward queries to upstream servers. A compromised agent can encode
+  data in the names it resolves. Restrict upstream resolution in the cluster's
+  DNS configuration if this matters.
+- **Allowed hosts as channels.** Egress is authorized by host name without TLS
+  interception. Anything an agent may send to an allowed host, model provider
+  or tool server can carry data; grant hosts that accept arbitrary content,
+  such as paste or storage services, with care. Hosts behind a shared content
+  delivery network may accept requests for other domains inside a TLS session
+  whose server name is allowed.
+- **Images that run as the sidecar's user.** Redirection exempts the sidecar's
+  user ID, `15337`. An image whose `USER` is `15337` and that is deployed
+  without a `runAsUser` in the pod spec bypasses the redirection. Use images
+  that run as another user, or set `runAsUser` on agent containers.
+- **Excluded destinations.** Destinations excluded with
+  `--sidecar-exclude-outbound-ports` and `--sidecar-exclude-outbound-cidrs` are
+  not governed.
+- **Unrestricted pod security.** `kap-init` needs `NET_ADMIN`, so namespaces of
+  governed pods cannot enforce the `baseline` Pod Security Standard. Admission
+  policies other than the platform's should still restrict agent containers.
+- **Ungoverned workloads.** Only pods of Agents are governed. Pods that run
+  agents without an Agent resource are not.
+- **Sandbox escape.** Containers share the node's kernel unless the Agent uses a
+  sandboxed runtime class such as gVisor or Kata Containers.
+
+## Reporting vulnerabilities
+
+Report vulnerabilities privately as described in [SECURITY.md](../../SECURITY.md).

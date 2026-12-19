@@ -2,7 +2,8 @@
 // receiver for end-to-end tests. The model server accepts only requests that
 // carry the expected API key, so a successful call through the sidecar proves
 // that the platform injected the credential. The receiver logs every span it
-// receives as a JSON line.
+// receives as a JSON line. A sink on port 9999 logs every UDP datagram and TCP
+// connection it receives, for tests of traffic that must not leave a pod.
 package main
 
 import (
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -61,6 +63,7 @@ func main() {
 			req.Model, usage)
 	})
 	mux.HandleFunc("POST /v1/traces", receiveTraces)
+	go sink(":9999")
 	srv := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }
@@ -130,4 +133,34 @@ func value(v *commonv1.AnyValue) string {
 		return fmt.Sprint(x.BoolValue)
 	}
 	return v.String()
+}
+
+// sink logs the datagrams and connections received on addr.
+func sink(addr string) {
+	pc, err := net.ListenPacket("udp", addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			_, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			log.Printf("sink: udp datagram from %s", from)
+		}
+	}()
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for {
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		log.Printf("sink: tcp connection from %s", conn.RemoteAddr())
+		_ = conn.Close()
+	}
 }

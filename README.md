@@ -153,6 +153,7 @@ spec:
 - [Getting started](docs/getting-started.md)
 - [Concepts](docs/concepts.md)
 - [Architecture](docs/architecture.md)
+- [Threat model](docs/security/threat-model.md)
 - [Policy reference](docs/reference/policy.md)
 - [Web console reference](docs/reference/console.md)
 - [Architecture decision records](docs/adr/README.md)

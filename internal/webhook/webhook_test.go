@@ -200,6 +200,11 @@ func TestInjectManagedPod(t *testing.T) {
 	if envOf(&pod.Spec.InitContainers[2])["KAP_PROXY_URL"] != ProxyURL {
 		t.Error("user init container lacks the proxy environment")
 	}
+	for _, c := range []*corev1.Container{&pod.Spec.Containers[0], &pod.Spec.InitContainers[2]} {
+		if !dropsCapability(c, "NET_RAW") {
+			t.Errorf("container %s keeps NET_RAW: %+v", c.Name, c.SecurityContext)
+		}
+	}
 
 	vols := map[string]corev1.Volume{}
 	for _, v := range pod.Spec.Volumes {
@@ -220,6 +225,24 @@ func TestInjectManagedPod(t *testing.T) {
 	again, _ := mutate(t, i, "team-a", pod)
 	if len(again.Spec.InitContainers) != 3 || len(again.Spec.Volumes) != 3 {
 		t.Errorf("second injection changed the pod: %d init containers, %d volumes", len(again.Spec.InitContainers), len(again.Spec.Volumes))
+	}
+	if drop := again.Spec.Containers[0].SecurityContext.Capabilities.Drop; len(drop) != 1 {
+		t.Errorf("second injection dropped capabilities again: %v", drop)
+	}
+}
+
+func TestDropRawSockets(t *testing.T) {
+	for _, drop := range [][]corev1.Capability{{"ALL"}, {"all"}, {"CAP_NET_RAW"}, {"NET_RAW"}} {
+		c := &corev1.Container{SecurityContext: &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Drop: drop}}}
+		dropRawSockets(c)
+		if len(c.SecurityContext.Capabilities.Drop) != 1 {
+			t.Errorf("drop %v became %v", drop, c.SecurityContext.Capabilities.Drop)
+		}
+	}
+	c := &corev1.Container{SecurityContext: &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"MKNOD"}}}}
+	dropRawSockets(c)
+	if got := c.SecurityContext.Capabilities.Drop; len(got) != 2 || got[1] != "NET_RAW" {
+		t.Errorf("drop = %v", got)
 	}
 }
 
@@ -302,6 +325,7 @@ func TestValidator(t *testing.T) {
 		{"NET_ADMIN", func(p *corev1.Pod) {
 			p.Spec.Containers[0].SecurityContext = &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Add: []corev1.Capability{"NET_ADMIN"}}}
 		}, "NET_ADMIN"},
+		{"raw sockets", func(p *corev1.Pod) { p.Spec.Containers[0].SecurityContext.Capabilities.Drop = nil }, "does not drop the NET_RAW capability"},
 		{"token mount", func(p *corev1.Pod) {
 			p.Spec.Containers[0].VolumeMounts = []corev1.VolumeMount{{Name: TokenVolumeName, MountPath: "/t"}}
 		}, "mounts the kap-token"},
@@ -338,6 +362,12 @@ func TestValidator(t *testing.T) {
 		t.Error("ephemeral container targeting the sidecar was admitted")
 	}
 	pod.Spec.EphemeralContainers[0].TargetContainerName = "agent"
+	if resp := v.Handle(context.Background(), request(t, "team-a", pod, admissionv1.Update, "ephemeralcontainers")); resp.Allowed ||
+		!strings.Contains(resp.Result.Message, "NET_RAW") {
+		t.Error("ephemeral container with raw sockets was admitted")
+	}
+	// As kubectl debug --profile=restricted creates it.
+	pod.Spec.EphemeralContainers[0].SecurityContext = &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}
 	if resp := v.Handle(context.Background(), request(t, "team-a", pod, admissionv1.Update, "ephemeralcontainers")); !resp.Allowed {
 		t.Errorf("harmless ephemeral container rejected: %s", resp.Result.Message)
 	}

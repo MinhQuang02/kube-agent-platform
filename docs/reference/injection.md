@@ -75,21 +75,41 @@ credential.
 
 - every outbound TCP connection to the sidecar's outbound listener, except
   connections of the sidecar's user, connections on the loopback interface,
-  and destinations excluded cluster-wide;
+  DNS connections to the pod's nameservers, and destinations excluded
+  cluster-wide;
 - every inbound TCP connection to the sidecar's inbound listener, except
   connections to the sidecar's admin port `15020` and ports listed in the pod
   annotation `kap.dev/exclude-inbound-ports`.
 
-Outbound connections to port 53 bypass the sidecar by default, so DNS over TCP
-keeps working. Cluster administrators change the cluster-wide exclusions with
-the controller flags `--sidecar-exclude-outbound-ports` and
-`--sidecar-exclude-outbound-cidrs`. Excluded destinations are not governed; use
-them only for infrastructure such as DNS or node-local services.
+It also rejects every other outbound packet of the pod's containers, so that
+nothing leaves the pod around the sidecar:
+
+| Outbound traffic of the pod's containers | Result |
+|---|---|
+| TCP connections | Redirected to the sidecar, which authorizes them as egress |
+| DNS over UDP and TCP to the nameservers of the pod's `/etc/resolv.conf` | Allowed |
+| Replies to inbound connections | Allowed |
+| Destinations excluded cluster-wide | Allowed |
+| Other UDP, such as DNS to other servers or QUIC | Rejected |
+| ICMP, such as `ping` | Rejected |
+
+The nameservers are the cluster DNS service, or the node-local DNS cache, for
+pods with the default `ClusterFirst` DNS policy. DNS queries remain a channel
+to the cluster's resolvers; see the [threat model](../security/threat-model.md).
+
+Cluster administrators exclude destinations with the controller flags
+`--sidecar-exclude-outbound-ports`, for TCP ports, and
+`--sidecar-exclude-outbound-cidrs`, for networks. Excluded destinations are not
+governed; use them only for infrastructure such as node-local services.
 
 `kap-init` uses the nftables backend of iptables when the kernel supports it
 and falls back to the legacy backend. IPv6 rules are installed alongside IPv4
 rules; failing to install them is an error only if the pod has a routable IPv6
 address.
+
+The injected pod drops the `NET_RAW` capability, which container runtimes
+grant by default, from every container that does not drop it already: raw and
+packet sockets would send frames that the redirection rules do not see.
 
 ## Pod requirements
 
@@ -100,10 +120,13 @@ them, if:
   namespace between its containers;
 - a container other than the platform's runs as user `15337`, is privileged,
   adds the `ALL`, `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`, `SYS_PTRACE` or `BPF`
-  capability, or mounts `kap-token` or `kap-xtables`;
+  capability, does not drop `NET_RAW`, or mounts `kap-token` or `kap-xtables`;
 - `kap-sidecar` or `kap-init` is missing, uses another image or command, or the
   sidecar does not run as user `15337`;
 - an ephemeral container targets `kap-sidecar`.
+
+Ephemeral containers must drop `NET_RAW` too: debug governed pods with
+`kubectl debug --profile=restricted`.
 
 Agent images that run as user `15337` without declaring it in the pod spec
 would bypass redirection and must not be used.

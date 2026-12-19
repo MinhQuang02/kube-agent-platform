@@ -89,8 +89,8 @@ func main() {
 	flag.StringVar(&o.sidecarImage, "sidecar-image", os.Getenv("KAP_SIDECAR_IMAGE"), "Image of the injected sidecar.")
 	flag.StringVar(&o.initImage, "init-image", os.Getenv("KAP_INIT_IMAGE"), "Image of the injected traffic redirection init container.")
 	flag.StringVar(&o.pullPolicy, "sidecar-image-pull-policy", string(corev1.PullIfNotPresent), "Pull policy of the injected images.")
-	flag.StringVar(&o.excludePorts, "sidecar-exclude-outbound-ports", "53",
-		"Comma-separated outbound ports that bypass the sidecar in every pod.")
+	flag.StringVar(&o.excludePorts, "sidecar-exclude-outbound-ports", "",
+		"Comma-separated outbound TCP ports that bypass the sidecar in every pod. DNS to the pod's nameservers always does.")
 	flag.StringVar(&o.excludeCIDRs, "sidecar-exclude-outbound-cidrs", "",
 		"Comma-separated destination networks that bypass the sidecar in every pod.")
 	flag.StringVar(&o.sidecarLogLevel, "sidecar-log-level", "info", "Log level of injected sidecars.")

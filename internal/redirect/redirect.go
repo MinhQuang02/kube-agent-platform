@@ -1,5 +1,5 @@
 // Package redirect installs the iptables rules that redirect a pod's TCP
-// traffic to its sidecar.
+// traffic to its sidecar and reject the traffic that would bypass it.
 package redirect
 
 import (
@@ -32,6 +32,9 @@ type Config struct {
 	ExcludeOutboundPorts []int
 	// ExcludeOutboundCIDRs are destination networks that bypass the sidecar.
 	ExcludeOutboundCIDRs []netip.Prefix
+	// Nameservers are the pod's DNS servers, which it reaches directly on
+	// port 53 over UDP and TCP.
+	Nameservers []netip.Addr
 }
 
 // Chain names.
@@ -40,6 +43,7 @@ const (
 	chainInboundRedirect = "KAP_INBOUND_REDIRECT"
 	chainOutbound        = "KAP_OUTPUT"
 	chainRedirect        = "KAP_REDIRECT"
+	chainEgress          = "KAP_EGRESS"
 )
 
 // Validate checks the configuration.
@@ -65,12 +69,18 @@ func (c *Config) Validate() error {
 func validPort(p int) bool { return p > 0 && p < 65536 }
 
 // Rules returns the input of iptables-restore (ipv6 false) or ip6tables-restore
-// (ipv6 true) for the nat table.
+// (ipv6 true) for the nat and filter tables.
 //
-// Outbound TCP connections are redirected to the outbound port, except those of
-// the sidecar's user, those on the loopback interface, and excluded
-// destinations. Inbound TCP connections are redirected to the inbound port,
-// except excluded ports.
+// In the nat table, outbound TCP connections are redirected to the outbound
+// port, except those of the sidecar's user, those on the loopback interface,
+// DNS connections to the pod's nameservers, and excluded destinations. Inbound
+// TCP connections are redirected to the inbound port, except excluded ports.
+//
+// In the filter table, every other outbound packet of the pod's containers is
+// rejected: UDP and ICMP, and TCP that was not redirected. Only the sidecar's
+// user, the loopback interface, redirected connections, DNS to the
+// nameservers, excluded destinations, replies to established connections and
+// packets the kernel sends without a socket pass.
 func Rules(c *Config, ipv6 bool) string {
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
@@ -95,17 +105,87 @@ func Rules(c *Config, ipv6 bool) string {
 	line("-A OUTPUT -p tcp -j %s", chainOutbound)
 	line("-A %s -m owner --uid-owner %d -j RETURN", chainOutbound, c.ProxyUID)
 	line("-A %s -o lo -j RETURN", chainOutbound)
-	for _, cidr := range c.ExcludeOutboundCIDRs {
-		if cidr.Addr().Is6() == ipv6 {
-			line("-A %s -d %s -j RETURN", chainOutbound, cidr.Masked())
-		}
+	nameservers := c.nameservers(ipv6)
+	for _, ns := range nameservers {
+		line("-A %s -d %s -p tcp --dport 53 -j RETURN", chainOutbound, ns)
+	}
+	cidrs := c.cidrs(ipv6)
+	for _, cidr := range cidrs {
+		line("-A %s -d %s -j RETURN", chainOutbound, cidr)
 	}
 	for _, p := range sortedPorts(c.ExcludeOutboundPorts) {
 		line("-A %s -p tcp --dport %d -j RETURN", chainOutbound, p)
 	}
 	line("-A %s -j %s", chainOutbound, chainRedirect)
 	line("COMMIT")
+
+	line("*filter")
+	for _, chain := range []string{"INPUT", "FORWARD", "OUTPUT"} {
+		line(":%s ACCEPT [0:0]", chain)
+	}
+	line(":%s - [0:0]", chainEgress)
+	line("-A OUTPUT -j %s", chainEgress)
+	line("-A %s -m owner --uid-owner %d -j RETURN", chainEgress, c.ProxyUID)
+	line("-A %s -o lo -j RETURN", chainEgress)
+	// Redirected connections still carry their original output interface in
+	// this hook; the nat table marked them as destination-translated.
+	line("-A %s -p tcp -m conntrack --ctstate DNAT -j RETURN", chainEgress)
+	line("-A %s -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN", chainEgress)
+	// Packets without a socket are the kernel's own, such as neighbor
+	// discovery and resets; containers cannot send them without NET_RAW.
+	line("-A %s -m owner ! --socket-exists -j RETURN", chainEgress)
+	for _, ns := range nameservers {
+		line("-A %s -d %s -p udp --dport 53 -j RETURN", chainEgress, ns)
+		line("-A %s -d %s -p tcp --dport 53 -j RETURN", chainEgress, ns)
+	}
+	for _, cidr := range cidrs {
+		line("-A %s -d %s -j RETURN", chainEgress, cidr)
+	}
+	for _, p := range sortedPorts(c.ExcludeOutboundPorts) {
+		line("-A %s -p tcp --dport %d -j RETURN", chainEgress, p)
+	}
+	line("-A %s -j REJECT", chainEgress)
+	line("COMMIT")
 	return b.String()
+}
+
+// nameservers returns the nameservers of an address family as host prefixes.
+func (c *Config) nameservers(ipv6 bool) []netip.Prefix {
+	var out []netip.Prefix
+	for _, ns := range c.Nameservers {
+		ns = ns.Unmap()
+		if ns.Is6() == ipv6 && !slices.Contains(out, netip.PrefixFrom(ns, ns.BitLen())) {
+			out = append(out, netip.PrefixFrom(ns, ns.BitLen()))
+		}
+	}
+	return out
+}
+
+// cidrs returns the excluded networks of an address family.
+func (c *Config) cidrs(ipv6 bool) []netip.Prefix {
+	var out []netip.Prefix
+	for _, cidr := range c.ExcludeOutboundCIDRs {
+		if cidr.Addr().Is6() == ipv6 {
+			out = append(out, cidr.Masked())
+		}
+	}
+	return out
+}
+
+// ParseResolvConf returns the nameservers of a resolv.conf file.
+func ParseResolvConf(data string) []netip.Addr {
+	var out []netip.Addr
+	for line := range strings.SplitSeq(data, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "nameserver" {
+			continue
+		}
+		// Link-local IPv6 nameservers carry a zone, which iptables does not accept.
+		if addr, err := netip.ParseAddr(fields[1]); err == nil && addr.Zone() == "" {
+			out = append(out, addr)
+		}
+	}
+	return out
 }
 
 func sortedPorts(ports []int) []int {
