@@ -158,6 +158,14 @@ func TestMetrics(t *testing.T) {
 			Decision: event.Decision{Allowed: false, Source: "Capability"},
 		},
 		{
+			Kind: event.KindModelCall, Namespace: "team-a", Agent: "triage", Provider: "openai", Model: "gpt",
+			Decision: event.Decision{Allowed: true}, StatusCode: 503, DurationMS: 10,
+		},
+		{
+			Kind: event.KindToolCall, Namespace: "team-a", Agent: "triage", Server: "tickets", Tool: "get",
+			Decision: event.Decision{Allowed: true}, Error: "connection refused", DurationMS: 5,
+		},
+		{
 			Kind: event.KindRunEnded, Namespace: "team-a", Agent: "triage",
 			RunUsage: &event.RunUsage{Steps: 4, CostMicros: 3000},
 		},
@@ -171,9 +179,9 @@ func TestMetrics(t *testing.T) {
 		labels []string
 		want   float64
 	}{
-		{m.steps, []string{"team-a", "triage", "ModelCall", "allowed"}, 2},
+		{m.steps, []string{"team-a", "triage", "ModelCall", "allowed"}, 3},
 		{m.steps, []string{"team-a", "triage", "ToolCall", "denied"}, 1},
-		{m.steps, []string{"team-a", "triage", "ToolCall", "allowed"}, 1},
+		{m.steps, []string{"team-a", "triage", "ToolCall", "allowed"}, 2},
 		{m.steps, []string{"team-a", "triage", "Egress", "denied"}, 1},
 		{m.denials, []string{"team-a", "triage", "ToolCall", "Policy"}, 1},
 		{m.denials, []string{"team-a", "triage", "Egress", "Capability"}, 1},
@@ -183,6 +191,8 @@ func TestMetrics(t *testing.T) {
 		{m.cost, []string{"team-a", "triage", "openai", "gpt"}, 0.003},
 		{m.toolErrors, []string{"team-a", "triage", "tickets", "get"}, 1},
 		{m.runs, []string{"team-a", "triage"}, 1},
+		{m.stepErrors, []string{"team-a", "triage", "ModelCall"}, 1},
+		{m.stepErrors, []string{"team-a", "triage", "ToolCall"}, 1},
 	} {
 		vec, ok := tt.metric.(*prometheus.CounterVec)
 		if !ok {

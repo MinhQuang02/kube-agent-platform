@@ -64,6 +64,7 @@ type options struct {
 	excludeCIDRs     string
 	sidecarLogLevel  string
 	certSyncInterval time.Duration
+	ruleLabels       string
 }
 
 func main() {
@@ -94,6 +95,8 @@ func main() {
 		"Comma-separated destination networks that bypass the sidecar in every pod.")
 	flag.StringVar(&o.sidecarLogLevel, "sidecar-log-level", "info", "Log level of injected sidecars.")
 	flag.DurationVar(&o.certSyncInterval, "certificate-sync-interval", time.Hour, "How often certificates are checked and distributed.")
+	flag.StringVar(&o.ruleLabels, "prometheus-rule-labels", "",
+		"Comma-separated key=value labels added to the PrometheusRules generated for SLOs, to match the rule selector of Prometheus.")
 	zapOpts := zap.Options{}
 	zapOpts.BindFlags(flag.CommandLine)
 	flag.Parse()
@@ -158,12 +161,16 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
+	ruleLabels, err := controller.ParseLabels(o.ruleLabels)
+	if err != nil {
+		return fmt.Errorf("--prometheus-rule-labels: %w", err)
+	}
 	c := mgr.GetClient()
 	setups := []struct {
 		name  string
 		setup func(ctrl.Manager) error
 	}{
-		{"Agent", (&controller.AgentReconciler{Client: c}).SetupWithManager},
+		{"Agent", (&controller.AgentReconciler{Client: c, RuleLabels: ruleLabels}).SetupWithManager},
 		{"AgentTask", (&controller.AgentTaskReconciler{Client: c}).SetupWithManager},
 		{"ModelProvider", (&controller.ModelProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},
 		{"ToolServer", (&controller.ToolServerReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},

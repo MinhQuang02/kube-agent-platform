@@ -38,7 +38,7 @@ flowchart TB
 
 | Component | Responsibility | Status |
 |---|---|---|
-| Controller manager | Reconciles the custom resources: agent workloads and identities, task Jobs, quarantine NetworkPolicies, status of providers, tool servers, policies and budgets; issues and renews the platform's certificates | Available |
+| Controller manager | Reconciles the custom resources: agent workloads and identities, task Jobs, quarantine NetworkPolicies, status of providers, tool servers, policies and budgets; Prometheus rules of agent SLOs; issues and renews the platform's certificates | Available |
 | Admission webhooks | Inject the data plane into agent pods and reject pods that could bypass it | Available |
 | Sidecar (`kap-sidecar`) | Intercepts model, tool and egress traffic; authorizes requests; enforces run limits; accounts tokens and cost; emits step events | Available |
 | Init container (`kap-init`) | Redirects the pod's TCP traffic to the sidecar with iptables | Available |
@@ -250,8 +250,14 @@ trace and span IDs are derived from the run and step IDs, so all server
 replicas produce consistent traces. See the [tracing reference](reference/tracing.md)
 and [ADR 0013](adr/0013-run-traces.md).
 
-In addition, the server will derive alerting rules from SLOs declared per
-agent.
+### Service level objectives
+
+Agents declare SLOs over the indicators that the server's metrics provide:
+availability and latency of model and tool calls, denials, tool errors and run
+cost. The controller turns them into a PrometheusRule in the agent's namespace
+with error ratio and error budget recording rules and multi-window,
+multi-burn-rate alerts. See the [SLO reference](reference/slos.md) and
+[ADR 0014](adr/0014-slo-rules.md).
 
 By default only metadata is recorded: models, tools, token counts, decisions and
 timings. Recording of prompts, completions and tool arguments is enabled per

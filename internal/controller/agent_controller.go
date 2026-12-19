@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -27,10 +29,18 @@ import (
 
 // AgentReconciler reconciles Agent objects. For managed agents it maintains the
 // agent's ServiceAccount and the Deployment or CronJob that runs it. For every
-// agent it maintains the quarantine NetworkPolicy and reports the governed pods.
+// agent it maintains the quarantine NetworkPolicy, the PrometheusRule of its
+// SLOs, and reports the governed pods.
 type AgentReconciler struct {
 	client.Client
+	// RuleLabels are added to the PrometheusRules of SLOs, so that the
+	// Prometheus instance's rule selector selects them.
+	RuleLabels map[string]string
 }
+
+// sloRetryInterval is how often agents with SLOs are reconciled while the
+// PrometheusRule API is not available.
+const sloRetryInterval = 10 * time.Minute
 
 // +kubebuilder:rbac:groups=kap.dev,resources=agents,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=kap.dev,resources=agents/status,verbs=get;update;patch
@@ -40,6 +50,7 @@ type AgentReconciler struct {
 // +kubebuilder:rbac:groups="",resources=serviceaccounts,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=monitoring.coreos.com,resources=prometheusrules,verbs=get;create;update;patch;delete
 
 // Reconcile brings the resources of an Agent to the desired state.
 func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -54,14 +65,24 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 
 	original := agent.DeepCopy()
 	reconcileErr := r.reconcileResources(ctx, agent)
+	slo, sloErr := r.reconcileSLOs(ctx, agent)
 	missing, refErr := r.missingReferences(ctx, agent)
 	pods, podErr := r.countPods(ctx, agent)
 
 	r.computeStatus(agent, reconcileErr, missing, pods)
-	if err := r.Status().Patch(ctx, agent, client.MergeFrom(original)); err != nil && !apierrors.IsNotFound(err) {
-		return ctrl.Result{}, errors.Join(reconcileErr, fmt.Errorf("updating status: %w", err))
+	if slo != nil {
+		setCondition(&agent.Status.Conditions, agent.Generation, kapv1alpha1.ConditionSLORulesReady, slo.ready, slo.reason, slo.message)
+	} else if sloErr == nil {
+		meta.RemoveStatusCondition(&agent.Status.Conditions, kapv1alpha1.ConditionSLORulesReady)
 	}
-	return ctrl.Result{}, errors.Join(reconcileErr, refErr, podErr)
+	if err := r.Status().Patch(ctx, agent, client.MergeFrom(original)); err != nil && !apierrors.IsNotFound(err) {
+		return ctrl.Result{}, errors.Join(reconcileErr, sloErr, fmt.Errorf("updating status: %w", err))
+	}
+	var result ctrl.Result
+	if slo != nil && slo.retry {
+		result.RequeueAfter = sloRetryInterval
+	}
+	return result, errors.Join(reconcileErr, sloErr, refErr, podErr)
 }
 
 func (r *AgentReconciler) reconcileResources(ctx context.Context, agent *kapv1alpha1.Agent) error {

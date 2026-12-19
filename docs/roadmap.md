@@ -35,7 +35,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Tamper-evident audit log with signed checkpoints and verification
 - [x] OpenTelemetry export following the generative AI semantic conventions
 - [x] Prometheus metrics and alerting rules derived from step events
-- [ ] SLOs declared per agent
+- [x] SLOs declared per agent
 
 ## Milestone 4: Fleet visibility
 

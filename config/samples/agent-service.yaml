@@ -30,3 +30,15 @@ spec:
     maxDuration: 2m
     loopDetection:
       maxIdenticalToolCalls: 3
+  slos:
+    - name: availability
+      indicator: Availability
+      target: "99.5"
+    - name: latency
+      indicator: Latency
+      target: "95"
+      threshold: 10s
+    - name: run-cost
+      indicator: RunCost
+      target: "99"
+      threshold: "0.5"

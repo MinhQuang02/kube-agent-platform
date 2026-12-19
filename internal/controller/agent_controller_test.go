@@ -242,6 +242,31 @@ func TestAgentValidation(t *testing.T) {
 		{"invalid egress host", func(a *kapv1alpha1.Agent) {
 			a.Spec.Egress = &kapv1alpha1.EgressSpec{AllowedHosts: []string{"https://example.com"}}
 		}},
+		{"SLO target of 100", func(a *kapv1alpha1.Agent) {
+			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{{Name: "a", Indicator: kapv1alpha1.SLIDenials, Target: "100"}}
+		}},
+		{"SLO target of 0", func(a *kapv1alpha1.Agent) {
+			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{{Name: "a", Indicator: kapv1alpha1.SLIDenials, Target: "0.0"}}
+		}},
+		{"latency SLO without threshold", func(a *kapv1alpha1.Agent) {
+			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{{Name: "a", Indicator: kapv1alpha1.SLILatency, Target: "99"}}
+		}},
+		{"latency SLO threshold between buckets", func(a *kapv1alpha1.Agent) {
+			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{{Name: "a", Indicator: kapv1alpha1.SLILatency, Target: "99", Threshold: "3s"}}
+		}},
+		{"threshold on an availability SLO", func(a *kapv1alpha1.Agent) {
+			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{{Name: "a", Indicator: kapv1alpha1.SLIAvailability, Target: "99", Threshold: "1s"}}
+		}},
+		{"operation on a denials SLO", func(a *kapv1alpha1.Agent) {
+			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{{Name: "a", Indicator: kapv1alpha1.SLIDenials, Target: "99",
+				Operation: kapv1alpha1.StepKindToolCall}}
+		}},
+		{"duplicate SLO names", func(a *kapv1alpha1.Agent) {
+			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{
+				{Name: "a", Indicator: kapv1alpha1.SLIDenials, Target: "99"},
+				{Name: "a", Indicator: kapv1alpha1.SLIToolErrors, Target: "99"},
+			}
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

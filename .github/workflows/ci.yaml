@@ -92,6 +92,8 @@ jobs:
           KAP_REQUIRE_ENVTEST: "1"
           KAP_TEST_DATABASE_URL: postgres://kap:kap@localhost:5432/kap?sslmode=disable
         run: make test
+      - name: Test generated Prometheus rules
+        run: make test-rules
       - name: Summarize coverage
         run: |
           {

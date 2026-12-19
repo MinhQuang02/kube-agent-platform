@@ -17,6 +17,7 @@ type Metrics struct {
 	tokens       *prometheus.CounterVec
 	cost         *prometheus.CounterVec
 	toolErrors   *prometheus.CounterVec
+	stepErrors   *prometheus.CounterVec
 	runs         *prometheus.CounterVec
 	runCost      *prometheus.HistogramVec
 	runSteps     *prometheus.HistogramVec
@@ -53,6 +54,10 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name: "kap_tool_call_errors_total",
 			Help: "Tool calls whose result reported an error.",
 		}, with("server", "tool")),
+		stepErrors: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "kap_step_errors_total",
+			Help: "Allowed model and tool calls that failed upstream with a server error or a connection failure.",
+		}, with("kind")),
 		runs: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "kap_runs_completed_total",
 			Help: "Completed runs that made at least one governed request.",
@@ -72,7 +77,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Help: "Time of the most recent step event of an agent.",
 		}, agent),
 	}
-	reg.MustRegister(m.steps, m.denials, m.duration, m.tokens, m.cost, m.toolErrors, m.runs, m.runCost, m.runSteps, m.eventsLatest)
+	reg.MustRegister(m.steps, m.denials, m.duration, m.tokens, m.cost, m.toolErrors, m.stepErrors, m.runs, m.runCost, m.runSteps, m.eventsLatest)
 	return m
 }
 
@@ -105,6 +110,9 @@ func (m *Metrics) Record(_ context.Context, steps []event.Step) error {
 		m.steps.WithLabelValues(ns, agent, kind, decision).Inc()
 		if s.Decision.Allowed && s.Kind != event.KindEgress {
 			m.duration.WithLabelValues(ns, agent, kind).Observe(float64(s.DurationMS) / 1000)
+			if s.StatusCode >= 500 || (s.StatusCode == 0 && s.Error != "") {
+				m.stepErrors.WithLabelValues(ns, agent, kind).Inc()
+			}
 		}
 		if u := s.Usage; u != nil {
 			for typ, n := range map[string]int64{

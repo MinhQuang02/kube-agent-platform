@@ -42,6 +42,14 @@ An agent's pods come from exactly one of two sources:
 The `Ready`, `Suspended` and `Quarantined` conditions report these states, and
 `status.pods` reports the number of running governed pods.
 
+### Service level objectives
+
+`spec.slos` declares objectives for the agent, such as the proportion of model
+calls that succeed or complete within a latency, of requests that are not
+denied, or of runs that stay below a cost. With the Prometheus Operator, the
+controller generates recording rules and burn rate alerts for them; see the
+[SLO reference](reference/slos.md).
+
 ## Runs
 
 A **run** is a single execution of an agent: one request of a Service agent, one
