@@ -63,6 +63,11 @@ updates:
     commit-message:
       prefix: build
       include: scope
+    ignore:
+      # The Node.js type definitions follow the Node.js release the console
+      # builds with.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       web:
         patterns: ["*"]
