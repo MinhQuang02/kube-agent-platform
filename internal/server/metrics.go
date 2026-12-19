@@ -22,6 +22,7 @@ type Metrics struct {
 	runCost      *prometheus.HistogramVec
 	runSteps     *prometheus.HistogramVec
 	eventsLatest *prometheus.GaugeVec
+	runtime      *prometheus.CounterVec
 }
 
 // NewMetrics creates the metrics and registers them.
@@ -76,8 +77,13 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name: "kap_agent_last_event_timestamp_seconds",
 			Help: "Time of the most recent step event of an agent.",
 		}, agent),
+		runtime: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "kap_runtime_events_total",
+			Help: "Runtime events observed in the containers of agents by kind.",
+		}, with("kind")),
 	}
-	reg.MustRegister(m.steps, m.denials, m.duration, m.tokens, m.cost, m.toolErrors, m.stepErrors, m.runs, m.runCost, m.runSteps, m.eventsLatest)
+	reg.MustRegister(m.steps, m.denials, m.duration, m.tokens, m.cost, m.toolErrors, m.stepErrors, m.runs, m.runCost,
+		m.runSteps, m.eventsLatest, m.runtime)
 	return m
 }
 
@@ -92,6 +98,10 @@ func (m *Metrics) Record(_ context.Context, steps []event.Step) error {
 		}
 		m.eventsLatest.WithLabelValues(ns, agent).Set(float64(latest.Unix()))
 
+		if s.Kind.IsRuntime() {
+			m.runtime.WithLabelValues(ns, agent, string(s.Kind)).Inc()
+			continue
+		}
 		if s.Kind == event.KindRunEnded {
 			if u := s.RunUsage; u != nil {
 				m.runs.WithLabelValues(ns, agent).Inc()

@@ -75,6 +75,8 @@ type Run struct {
 	// CostMicros is the cost of the run's model calls in millionths of a US
 	// dollar.
 	CostMicros int64 `json:"costMicros"`
+	// RuntimeEvents counts the runtime events observed in the run's pod.
+	RuntimeEvents int64 `json:"runtimeEvents"`
 }
 
 // RunQuery selects runs, most recently started first.
@@ -351,45 +353,56 @@ INSERT INTO kap_inserted_steps SELECT * FROM inserted`
 // updateRunsSQL adds the inserted steps to the totals of their runs.
 const updateRunsSQL = `
 INSERT INTO kap_runs AS r (namespace, agent, run_id, mode, started_at, last_step_at, ended_at,
-    steps, model_calls, tool_calls, egress, denials, input_tokens, output_tokens, cost_micros)
+    steps, model_calls, tool_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events)
 SELECT namespace, agent, run_id,
     coalesce(max(data->>'mode'), ''),
     min(time),
     max(time),
     max(time) FILTER (WHERE kind = 'RunEnded'),
-    count(*) FILTER (WHERE kind <> 'RunEnded'),
+    count(*) FILTER (WHERE kind IN ` + governedKinds + `),
     count(*) FILTER (WHERE kind = 'ModelCall'),
     count(*) FILTER (WHERE kind = 'ToolCall'),
     count(*) FILTER (WHERE kind = 'Egress'),
-    count(*) FILTER (WHERE kind <> 'RunEnded' AND NOT allowed),
+    count(*) FILTER (WHERE kind IN ` + governedKinds + ` AND NOT allowed),
     coalesce(sum((data->'usage'->>'inputTokens')::bigint), 0),
     coalesce(sum((data->'usage'->>'outputTokens')::bigint), 0),
-    coalesce(sum((data->'usage'->>'costMicros')::bigint), 0)
+    coalesce(sum((data->'usage'->>'costMicros')::bigint), 0),
+    count(*) FILTER (WHERE kind IN ` + runtimeKinds + `)
 FROM kap_inserted_steps
 WHERE run_id <> ''
 GROUP BY namespace, agent, run_id
 ORDER BY namespace, agent, run_id
 ON CONFLICT (namespace, agent, run_id) DO UPDATE SET
-    mode          = CASE WHEN r.mode = '' THEN EXCLUDED.mode ELSE r.mode END,
-    started_at    = least(r.started_at, EXCLUDED.started_at),
-    last_step_at  = greatest(r.last_step_at, EXCLUDED.last_step_at),
-    ended_at      = greatest(r.ended_at, EXCLUDED.ended_at),
-    steps         = r.steps + EXCLUDED.steps,
-    model_calls   = r.model_calls + EXCLUDED.model_calls,
-    tool_calls    = r.tool_calls + EXCLUDED.tool_calls,
-    egress        = r.egress + EXCLUDED.egress,
-    denials       = r.denials + EXCLUDED.denials,
-    input_tokens  = r.input_tokens + EXCLUDED.input_tokens,
-    output_tokens = r.output_tokens + EXCLUDED.output_tokens,
-    cost_micros   = r.cost_micros + EXCLUDED.cost_micros`
+    mode           = CASE WHEN r.mode = '' THEN EXCLUDED.mode ELSE r.mode END,
+    started_at     = least(r.started_at, EXCLUDED.started_at),
+    last_step_at   = greatest(r.last_step_at, EXCLUDED.last_step_at),
+    ended_at       = greatest(r.ended_at, EXCLUDED.ended_at),
+    steps          = r.steps + EXCLUDED.steps,
+    model_calls    = r.model_calls + EXCLUDED.model_calls,
+    tool_calls     = r.tool_calls + EXCLUDED.tool_calls,
+    egress         = r.egress + EXCLUDED.egress,
+    denials        = r.denials + EXCLUDED.denials,
+    input_tokens   = r.input_tokens + EXCLUDED.input_tokens,
+    output_tokens  = r.output_tokens + EXCLUDED.output_tokens,
+    cost_micros    = r.cost_micros + EXCLUDED.cost_micros,
+    runtime_events = r.runtime_events + EXCLUDED.runtime_events`
+
+// governedKinds and runtimeKinds are SQL lists of the kinds of governed
+// requests and of runtime events. Only governed requests count as the steps
+// of a run.
+const (
+	governedKinds = `('ModelCall', 'ToolCall', 'Egress')`
+	runtimeKinds  = `('ProcessExec', 'NetworkConnect', 'FileAccess')`
+)
 
 const runColumns = `namespace, agent, run_id, mode, started_at, last_step_at, ended_at,
-    steps, model_calls, tool_calls, egress, denials, input_tokens, output_tokens, cost_micros`
+    steps, model_calls, tool_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events`
 
 func scanRun(row pgx.CollectableRow) (Run, error) {
 	var r Run
 	err := row.Scan(&r.Namespace, &r.Agent, &r.ID, &r.Mode, &r.StartedAt, &r.LastStepAt, &r.EndedAt,
-		&r.Steps, &r.ModelCalls, &r.ToolCalls, &r.Egress, &r.Denials, &r.InputTokens, &r.OutputTokens, &r.CostMicros)
+		&r.Steps, &r.ModelCalls, &r.ToolCalls, &r.Egress, &r.Denials, &r.InputTokens, &r.OutputTokens, &r.CostMicros,
+		&r.RuntimeEvents)
 	return r, err
 }
 

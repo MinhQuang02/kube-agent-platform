@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -41,6 +43,7 @@ func main() {
 		secureMetrics bool
 		logLevel      string
 		db            databaseOptions
+		nodeAgent     string
 	)
 	flag.StringVar(&o.Address, "address", ":8443", "Address of the HTTPS API.")
 	flag.StringVar(&o.CertFile, "tls-cert-file", "/etc/kap/tls/tls.crt", "Serving certificate.")
@@ -59,6 +62,8 @@ func main() {
 		"Period over which access graphs report the use of grants and denied requests.")
 	flag.DurationVar(&o.CheckpointInterval, "audit-checkpoint-interval", 5*time.Minute,
 		"How often the heads of the audit chains are signed.")
+	flag.StringVar(&nodeAgent, "node-agent-service-account", "kap-node/kap-node-agent",
+		"Service account, as namespace/name, of the node agents that report runtime events. Empty disables runtime events.")
 	flag.StringVar(&o.Namespace, "namespace", envOr("POD_NAMESPACE", "kap-system"), "Namespace of the platform.")
 	flag.StringVar(&logLevel, "log-level", "info", "Log level: debug, info, warn or error.")
 	flag.Parse()
@@ -70,6 +75,14 @@ func main() {
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	slog.SetDefault(log)
+	if nodeAgent != "" {
+		ns, name, ok := strings.Cut(nodeAgent, "/")
+		if !ok || ns == "" || name == "" {
+			log.Error("invalid node agent service account, expected namespace/name", "serviceAccount", nodeAgent)
+			os.Exit(1)
+		}
+		o.NodeAgent = types.NamespacedName{Namespace: ns, Name: name}
+	}
 	ctrl.SetLogger(logr.FromSlogHandler(log.Handler()))
 	o.Logger = log
 	log.Info("starting server", "version", version.String())

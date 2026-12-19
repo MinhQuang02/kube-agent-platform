@@ -77,6 +77,11 @@ TIME     KIND       TARGET                DECISION                              
 +3.900s  RunEnded   -                     -
 ```
 
+On clusters that record [runtime events](runtime-events.md), the timeline of a
+task or scheduled run also shows the `ProcessExec`, `NetworkConnect` and
+`FileAccess` events of its pod with the decision `observed`, and the summary
+counts them as runtime events.
+
 ### `kubectl kap runs stop RUN_ID`
 
 Stops a run by annotating its agent with `stop.kap.dev/<run ID>`. The sidecars

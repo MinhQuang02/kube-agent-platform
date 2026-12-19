@@ -333,3 +333,37 @@ func TestErrorsAndVersion(t *testing.T) {
 		t.Errorf("forbidden before output: exit %d", code)
 	}
 }
+
+func TestPrintRunWithRuntimeEvents(t *testing.T) {
+	started := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	proc := &event.Process{Container: "agent", Binary: "/usr/bin/curl", Arguments: "-sS " + strings.Repeat("x", 100), PID: 42,
+		UID: 1000, Parent: "/bin/sh"}
+	r := &recordsv1alpha1.Run{
+		ObjectMeta: metav1.ObjectMeta{Name: "pod-uid", Namespace: "team-a"},
+		Agent:      "builder", Mode: "Task", StartedAt: started, LastStepAt: started.Add(3 * time.Second),
+		Summary: recordsv1alpha1.RunSummary{Steps: 1, RuntimeEvents: 3},
+		Steps: []event.Step{
+			{Time: started, Kind: event.KindProcessExec, Process: proc, Decision: event.Decision{Allowed: true}},
+			{Time: started.Add(time.Second), Kind: event.KindNetworkConnect, Host: "2001:db8::1", Port: 443, Process: proc,
+				Decision: event.Decision{Allowed: true}},
+			{Time: started.Add(2 * time.Second), Kind: event.KindFileAccess, Path: "/var/run/secrets/app/key",
+				Operation: event.FileRead, Process: proc, Decision: event.Decision{Allowed: true}},
+		},
+	}
+	var out strings.Builder
+	printRun(&out, r, started.Add(time.Minute))
+	for _, want := range []string{
+		"Runtime events:  3",
+		"ProcessExec     /usr/bin/curl -sS xxx",
+		"…  observed  container agent, pid 42, uid 1000, parent /bin/sh",
+		"NetworkConnect  [2001:db8::1]:443",
+		"by /usr/bin/curl, container agent",
+		"FileAccess      /var/run/secrets/app/key",
+		"read, by /usr/bin/curl",
+		"Showing 3 of 4 steps.",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+}

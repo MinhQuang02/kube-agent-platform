@@ -11,6 +11,8 @@ package traces
 
 import (
 	"crypto/sha256"
+	"net"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,6 +68,7 @@ const (
 	attrRunSteps       = "kap.run.steps"
 	attrRunToolCalls   = "kap.run.tool_calls"
 	attrRunTokens      = "kap.run.tokens"
+	attrFileOperation  = "kap.file.operation"
 )
 
 type runKey struct{ namespace, agent, run string }
@@ -99,6 +102,11 @@ func (c *converter) convert(steps []event.Step) []sdktrace.ReadOnlySpan {
 		tc, hasParent := event.ParseTraceParent(st.TraceParent)
 		if hasParent && !tc.Sampled {
 			// The caller decided not to sample the trace.
+			continue
+		}
+		if st.Kind.IsRuntime() && st.RunID == "" {
+			// Runtime events of service agents belong to no run; a trace for
+			// each of them would only add noise.
 			continue
 		}
 		key := runKey{st.Namespace, st.Agent, st.RunID}
@@ -293,6 +301,19 @@ func (c *converter) stepSpan(st *event.Step, tc event.TraceContext, hasParent bo
 		if st.Port != 0 {
 			stub.Attributes = append(stub.Attributes, semconv.ServerPort(st.Port))
 		}
+	case event.KindProcessExec:
+		stub.Name = "exec " + path.Base(processBinary(st))
+		stub.Attributes = append(stub.Attributes, processAttributes(st.Process)...)
+	case event.KindNetworkConnect:
+		stub.Name = "connect " + net.JoinHostPort(st.Host, strconv.Itoa(st.Port))
+		stub.SpanKind = trace.SpanKindClient
+		stub.Attributes = append(stub.Attributes, semconv.ServerAddress(st.Host), semconv.ServerPort(st.Port),
+			semconv.NetworkTransportTCP)
+		stub.Attributes = append(stub.Attributes, processAttributes(st.Process)...)
+	case event.KindFileAccess:
+		stub.Name = strings.ToLower(st.Operation) + " " + st.Path
+		stub.Attributes = append(stub.Attributes, semconv.FilePath(st.Path), attribute.String(attrFileOperation, st.Operation))
+		stub.Attributes = append(stub.Attributes, processAttributes(st.Process)...)
 	default:
 		stub.Name = string(st.Kind)
 	}
@@ -344,4 +365,33 @@ func modelOperation(endpoint string) string {
 
 func spanContext(tid trace.TraceID, sid trace.SpanID, remote bool) trace.SpanContext {
 	return trace.NewSpanContext(trace.SpanContextConfig{TraceID: tid, SpanID: sid, TraceFlags: trace.FlagsSampled, Remote: remote})
+}
+
+func processBinary(st *event.Step) string {
+	if st.Process == nil {
+		return ""
+	}
+	return st.Process.Binary
+}
+
+// processAttributes describes the process of a runtime event. Like other
+// payloads, its arguments are not exported.
+func processAttributes(p *event.Process) []attribute.KeyValue {
+	if p == nil {
+		return nil
+	}
+	attrs := []attribute.KeyValue{
+		semconv.ProcessExecutablePath(p.Binary),
+		semconv.ProcessUserID(int(p.UID)),
+	}
+	if p.PID != 0 {
+		attrs = append(attrs, semconv.ProcessPID(int(p.PID)))
+	}
+	if p.Cwd != "" {
+		attrs = append(attrs, semconv.ProcessWorkingDirectory(p.Cwd))
+	}
+	if p.Container != "" {
+		attrs = append(attrs, semconv.K8SContainerName(p.Container))
+	}
+	return attrs
 }

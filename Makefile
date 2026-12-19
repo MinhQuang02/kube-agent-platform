@@ -5,6 +5,7 @@ CONTROLLER_IMG ?= $(REGISTRY)/kap-controller:$(TAG)
 SERVER_IMG ?= $(REGISTRY)/kap-server:$(TAG)
 INIT_IMG ?= $(REGISTRY)/kap-init:$(TAG)
 SIDECAR_IMG ?= $(REGISTRY)/kap-sidecar:$(TAG)
+NODE_AGENT_IMG ?= $(REGISTRY)/kap-node-agent:$(TAG)
 
 # Build metadata injected into binaries.
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -124,11 +125,12 @@ run: manifests ## Run the controller against the current kubectl context.
 	go run ./cmd/controller --metrics-secure=false --metrics-bind-address=:8080 --enable-webhooks=false
 
 .PHONY: docker-build
-docker-build: ## Build the controller, server, sidecar and init images.
+docker-build: ## Build the controller, server, sidecar, init and node agent images.
 	$(call build-image,controller,$(CONTROLLER_IMG))
 	$(call build-image,server,$(SERVER_IMG))
 	$(call build-image,sidecar,$(SIDECAR_IMG))
 	$(call build-image,init,$(INIT_IMG),--target init)
+	$(call build-image,node-agent,$(NODE_AGENT_IMG))
 
 # build-image builds the binary $(1) into the image $(2); $(3) holds extra flags.
 define build-image
@@ -138,27 +140,30 @@ define build-image
 endef
 
 .PHONY: docker-push
-docker-push: ## Push the controller, server, sidecar and init images.
+docker-push: ## Push the controller, server, sidecar, init and node agent images.
 	$(CONTAINER_TOOL) push $(CONTROLLER_IMG)
 	$(CONTAINER_TOOL) push $(SERVER_IMG)
 	$(CONTAINER_TOOL) push $(SIDECAR_IMG)
 	$(CONTAINER_TOOL) push $(INIT_IMG)
+	$(CONTAINER_TOOL) push $(NODE_AGENT_IMG)
 
 # set-images points the kustomizations at the configured images; restore-images
 # reverts the change.
 define set-images
 	cd config/manager && $(KUSTOMIZE) edit set image controller=$(CONTROLLER_IMG) sidecar=$(SIDECAR_IMG) init=$(INIT_IMG)
 	cd config/server && $(KUSTOMIZE) edit set image server=$(SERVER_IMG)
+	cd config/tetragon && $(KUSTOMIZE) edit set image node-agent=$(NODE_AGENT_IMG)
 endef
 define restore-images
-	git checkout -- config/manager/kustomization.yaml config/server/kustomization.yaml
+	git checkout -- config/manager/kustomization.yaml config/server/kustomization.yaml config/tetragon/kustomization.yaml
 endef
 
 .PHONY: build-installer
-build-installer: manifests kustomize ## Render a single install manifest into dist/install.yaml.
+build-installer: manifests kustomize ## Render the install manifests into dist/: install.yaml and the optional tetragon.yaml.
 	mkdir -p dist
 	$(set-images)
 	$(KUSTOMIZE) build config/default > dist/install.yaml
+	$(KUSTOMIZE) build config/tetragon > dist/tetragon.yaml
 	$(restore-images)
 
 ##@ Deployment
@@ -177,6 +182,12 @@ deploy: manifests kustomize ## Deploy the platform to the current cluster.
 	$(KUSTOMIZE) build config/default | kubectl apply --server-side -f -
 	$(restore-images)
 
+.PHONY: deploy-tetragon
+deploy-tetragon: kustomize ## Deploy the node agent and its TracingPolicy to a cluster that runs Tetragon.
+	$(set-images)
+	$(KUSTOMIZE) build config/tetragon | kubectl apply --server-side -f -
+	$(restore-images)
+
 .PHONY: undeploy
 undeploy: kustomize ## Remove the platform from the current cluster.
 	$(KUSTOMIZE) build config/default | kubectl delete --ignore-not-found -f -
@@ -187,7 +198,7 @@ kind-create: kind ## Create a local kind cluster.
 
 .PHONY: kind-load
 kind-load: kind docker-build ## Build the images and load them into the kind cluster.
-	$(KIND) load docker-image $(CONTROLLER_IMG) $(SERVER_IMG) $(SIDECAR_IMG) $(INIT_IMG) --name $(KIND_CLUSTER)
+	$(KIND) load docker-image $(CONTROLLER_IMG) $(SERVER_IMG) $(SIDECAR_IMG) $(INIT_IMG) $(NODE_AGENT_IMG) --name $(KIND_CLUSTER)
 
 .PHONY: kind-delete
 kind-delete: kind ## Delete the local kind cluster.

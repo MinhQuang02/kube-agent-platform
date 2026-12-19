@@ -169,6 +169,14 @@ func TestMetrics(t *testing.T) {
 			Kind: event.KindRunEnded, Namespace: "team-a", Agent: "triage",
 			RunUsage: &event.RunUsage{Steps: 4, CostMicros: 3000},
 		},
+		{
+			Kind: event.KindProcessExec, Namespace: "team-a", Agent: "triage", Decision: event.Decision{Allowed: true},
+			Process: &event.Process{Binary: "/usr/bin/curl"},
+		},
+		{
+			Kind: event.KindNetworkConnect, Namespace: "team-a", Agent: "triage", Host: "203.0.113.7", Port: 443,
+			Decision: event.Decision{Allowed: true}, Process: &event.Process{Binary: "/usr/bin/curl"},
+		},
 	}
 	if err := m.Record(context.Background(), steps); err != nil {
 		t.Fatal(err)
@@ -193,6 +201,9 @@ func TestMetrics(t *testing.T) {
 		{m.runs, []string{"team-a", "triage"}, 1},
 		{m.stepErrors, []string{"team-a", "triage", "ModelCall"}, 1},
 		{m.stepErrors, []string{"team-a", "triage", "ToolCall"}, 1},
+		{m.runtime, []string{"team-a", "triage", "ProcessExec"}, 1},
+		{m.runtime, []string{"team-a", "triage", "NetworkConnect"}, 1},
+		{m.steps, []string{"team-a", "triage", "ProcessExec", "allowed"}, 0},
 	} {
 		vec, ok := tt.metric.(*prometheus.CounterVec)
 		if !ok {

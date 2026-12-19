@@ -1,0 +1,21 @@
+# Optional runtime visibility for clusters that run Tetragon: the node agent
+# reports the process executions, network connections and file accesses that
+# Tetragon observes in governed pods. Apply after the platform and Tetragon:
+# kubectl apply -k config/tetragon
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - includeSelectors: false
+    pairs:
+      app.kubernetes.io/name: kap
+      app.kubernetes.io/part-of: kube-agent-platform
+      app.kubernetes.io/managed-by: kustomize
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - node_agent.yaml
+  - tracing_policy.yaml
+images:
+  - name: node-agent
+    newName: ghcr.io/minhquang02/kap-node-agent
+    newTag: main

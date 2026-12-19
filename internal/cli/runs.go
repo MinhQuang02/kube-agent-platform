@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -245,6 +246,9 @@ func printRun(out io.Writer, r *recordsv1alpha1.Run, now time.Time) {
 	fmt.Fprintf(w, "Duration:\t%s\n", formatOffset(end.Sub(r.StartedAt)))
 	fmt.Fprintf(w, "Steps:\t%d (%s, %s, %s)\n", s.Steps,
 		plural(s.ModelCalls, "model call"), plural(s.ToolCalls, "tool call"), plural(s.EgressConnections, "egress connection"))
+	if s.RuntimeEvents > 0 {
+		fmt.Fprintf(w, "Runtime events:\t%d\n", s.RuntimeEvents)
+	}
 	fmt.Fprintf(w, "Denials:\t%d\n", s.Denials)
 	fmt.Fprintf(w, "Tokens:\t%d input, %d output\n", s.InputTokens, s.OutputTokens)
 	fmt.Fprintf(w, "Cost:\t%s\n", dollars(s.CostMicros))
@@ -260,8 +264,8 @@ func printRun(out io.Writer, r *recordsv1alpha1.Run, now time.Time) {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", "+"+formatOffset(st.Time.Sub(r.StartedAt)), st.Kind, stepTarget(st), stepDecision(st), stepDetails(st))
 	}
 	_ = w.Flush()
-	if int64(len(r.Steps)) < s.Steps {
-		fmt.Fprintf(out, "\nShowing %d of %d steps.\n", len(r.Steps), s.Steps)
+	if total := s.Steps + s.RuntimeEvents; int64(len(r.Steps)) < total {
+		fmt.Fprintf(out, "\nShowing %d of %d steps.\n", len(r.Steps), total)
 	}
 }
 
@@ -281,18 +285,37 @@ func stepTarget(st *event.Step) string {
 		return st.Provider + "/" + st.Model
 	case event.KindToolCall:
 		return st.Server + "/" + st.Tool
-	case event.KindEgress:
+	case event.KindEgress, event.KindNetworkConnect:
 		if st.Port != 0 {
-			return st.Host + ":" + strconv.Itoa(st.Port)
+			return net.JoinHostPort(st.Host, strconv.Itoa(st.Port))
 		}
 		return st.Host
+	case event.KindProcessExec:
+		if st.Process != nil {
+			return truncateText(strings.TrimSpace(st.Process.Binary+" "+st.Process.Arguments), maxTargetWidth)
+		}
+	case event.KindFileAccess:
+		return st.Path
 	}
 	return "-"
+}
+
+// maxTargetWidth keeps long command lines from widening the timeline.
+const maxTargetWidth = 80
+
+func truncateText(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }
 
 func stepDecision(st *event.Step) string {
 	if st.Kind == event.KindRunEnded {
 		return "-"
+	}
+	if st.Kind.IsRuntime() {
+		return "observed"
 	}
 	d := st.Decision
 	if d.Allowed {
@@ -311,6 +334,9 @@ func stepDecision(st *event.Step) string {
 }
 
 func stepDetails(st *event.Step) string {
+	if st.Kind.IsRuntime() {
+		return runtimeDetails(st)
+	}
 	var parts []string
 	if !st.Decision.Allowed && st.Decision.Reason != "" {
 		parts = append(parts, st.Decision.Reason)
@@ -329,6 +355,29 @@ func stepDetails(st *event.Step) string {
 	}
 	if st.Error != "" {
 		parts = append(parts, st.Error)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func runtimeDetails(st *event.Step) string {
+	var parts []string
+	if st.Kind == event.KindFileAccess && st.Operation != "" {
+		parts = append(parts, strings.ToLower(st.Operation))
+	}
+	if p := st.Process; p != nil {
+		if st.Kind != event.KindProcessExec {
+			parts = append(parts, "by "+p.Binary)
+		}
+		if p.Container != "" {
+			parts = append(parts, "container "+p.Container)
+		}
+		if p.PID != 0 {
+			parts = append(parts, "pid "+strconv.FormatUint(uint64(p.PID), 10))
+		}
+		parts = append(parts, "uid "+strconv.FormatUint(uint64(p.UID), 10))
+		if st.Kind == event.KindProcessExec && p.Parent != "" {
+			parts = append(parts, "parent "+p.Parent)
+		}
 	}
 	return strings.Join(parts, ", ")
 }

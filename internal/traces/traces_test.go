@@ -104,6 +104,44 @@ func TestConvertRun(t *testing.T) {
 	}
 }
 
+func TestConvertRuntimeEvents(t *testing.T) {
+	base := event.Step{Namespace: "team-a", Agent: "builder", Mode: kapv1alpha1.AgentModeTask, Pod: "builder-x", RunID: "pod-uid",
+		Decision: event.Decision{Allowed: true},
+		Process:  &event.Process{Container: "agent", Binary: "/usr/bin/curl", Arguments: "https://example.com", PID: 42, UID: 1000, Cwd: "/work"}}
+	exec, connect, file, service := base, base, base, base
+	exec.ID, exec.Kind, exec.Time = "rt-1", event.KindProcessExec, t0
+	connect.ID, connect.Kind, connect.Time, connect.Host, connect.Port = "rt-2", event.KindNetworkConnect, t0, "203.0.113.7", 443
+	file.ID, file.Kind, file.Time, file.Path, file.Operation = "rt-3", event.KindFileAccess, t0, "/var/run/secrets/app/key", event.FileRead
+	service.ID, service.Kind, service.Time, service.RunID = "rt-4", event.KindProcessExec, t0, ""
+
+	spans := newConverter().convert([]event.Step{exec, connect, file, service})
+	if len(spans) != 3 {
+		t.Fatalf("got %d spans, want the service agent's event skipped", len(spans))
+	}
+	for i, want := range []string{"exec curl", "connect 203.0.113.7:443", "read /var/run/secrets/app/key"} {
+		if spans[i].Name() != want {
+			t.Errorf("span %d = %q, want %q", i, spans[i].Name(), want)
+		}
+		if !spans[i].Parent().IsValid() {
+			t.Errorf("span %q has no run parent", spans[i].Name())
+		}
+	}
+	a := attrs(spans[0])
+	if a["process.executable.path"].AsString() != "/usr/bin/curl" || a["process.pid"].AsInt64() != 42 ||
+		a["k8s.container.name"].AsString() != "agent" {
+		t.Errorf("exec attributes = %v", a)
+	}
+	if _, ok := a["process.command_line"]; ok {
+		t.Error("process arguments were exported")
+	}
+	if a := attrs(spans[1]); a["server.address"].AsString() != "203.0.113.7" || a["server.port"].AsInt64() != 443 {
+		t.Errorf("connect attributes = %v", a)
+	}
+	if a := attrs(spans[2]); a["file.path"].AsString() != "/var/run/secrets/app/key" || a["kap.file.operation"].AsString() != "Read" {
+		t.Errorf("file attributes = %v", a)
+	}
+}
+
 func TestConvertJoinsCallerTrace(t *testing.T) {
 	spans := newConverter().convert(runSteps(callerTrace))
 	root := spans[3]

@@ -21,6 +21,24 @@ const (
 	KindToolCall  Kind = "ToolCall"
 	KindEgress    Kind = "Egress"
 	KindRunEnded  Kind = "RunEnded"
+
+	// Runtime kinds are observed in agent containers by the node agent rather
+	// than governed by the sidecar.
+	KindProcessExec    Kind = "ProcessExec"
+	KindNetworkConnect Kind = "NetworkConnect"
+	KindFileAccess     Kind = "FileAccess"
+)
+
+// IsRuntime reports whether steps of the kind are runtime events observed in
+// agent containers.
+func (k Kind) IsRuntime() bool {
+	return k == KindProcessExec || k == KindNetworkConnect || k == KindFileAccess
+}
+
+// File access operations.
+const (
+	FileRead  = "Read"
+	FileWrite = "Write"
 )
 
 // Decision is the authorization outcome of a step.
@@ -85,9 +103,16 @@ type Step struct {
 	Tool          string `json:"tool,omitempty"`
 	ToolResultErr bool   `json:"toolResultError,omitempty"`
 
-	// Egress connections.
+	// Egress and network connections. Host is the destination address of
+	// network connections.
 	Host string `json:"host,omitempty"`
 	Port int    `json:"port,omitempty"`
+
+	// Runtime events.
+	Process *Process `json:"process,omitempty"`
+	// Path and Operation describe file accesses.
+	Path      string `json:"path,omitempty"`
+	Operation string `json:"operation,omitempty"`
 
 	Decision   Decision `json:"decision"`
 	StatusCode int      `json:"statusCode,omitempty"`
@@ -100,6 +125,19 @@ type Step struct {
 
 	// RunUsage summarizes a finished run in RunEnded steps.
 	RunUsage *RunUsage `json:"runUsage,omitempty"`
+}
+
+// Process is the process that caused a runtime event.
+type Process struct {
+	Container string `json:"container,omitempty"`
+	Binary    string `json:"binary"`
+	// Arguments are recorded when payload capture is Full.
+	Arguments string `json:"arguments,omitempty"`
+	PID       uint32 `json:"pid,omitempty"`
+	UID       uint32 `json:"uid"`
+	Cwd       string `json:"cwd,omitempty"`
+	// Parent is the binary of the parent process.
+	Parent string `json:"parent,omitempty"`
 }
 
 // RunUsage summarizes a finished run.
@@ -171,4 +209,25 @@ func (l LogSink) Emit(s Step) {
 		attrs = append(attrs, slog.String("error", s.Error))
 	}
 	l.Logger.LogAttrs(context.Background(), slog.LevelInfo, "step", attrs...)
+}
+
+// RuntimeEvent is a runtime event that the node agent observed in a container
+// of a governed pod. The server attributes it to the pod's agent and records
+// it as a step.
+type RuntimeEvent struct {
+	// ID identifies the event, so that an event delivered more than once is
+	// recorded once.
+	ID        string    `json:"id"`
+	Time      time.Time `json:"time"`
+	Kind      Kind      `json:"kind"`
+	Namespace string    `json:"namespace"`
+	Pod       string    `json:"pod"`
+	// ContainerID is the container runtime's ID of the container, prefixed
+	// with the runtime, such as containerd://.
+	ContainerID string  `json:"containerID,omitempty"`
+	Process     Process `json:"process"`
+	Host        string  `json:"host,omitempty"`
+	Port        int     `json:"port,omitempty"`
+	Path        string  `json:"path,omitempty"`
+	Operation   string  `json:"operation,omitempty"`
 }

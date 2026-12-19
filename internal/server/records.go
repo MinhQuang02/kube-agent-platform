@@ -453,6 +453,7 @@ func toRun(r *store.Run) recordsv1alpha1.Run {
 			InputTokens:       r.InputTokens,
 			OutputTokens:      r.OutputTokens,
 			CostMicros:        r.CostMicros,
+			RuntimeEvents:     r.RuntimeEvents,
 		},
 	}
 }

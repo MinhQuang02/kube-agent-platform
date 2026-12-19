@@ -43,6 +43,14 @@ ends; every step is a child span:
 | Model call | `chat <model>`, `embeddings <model>` or `text_completion <model>` | `CLIENT` | `gen_ai.operation.name`, `gen_ai.provider.name` (the ModelProvider's name), `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `kap.cost.usd`, `http.response.status_code` |
 | Tool call | `execute_tool <tool>` | `INTERNAL` | `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.type=extension`, `mcp.method.name=tools/call`, `kap.tool_server.name` |
 | Egress connection | `connect <host>` | `CLIENT` | `server.address`, `server.port`, `network.transport=tcp` |
+| Process execution | `exec <program>` | `INTERNAL` | `process.executable.path`, `process.pid`, `process.user.id`, `process.working_directory`, `k8s.container.name` |
+| Network connection | `connect <address>:<port>` | `CLIENT` | `server.address`, `server.port`, `network.transport=tcp`, and the process attributes |
+| File access | `read <path>` or `write <path>` | `INTERNAL` | `file.path`, `kap.file.operation`, and the process attributes |
+
+Process executions, network connections and file accesses are the
+[runtime events](runtime-events.md) observed in the pods of task and
+scheduled agents. Runtime events of service agents belong to no run and are
+not exported.
 
 Every step span also carries `kap.run.id`, `kap.step.id`, `k8s.pod.name` and
 `kap.decision.allowed`. The resource of an agent's spans has `service.name`
@@ -56,8 +64,8 @@ A denied request has the span status `ERROR` with the reason as description,
 `error.type` to the HTTP status code, and tool results that report an error
 set it to `tool_error`.
 
-Spans carry metadata only; prompts, completions and tool arguments are not
-exported.
+Spans carry metadata only; prompts, completions, tool arguments and process
+arguments are not exported.
 
 ## Trace context
 

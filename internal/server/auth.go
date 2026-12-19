@@ -18,6 +18,7 @@ import (
 const (
 	extraPodName = "authentication.kubernetes.io/pod-name"
 	extraPodUID  = "authentication.kubernetes.io/pod-uid"
+	extraNode    = "authentication.kubernetes.io/node-name"
 )
 
 // Caller identifies the pod that sent a request.
@@ -26,6 +27,8 @@ type Caller struct {
 	ServiceAccount string
 	PodName        string
 	PodUID         string
+	// NodeName is the node of the pod, if the token carries it.
+	NodeName string
 }
 
 // ErrUnauthenticated is returned for missing, invalid or unsuitable tokens.
@@ -124,7 +127,8 @@ func callerFromReview(review *authenticationv1.TokenReview, audience string) (*C
 	if pod == "" || uid == "" {
 		return nil, fmt.Errorf("%w: token is not bound to a pod", ErrUnauthenticated)
 	}
-	return &Caller{Namespace: parts[2], ServiceAccount: parts[3], PodName: pod, PodUID: uid}, nil
+	return &Caller{Namespace: parts[2], ServiceAccount: parts[3], PodName: pod, PodUID: uid,
+		NodeName: first(st.User.Extra[extraNode])}, nil
 }
 
 func first(v authenticationv1.ExtraValue) string {

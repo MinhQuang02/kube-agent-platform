@@ -42,7 +42,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Fleet inventory API
 - [x] Declared and observed access graphs and blast-radius queries
 - [x] Drift detection between granted and used capabilities
-- [ ] Tetragon integration and correlation of runtime events with runs
+- [x] Tetragon integration and correlation of runtime events with runs
 
 ## Milestone 5: Console and CLI
 

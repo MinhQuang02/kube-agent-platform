@@ -113,7 +113,11 @@ carries the agent in the `kap.dev/agent` label.
 `costMicros` is in millionths of a US dollar. `endedAt` is set once the run
 reported its end. `steps` is included only when the run is read through its
 agent; steps have the fields of the sidecar's step events, see the
-[sidecar reference](sidecar.md).
+[sidecar reference](sidecar.md). On clusters that record
+[runtime events](runtime-events.md), the steps of task and scheduled runs
+also include the process executions, network connections and file accesses
+observed in the run's pod, and `summary.runtimeEvents` counts them; `steps`
+and the other counts cover governed requests only.
 
 ### AuditChain
 
