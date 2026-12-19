@@ -55,6 +55,30 @@ func (c *Capabilities) Check(req Request) (bool, string) {
 	}
 }
 
+// GrantsProvider reports whether any model of a provider is granted.
+func (c *Capabilities) GrantsProvider(provider string) bool {
+	_, ok := c.models[provider]
+	return ok
+}
+
+// GrantsServer reports whether any tool of a server is granted.
+func (c *Capabilities) GrantsServer(server string) bool {
+	_, ok := c.tools[server]
+	return ok
+}
+
+// GrantsModel reports whether a model of a provider is granted.
+func (c *Capabilities) GrantsModel(provider, model string) bool {
+	ok, _ := checkNamed(c.models, provider, model, "", "")
+	return ok
+}
+
+// GrantsTool reports whether a tool of a server is granted.
+func (c *Capabilities) GrantsTool(server, tool string) bool {
+	ok, _ := checkNamed(c.tools, server, tool, "", "")
+	return ok
+}
+
 func checkNamed(grants map[string][]string, parent, name, parentKind, kind string) (bool, string) {
 	patterns, ok := grants[parent]
 	if !ok {

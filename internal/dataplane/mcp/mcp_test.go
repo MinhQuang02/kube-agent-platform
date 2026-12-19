@@ -159,3 +159,56 @@ func TestSSERewriterFlushesUnterminatedEvent(t *testing.T) {
 		t.Errorf("flushed %q, %v", out.String(), err)
 	}
 }
+
+func TestResultObserverJSON(t *testing.T) {
+	o := NewResultObserver(json.RawMessage(`7`), false)
+	body := `{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"boom"}],"isError":true}}`
+	for _, chunk := range []string{body[:10], body[10:]} {
+		if _, err := o.Write([]byte(chunk)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := o.Outcome()
+	if !out.Found || !out.Failed() {
+		t.Fatalf("outcome = %+v", out)
+	}
+}
+
+func TestResultObserverBatch(t *testing.T) {
+	o := NewResultObserver(json.RawMessage(`"b"`), false)
+	_, _ = o.Write([]byte(`[{"jsonrpc":"2.0","id":"a","result":{}},{"jsonrpc":"2.0","id":"b","error":{"code":-32602,"message":"bad"}}]`))
+	out := o.Outcome()
+	if !out.Found || len(out.Error) == 0 || !out.Failed() {
+		t.Fatalf("outcome = %+v", out)
+	}
+}
+
+func TestResultObserverStream(t *testing.T) {
+	o := NewResultObserver(json.RawMessage(`3`), true)
+	stream := "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{}}\n\n" +
+		"id: e2\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":3,\r\ndata: \"result\":{\"content\":[]}}\r\n\r\n"
+	for i := 0; i < len(stream); i += 9 {
+		end := min(i+9, len(stream))
+		_, _ = o.Write([]byte(stream[i:end]))
+	}
+	out := o.Outcome()
+	if !out.Found || out.Failed() || !strings.Contains(string(out.Result), "content") {
+		t.Fatalf("outcome = %+v", out)
+	}
+}
+
+func TestResultObserverUnterminatedEvent(t *testing.T) {
+	o := NewResultObserver(json.RawMessage(`1`), true)
+	_, _ = o.Write([]byte(`data: {"jsonrpc":"2.0","id":1,"result":{"isError":false}}`))
+	if out := o.Outcome(); !out.Found || out.Failed() {
+		t.Fatalf("outcome = %+v", out)
+	}
+}
+
+func TestResultObserverMissingResponse(t *testing.T) {
+	o := NewResultObserver(json.RawMessage(`1`), false)
+	_, _ = o.Write([]byte(`{"jsonrpc":"2.0","id":2,"result":{}}`))
+	if out := o.Outcome(); out.Found {
+		t.Fatalf("outcome = %+v", out)
+	}
+}

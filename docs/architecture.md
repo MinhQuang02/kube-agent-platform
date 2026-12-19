@@ -107,15 +107,24 @@ For each model call the sidecar:
    the budget, and emits a step event.
 
 Denied requests receive an error in the provider's own response format, so agent
-SDKs surface them as ordinary API errors.
+SDKs surface them as ordinary API errors. Denials and exceeded run limits use
+status 403, which SDKs do not retry, and the `X-Kap-Error` response header names
+the cause. Model listing endpoints return only the models granted to the agent.
 
 ### Tool traffic
 
-MCP traffic to ToolServers is routed through the sidecar in the same way. The
-sidecar parses JSON-RPC messages, filters `tools/list` responses to the tools the
-agent may use, and authorizes each `tools/call`, including its arguments, before
-forwarding it with the ToolServer's credential and a short-lived token that
-identifies the agent and run to the tool server.
+MCP traffic to ToolServers is routed through the sidecar at `/mcp/<server>`. The
+sidecar parses the JSON-RPC messages of the Streamable HTTP transport, filters
+`tools/list` results to the tools the agent may use, and authorizes each
+`tools/call`, including its arguments, before forwarding it with the
+ToolServer's credential. Session management, server-initiated streams and other
+methods are relayed unchanged.
+
+A denied tool call is answered by the sidecar with a tool result marked
+`isError` that states the reason. The agent's model reads the reason as the
+outcome of the call and can choose another course of action, whereas a protocol
+error would typically be retried or abort the run. JSON-RPC batches that contain
+tool calls are rejected, so every call is authorized and recorded individually.
 
 ### Egress
 
@@ -132,6 +141,10 @@ How a run is identified depends on the agent's mode:
 |---|---|---|
 | `Task`, `Scheduled` | The pod UID: each pod executes exactly one run | No |
 | `Service` | A run ID created by the sidecar for each inbound request and propagated to outbound calls through W3C `traceparent` and `baggage` headers | No, if the agent propagates trace context (as OpenTelemetry instrumentation does) or handles one request at a time |
+
+Agents that manage runs themselves can set the run ID explicitly with the
+`X-Kap-Run-Id` request header or the `kap.run.id` baggage member. Requests of a
+service agent that cannot be attributed to a run form a run of their own.
 
 The sidecar keeps the state of active runs, enforces per-run limits locally, and
 stops a run by rejecting its further requests. For task runs the controller can

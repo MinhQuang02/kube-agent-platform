@@ -127,6 +127,7 @@ func ErrorResponse(id json.RawMessage, code int, message string) []byte {
 const (
 	CodeInvalidRequest = -32600
 	CodeParseError     = -32700
+	CodeInternalError  = -32603
 )
 
 // FilterToolsResult removes tools that are not allowed from a tools/list
