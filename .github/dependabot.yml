@@ -37,3 +37,16 @@ updates:
     commit-message:
       prefix: build
       include: scope
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencies]
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      web:
+        patterns: ["*"]
+        update-types: [minor, patch]

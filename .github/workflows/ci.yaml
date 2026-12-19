@@ -14,6 +14,7 @@ concurrency:
 
 env:
   GO_VERSION: "1.27"
+  NODE_VERSION: "24"
 
 jobs:
   lint:
@@ -111,6 +112,42 @@ jobs:
           path: cover.out
           retention-days: 14
 
+  web:
+    name: Web console
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Type-check and build
+        run: npm run build
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: npm run e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            web/playwright-report
+            web/test-results
+          retention-days: 14
+
   vulncheck:
     name: Vulnerability check
     runs-on: ubuntu-latest
@@ -178,6 +215,16 @@ jobs:
           push: false
           cache-from: type=gha,scope=node-agent
           cache-to: type=gha,mode=max,scope=node-agent
+      - name: Build multi-architecture console image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: console
+          platforms: linux/amd64,linux/arm64
+          build-args: BINARY=console
+          push: false
+          cache-from: type=gha,scope=console
+          cache-to: type=gha,mode=max,scope=console
 
   e2e:
     name: End-to-end tests
@@ -188,6 +235,7 @@ jobs:
       SERVER_IMG: ghcr.io/minhquang02/kap-server:e2e
       SIDECAR_IMG: ghcr.io/minhquang02/kap-sidecar:e2e
       INIT_IMG: ghcr.io/minhquang02/kap-init:e2e
+      CONSOLE_IMG: ghcr.io/minhquang02/kap-console:e2e
       MOCKLLM_IMG: ghcr.io/minhquang02/kap-mockllm:e2e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -230,6 +278,15 @@ jobs:
           tags: ${{ env.INIT_IMG }}
           load: true
           cache-from: type=gha,scope=init
+      - name: Build console image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: console
+          build-args: BINARY=console
+          tags: ${{ env.CONSOLE_IMG }}
+          load: true
+          cache-from: type=gha,scope=console
       - name: Build mock model server image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -242,10 +299,10 @@ jobs:
         with:
           cluster_name: kap-e2e
       - name: Load images into kind
-        run: kind load docker-image "$CONTROLLER_IMG" "$SERVER_IMG" "$SIDECAR_IMG" "$INIT_IMG" "$MOCKLLM_IMG" --name kap-e2e
+        run: kind load docker-image "$CONTROLLER_IMG" "$SERVER_IMG" "$SIDECAR_IMG" "$INIT_IMG" "$CONSOLE_IMG" "$MOCKLLM_IMG" --name kap-e2e
       - name: Deploy platform
         run: |
-          make deploy CONTROLLER_IMG="$CONTROLLER_IMG" SERVER_IMG="$SERVER_IMG" SIDECAR_IMG="$SIDECAR_IMG" INIT_IMG="$INIT_IMG"
+          make deploy CONTROLLER_IMG="$CONTROLLER_IMG" SERVER_IMG="$SERVER_IMG" SIDECAR_IMG="$SIDECAR_IMG" INIT_IMG="$INIT_IMG" CONSOLE_IMG="$CONSOLE_IMG"
           kubectl apply -k config/postgres
           kubectl -n kap-system rollout status deployment/kap-postgres --timeout=180s
           # An OTLP receiver for the trace export tests.
@@ -262,6 +319,7 @@ jobs:
           kubectl -n kap-system rollout status deployment/kap-controller --timeout=180s
           kubectl -n kap-system rollout status deployment/kap-server --timeout=180s
           kubectl wait --for=condition=Available apiservice/v1alpha1.records.kap.dev --timeout=120s
+          kubectl -n kap-system rollout status deployment/kap-console --timeout=180s
       - name: Run end-to-end tests
         env:
           KAP_E2E_OTLP_RECEIVER: kap-e2e-otlp/otlp-receiver
@@ -274,6 +332,8 @@ jobs:
           kubectl -n kap-system logs deployment/kap-controller --tail=500
           kubectl -n kap-system describe deployment kap-server
           kubectl -n kap-system logs deployment/kap-server --tail=200
+          kubectl -n kap-system describe deployment kap-console
+          kubectl -n kap-system logs deployment/kap-console --tail=100
           kubectl get apiservice v1alpha1.records.kap.dev -o yaml
           kubectl -n kap-e2e-otlp logs deployment/otlp-receiver --tail=50
           kubectl -n kap-system logs deployment/kap-postgres --tail=50

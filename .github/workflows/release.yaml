@@ -24,6 +24,8 @@ jobs:
           - component: init
             target: init
           - component: node-agent
+          - component: console
+            target: console
     env:
       IMAGE: ghcr.io/minhquang02/kap-${{ matrix.component }}
     steps:
@@ -86,7 +88,8 @@ jobs:
             SERVER_IMG="ghcr.io/minhquang02/kap-server:${VERSION#v}" \
             SIDECAR_IMG="ghcr.io/minhquang02/kap-sidecar:${VERSION#v}" \
             INIT_IMG="ghcr.io/minhquang02/kap-init:${VERSION#v}" \
-            NODE_AGENT_IMG="ghcr.io/minhquang02/kap-node-agent:${VERSION#v}"
+            NODE_AGENT_IMG="ghcr.io/minhquang02/kap-node-agent:${VERSION#v}" \
+            CONSOLE_IMG="ghcr.io/minhquang02/kap-console:${VERSION#v}"
           cp config/crd/bases/*.yaml dist/
       - name: Build kubectl plugin archives
         env:

@@ -227,6 +227,7 @@ func TestDataPlane(t *testing.T) {
 	// The recorded steps form the agent's audit chain, which the server
 	// signs and exports for verification.
 	verifyAuditChain(t, ns, "caller")
+	verifyAuditInConsole(t, ns, "caller")
 
 	// The server exports the run as an OpenTelemetry trace.
 	verifyTrace(t, "caller", string(pod.UID))
@@ -558,6 +559,49 @@ func verifyAuditChain(t *testing.T, ns, agent string) {
 			}
 			return nil
 		})
+}
+
+// consoleURL is the web console's Service in the platform namespace.
+const consoleURL = "http://kap-console.kap-system.svc"
+
+// verifyAuditInConsole signs in to the web console with the token of the
+// auditor service account that verifyAuditChain creates, lists the namespace's
+// agents through it and verifies the agent's audit chain. The session cookie
+// is secure, which curl does not send over plain HTTP, so it is passed as a
+// header.
+func verifyAuditInConsole(t *testing.T, ns, agent string) {
+	t.Helper()
+	script := fmt.Sprintf(`set -e
+C=%[1]s
+H="X-KAP-Console: 1"
+curl -sS -o /dev/null -w '%%{http_code}\n' -d '{}' "$C/api/session"
+curl -sS -f -D /tmp/headers -o /dev/null -H "$H" -H 'Content-Type: application/json' \
+  -d "{\"token\":\"$TOKEN\"}" "$C/api/session"
+COOKIE=$(grep -i '^set-cookie: kap_console_session=' /tmp/headers | sed 's/^[^:]*: //; s/;.*//')
+curl -sS -f -H "$H" -H "Cookie: $COOKIE" "$C/api/k8s/apis/records.kap.dev/v1alpha1/namespaces/%[2]s/agentsummaries" | grep -c '"name":"%[3]s"'
+curl -sS -f -H "$H" -H "Cookie: $COOKIE" "$C/api/audit/verify?namespace=%[2]s&agent=%[3]s"
+`, consoleURL, ns, agent)
+	runScript(t, ns, "auditor", "the console to verify the audit chain", script, func(out string) error {
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		if len(lines) < 3 {
+			return fmt.Errorf("unexpected output: %s", out)
+		}
+		// A request without the console's header is rejected.
+		if lines[0] != "403" {
+			return fmt.Errorf("request without the console header: status %s", lines[0])
+		}
+		if lines[1] == "0" {
+			return fmt.Errorf("agent %s not listed", agent)
+		}
+		var report audit.Report
+		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &report); err != nil {
+			return fmt.Errorf("decoding the report: %w: %s", err, out)
+		}
+		if !report.OK() || report.Records == 0 || report.AttestedSeq != report.LastSeq {
+			return fmt.Errorf("report: %+v", report)
+		}
+		return nil
+	})
 }
 
 func TestAdmissionRejectsBypass(t *testing.T) {

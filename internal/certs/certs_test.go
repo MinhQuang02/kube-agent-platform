@@ -195,6 +195,32 @@ func TestAuditKeys(t *testing.T) {
 	}
 }
 
+func TestConsoleSessionKey(t *testing.T) {
+	c := fake.NewClientBuilder().Build()
+	k := &ConsoleSessionKey{Client: c, Namespace: "kap-system"}
+	ctx := context.Background()
+	if err := k.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	secret := &corev1.Secret{}
+	name := types.NamespacedName{Namespace: "kap-system", Name: ConsoleSessionSecretName}
+	if err := c.Get(ctx, name, secret); err != nil {
+		t.Fatal(err)
+	}
+	key := secret.Data[KeyConsoleSession]
+	if len(key) != ConsoleSessionKeySize {
+		t.Fatalf("session key has %d bytes", len(key))
+	}
+	// Ensuring again keeps the key.
+	if err := k.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Get(ctx, name, secret)
+	if !bytes.Equal(secret.Data[KeyConsoleSession], key) {
+		t.Error("session key changed")
+	}
+}
+
 func TestPublishCA(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)

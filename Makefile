@@ -6,6 +6,7 @@ SERVER_IMG ?= $(REGISTRY)/kap-server:$(TAG)
 INIT_IMG ?= $(REGISTRY)/kap-init:$(TAG)
 SIDECAR_IMG ?= $(REGISTRY)/kap-sidecar:$(TAG)
 NODE_AGENT_IMG ?= $(REGISTRY)/kap-node-agent:$(TAG)
+CONSOLE_IMG ?= $(REGISTRY)/kap-console:$(TAG)
 
 # Build metadata injected into binaries.
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -115,9 +116,17 @@ test-e2e: ## Run end-to-end tests against the current kubectl context.
 
 ##@ Build
 
+.PHONY: web
+web: ## Build the web console into web/dist, where the console binary embeds it.
+	cd web && npm ci --no-audit --no-fund && npm run build
+
+.PHONY: web-test
+web-test: ## Lint, type-check and test the web console.
+	cd web && npm ci --no-audit --no-fund && npm run lint && npm run typecheck && npm test
+
 .PHONY: build
-build: ## Build binaries into bin/.
-	for c in controller server sidecar init; do \
+build: ## Build binaries into bin/; the console embeds web/dist as last built by make web.
+	for c in controller server sidecar init console; do \
 		CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(LOCALBIN)/kap-$$c ./cmd/$$c || exit 1; \
 	done
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(LOCALBIN)/kubectl-kap ./cmd/kubectl-kap
@@ -141,12 +150,13 @@ run: manifests ## Run the controller against the current kubectl context.
 	go run ./cmd/controller --metrics-secure=false --metrics-bind-address=:8080 --enable-webhooks=false
 
 .PHONY: docker-build
-docker-build: ## Build the controller, server, sidecar, init and node agent images.
+docker-build: ## Build the controller, server, sidecar, init, node agent and console images.
 	$(call build-image,controller,$(CONTROLLER_IMG))
 	$(call build-image,server,$(SERVER_IMG))
 	$(call build-image,sidecar,$(SIDECAR_IMG))
 	$(call build-image,init,$(INIT_IMG),--target init)
 	$(call build-image,node-agent,$(NODE_AGENT_IMG))
+	$(call build-image,console,$(CONSOLE_IMG),--target console)
 
 # build-image builds the binary $(1) into the image $(2); $(3) holds extra flags.
 define build-image
@@ -156,22 +166,24 @@ define build-image
 endef
 
 .PHONY: docker-push
-docker-push: ## Push the controller, server, sidecar, init and node agent images.
+docker-push: ## Push the controller, server, sidecar, init, node agent and console images.
 	$(CONTAINER_TOOL) push $(CONTROLLER_IMG)
 	$(CONTAINER_TOOL) push $(SERVER_IMG)
 	$(CONTAINER_TOOL) push $(SIDECAR_IMG)
 	$(CONTAINER_TOOL) push $(INIT_IMG)
 	$(CONTAINER_TOOL) push $(NODE_AGENT_IMG)
+	$(CONTAINER_TOOL) push $(CONSOLE_IMG)
 
 # set-images points the kustomizations at the configured images; restore-images
 # reverts the change.
 define set-images
 	cd config/manager && $(KUSTOMIZE) edit set image controller=$(CONTROLLER_IMG) sidecar=$(SIDECAR_IMG) init=$(INIT_IMG)
 	cd config/server && $(KUSTOMIZE) edit set image server=$(SERVER_IMG)
+	cd config/console && $(KUSTOMIZE) edit set image console=$(CONSOLE_IMG)
 	cd config/tetragon && $(KUSTOMIZE) edit set image node-agent=$(NODE_AGENT_IMG)
 endef
 define restore-images
-	git checkout -- config/manager/kustomization.yaml config/server/kustomization.yaml config/tetragon/kustomization.yaml
+	git checkout -- config/manager/kustomization.yaml config/server/kustomization.yaml config/console/kustomization.yaml config/tetragon/kustomization.yaml
 endef
 
 .PHONY: build-installer
@@ -215,7 +227,7 @@ kind-create: kind ## Create a local kind cluster.
 
 .PHONY: kind-load
 kind-load: kind docker-build ## Build the images and load them into the kind cluster.
-	$(KIND) load docker-image $(CONTROLLER_IMG) $(SERVER_IMG) $(SIDECAR_IMG) $(INIT_IMG) $(NODE_AGENT_IMG) --name $(KIND_CLUSTER)
+	$(KIND) load docker-image $(CONTROLLER_IMG) $(SERVER_IMG) $(SIDECAR_IMG) $(INIT_IMG) $(NODE_AGENT_IMG) $(CONSOLE_IMG) --name $(KIND_CLUSTER)
 
 .PHONY: kind-delete
 kind-delete: kind ## Delete the local kind cluster.

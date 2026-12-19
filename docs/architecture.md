@@ -32,7 +32,8 @@ flowchart TB
     controller <--> kube
     controller -- "inject" --> pod
     server <--> db
-    ui --> server
+    ui -- "user's credential" --> kube
+    kube -- "records.kap.dev" --> server
     agent -- "all TCP traffic" --> sidecar
     sidecar <-- "policies, limits, credentials,<br/>budget leases, events" --> server
     tetragon -- "exec, connect,<br/>file events" --> nodeagent
@@ -49,7 +50,7 @@ flowchart TB
 | Node agent (`kap-node-agent`) | Optional DaemonSet for clusters that run Tetragon: reports the process executions, network connections and file accesses observed in governed pods | Available |
 | Server (`kap-server`) | Distributes configuration and credentials to sidecars; receives step events and runtime events, exposes agent metrics, records runs and serves them, with summaries and access graphs of the fleet, as the aggregated `records.kap.dev` API; exports runs as OpenTelemetry traces; allocates budget leases from its ledger; chains recorded steps into a signed audit log | Available |
 | `kubectl kap` plugin | Run lists and timelines, run stop, suspend and quarantine, audit export and verification | Available |
-| Web console | Fleet overview, run timelines, policies, budgets, blast radius, incident actions | Planned |
+| Web console (`kap-console`) | Fleet overview, agent details, run timelines, steps, access graphs, policies, budgets, audit verification and incident actions in the browser, as a client of the Kubernetes API with each user's credential | Available |
 
 ## Resource model
 
@@ -311,6 +312,11 @@ prompt injection, or compromised. The design therefore:
 - records decisions in a tamper-evident audit log;
 - supports sandboxed runtimes such as gVisor and Kata Containers through
   `spec.runtime.runtimeClassName`.
+
+The web console has no permissions of its own on agents or records: it
+forwards each user's requests to the Kubernetes API server with the user's
+credential, so the API server authorizes and audits them. See the
+[web console reference](reference/console.md).
 
 The controller and server run with the minimum RBAC permissions they need, as
 non-root users with read-only root filesystems, in a namespace that enforces the

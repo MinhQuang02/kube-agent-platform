@@ -1,0 +1,26 @@
+# The console acts on the Kubernetes API with each user's own credential. Its
+# service account only reads the public keys that verify audit checkpoints.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kap-console
+  namespace: system
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["kap-audit-public-keys"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kap-console
+  namespace: system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kap-console
+subjects:
+  - kind: ServiceAccount
+    name: kap-console
+    namespace: system

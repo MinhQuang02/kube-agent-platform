@@ -1,0 +1,351 @@
+// Types of the resources the console reads, as the Kubernetes API serves them.
+
+export interface ObjectMeta {
+  name: string;
+  namespace?: string;
+  uid?: string;
+  creationTimestamp?: string;
+  generation?: number;
+  labels?: Record<string, string>;
+  annotations?: Record<string, string>;
+}
+
+export interface ListMeta {
+  continue?: string;
+  resourceVersion?: string;
+}
+
+export interface List<T> {
+  apiVersion?: string;
+  kind?: string;
+  metadata: ListMeta;
+  items: T[];
+}
+
+export interface Condition {
+  type: string;
+  status: "True" | "False" | "Unknown";
+  reason?: string;
+  message?: string;
+  lastTransitionTime?: string;
+  observedGeneration?: number;
+}
+
+export interface LabelSelector {
+  matchLabels?: Record<string, string>;
+  matchExpressions?: { key: string; operator: string; values?: string[] }[];
+}
+
+// kap.dev/v1alpha1
+
+export type AgentMode = "Service" | "Task" | "Scheduled";
+
+export interface ServiceLevelObjective {
+  name: string;
+  indicator: string;
+  target: string;
+  windowDays?: number;
+  threshold?: string;
+  operation?: string;
+}
+
+export interface Agent {
+  metadata: ObjectMeta;
+  spec: {
+    mode?: AgentMode;
+    owner?: string;
+    description?: string;
+    workload: { template?: unknown; selector?: LabelSelector };
+    replicas?: number;
+    schedule?: { cron: string; timeZone?: string; concurrencyPolicy?: string };
+    runtime?: { runtimeClassName?: string };
+    models?: { provider: string; allow?: string[] }[];
+    tools?: { server: string; allow?: string[] }[];
+    egress?: { allowedHosts?: string[] };
+    limits?: {
+      maxSteps?: number;
+      maxToolCalls?: number;
+      maxTokens?: number;
+      maxCost?: string;
+      maxDuration?: string;
+      loopDetection?: { maxIdenticalToolCalls: number };
+    };
+    observability?: { payloadCapture?: string };
+    suspend?: boolean;
+    quarantine?: { reason?: string };
+    slos?: ServiceLevelObjective[];
+  };
+  status?: {
+    conditions?: Condition[];
+    serviceAccountName?: string;
+    workload?: { kind: string; name: string };
+    pods: number;
+  };
+}
+
+export interface PolicyRule {
+  name: string;
+  action: "Deny" | "Audit";
+  match?: { operations?: string[]; models?: string[]; tools?: string[]; hosts?: string[] };
+  when?: string;
+  message?: string;
+}
+
+export interface AgentPolicy {
+  metadata: ObjectMeta;
+  spec: { agentSelector?: LabelSelector; mode?: "Enforce" | "DryRun"; rules: PolicyRule[] };
+  status?: { conditions?: Condition[]; matchedAgents: number };
+}
+
+export interface AgentBudget {
+  metadata: ObjectMeta;
+  spec: {
+    agentSelector?: LabelSelector;
+    scope?: "Shared" | "PerAgent";
+    period: "Daily" | "Weekly" | "Monthly";
+    limit: { cost?: string; tokens?: number };
+    alertThresholds?: number[];
+    onExhausted?: string;
+  };
+  status?: {
+    conditions?: Condition[];
+    periodStart?: string;
+    usage?: { cost?: string; tokens?: number };
+    matchedAgents: number;
+  };
+}
+
+// records.kap.dev/v1alpha1
+
+export interface Activity {
+  runsEnded: number;
+  steps: number;
+  modelCalls: number;
+  toolCalls: number;
+  egressConnections: number;
+  denials: number;
+  inputTokens: number;
+  outputTokens: number;
+  costMicros: number;
+}
+
+export type AgentState = "Active" | "Suspended" | "Quarantined";
+
+export interface AgentSummary {
+  metadata: ObjectMeta;
+  owner?: string;
+  description?: string;
+  mode: AgentMode;
+  workload: "Managed" | "Attached";
+  state: AgentState;
+  ready: boolean;
+  pods: number;
+  models?: string[];
+  tools?: string[];
+  hosts?: string[];
+  slos?: string[];
+  lastActivityTime?: string;
+  last24Hours?: Activity;
+  last7Days?: Activity;
+}
+
+export type StepKind =
+  | "ModelCall"
+  | "ToolCall"
+  | "Egress"
+  | "RunEnded"
+  | "ProcessExec"
+  | "NetworkConnect"
+  | "FileAccess";
+
+export const RUNTIME_KINDS: readonly StepKind[] = ["ProcessExec", "NetworkConnect", "FileAccess"];
+
+export interface RuleMatch {
+  Policy: string;
+  Rule: string;
+  Action: string;
+  DryRun?: boolean;
+  Error?: string;
+}
+
+export interface Decision {
+  allowed: boolean;
+  source?: "Capability" | "Policy" | "Limit" | "AgentState" | "Budget";
+  reason?: string;
+  policy?: string;
+  rule?: string;
+  limit?: string;
+  budget?: string;
+  matches?: RuleMatch[];
+}
+
+export interface Step {
+  id?: string;
+  time: string;
+  kind: StepKind;
+  namespace: string;
+  agent: string;
+  mode?: AgentMode;
+  pod?: string;
+  runID: string;
+  provider?: string;
+  model?: string;
+  endpoint?: string;
+  stream?: boolean;
+  usage?: {
+    inputTokens: number;
+    cachedInputTokens?: number;
+    cacheWriteTokens?: number;
+    outputTokens: number;
+    costMicros: number;
+  };
+  server?: string;
+  tool?: string;
+  toolResultError?: boolean;
+  host?: string;
+  port?: number;
+  process?: {
+    container?: string;
+    binary: string;
+    arguments?: string;
+    pid?: number;
+    uid: number;
+    cwd?: string;
+    parent?: string;
+  };
+  path?: string;
+  operation?: string;
+  decision: Decision;
+  statusCode?: number;
+  durationMs: number;
+  error?: string;
+  request?: unknown;
+  response?: unknown;
+}
+
+export interface RunSummary {
+  steps: number;
+  modelCalls: number;
+  toolCalls: number;
+  egressConnections: number;
+  denials: number;
+  inputTokens: number;
+  outputTokens: number;
+  costMicros: number;
+  runtimeEvents?: number;
+}
+
+export interface Run {
+  metadata: ObjectMeta;
+  agent: string;
+  mode?: AgentMode;
+  startedAt: string;
+  lastStepAt: string;
+  endedAt?: string;
+  summary: RunSummary;
+  steps?: Step[];
+}
+
+export interface StepObject {
+  metadata: ObjectMeta;
+  step: Step;
+}
+
+export interface Grant {
+  grant: string;
+  endpoint?: string;
+  allowed: number;
+  lastAllowed?: string;
+}
+
+export interface ObservedAccess {
+  kind: "Model" | "Tool" | "Host" | "Secret";
+  target: string;
+  grant?: string;
+  allowed: number;
+  denied: number;
+  lastAllowed?: string;
+  lastDenied?: string;
+}
+
+export interface Finding {
+  type: "UnusedGrant" | "DeniedAccess" | "BroadGrant";
+  kind: string;
+  target: string;
+  message: string;
+}
+
+export interface AgentAccess {
+  metadata: ObjectMeta;
+  observedSince?: string;
+  models?: Grant[];
+  tools?: Grant[];
+  hosts?: Grant[];
+  credentials?: { secret: string; key: string; via: string }[];
+  serviceAccounts?: string[];
+  secrets?: { namespace: string; name: string; verbs: string[]; via: string }[];
+  permissions?: {
+    namespace?: string;
+    apiGroups?: string[];
+    resources?: string[];
+    resourceNames?: string[];
+    nonResourceURLs?: string[];
+    verbs: string[];
+    via: string;
+  }[];
+  observed?: ObservedAccess[];
+  findings?: Finding[];
+}
+
+export interface AuditReport {
+  namespace: string;
+  agent: string;
+  firstSeq: number;
+  lastSeq: number;
+  records: number;
+  prunedData: number;
+  checkpoints: number;
+  attestedSeq: number;
+  lastCheckpoint?: string;
+  problems?: string[];
+}
+
+// core/v1
+
+export interface Pod {
+  metadata: ObjectMeta;
+  spec: { nodeName?: string; containers: { name: string; image?: string }[] };
+  status: {
+    phase?: string;
+    podIP?: string;
+    startTime?: string;
+    containerStatuses?: { name: string; ready: boolean; restartCount: number; state?: Record<string, unknown> }[];
+  };
+}
+
+export interface KubeEvent {
+  metadata: ObjectMeta;
+  involvedObject: { kind?: string; name?: string; namespace?: string };
+  reason?: string;
+  message?: string;
+  type?: string;
+  count?: number;
+  lastTimestamp?: string;
+  eventTime?: string;
+}
+
+export interface Namespace {
+  metadata: ObjectMeta;
+}
+
+// Console backend
+
+export interface ConsoleConfig {
+  auth: "token" | "header";
+  version: string;
+}
+
+export interface User {
+  username: string;
+  groups?: string[];
+}
