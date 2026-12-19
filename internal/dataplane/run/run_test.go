@@ -1,0 +1,223 @@
+package run
+
+import (
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
+
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/money"
+)
+
+type fakeClock struct{ t time.Time }
+
+func (c *fakeClock) now() time.Time          { return c.t }
+func (c *fakeClock) advance(d time.Duration) { c.t = c.t.Add(d) }
+
+func newTracker(l Limits) (*Tracker, *fakeClock) {
+	clock := &fakeClock{t: time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)}
+	tr := NewTracker(l)
+	tr.now = clock.now
+	return tr, clock
+}
+
+func wantLimit(t *testing.T, err error, limit Limit) {
+	t.Helper()
+	var le *LimitError
+	if !errors.As(err, &le) || le.Limit != limit {
+		t.Fatalf("error = %v, want limit %s", err, limit)
+	}
+	if !IsRejection(err) {
+		t.Fatal("limit error is not a rejection")
+	}
+}
+
+func TestLimitsFrom(t *testing.T) {
+	l, err := LimitsFrom(&kapv1alpha1.RunLimits{
+		MaxSteps:      ptr.To[int32](10),
+		MaxToolCalls:  ptr.To[int32](5),
+		MaxTokens:     ptr.To[int64](1000),
+		MaxCost:       ptr.To(kapv1alpha1.Money("1.50")),
+		MaxDuration:   &metav1.Duration{Duration: time.Minute},
+		LoopDetection: &kapv1alpha1.LoopDetection{MaxIdenticalToolCalls: 3},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Limits{MaxSteps: 10, MaxToolCalls: 5, MaxTokens: 1000, MaxCost: money.MustParse("1.50"), MaxDuration: time.Minute, MaxIdenticalToolCalls: 3}
+	if l != want {
+		t.Errorf("LimitsFrom() = %+v, want %+v", l, want)
+	}
+	if l, err := LimitsFrom(nil); err != nil || l != (Limits{}) {
+		t.Errorf("LimitsFrom(nil) = %+v, %v", l, err)
+	}
+	if _, err := LimitsFrom(&kapv1alpha1.RunLimits{MaxCost: ptr.To(kapv1alpha1.Money("x"))}); err == nil {
+		t.Error("invalid cost accepted")
+	}
+}
+
+func TestStepLimit(t *testing.T) {
+	tr, _ := newTracker(Limits{MaxSteps: 3})
+	r := tr.Run("r1")
+	for i := range 2 {
+		if err := tr.AdmitModelCall(r); err != nil {
+			t.Fatalf("model call %d: %v", i, err)
+		}
+	}
+	if err := tr.AdmitToolCall(r, "jira", "search", nil); err != nil {
+		t.Fatal(err)
+	}
+	wantLimit(t, tr.AdmitModelCall(r), LimitSteps)
+	if u := tr.Usage(r); u.Steps != 3 || u.ToolCalls != 1 {
+		t.Errorf("usage = %+v", u)
+	}
+	// Other runs are not affected.
+	if err := tr.AdmitModelCall(tr.Run("r2")); err != nil {
+		t.Errorf("other run rejected: %v", err)
+	}
+}
+
+func TestToolCallLimit(t *testing.T) {
+	tr, _ := newTracker(Limits{MaxToolCalls: 2})
+	r := tr.Run("r")
+	for i := range 2 {
+		if err := tr.AdmitToolCall(r, "s", "t", map[string]any{"i": i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantLimit(t, tr.AdmitToolCall(r, "s", "t", map[string]any{"i": 3}), LimitToolCalls)
+	if err := tr.AdmitModelCall(r); err != nil {
+		t.Errorf("model call rejected by tool call limit: %v", err)
+	}
+}
+
+func TestTokenAndCostLimits(t *testing.T) {
+	tr, _ := newTracker(Limits{MaxTokens: 100})
+	r := tr.Run("r")
+	if err := tr.AdmitModelCall(r); err != nil {
+		t.Fatal(err)
+	}
+	tr.RecordUsage(r, 150, 0)
+	wantLimit(t, tr.AdmitModelCall(r), LimitTokens)
+
+	tr, _ = newTracker(Limits{MaxCost: money.MustParse("0.10")})
+	r = tr.Run("r")
+	tr.RecordUsage(r, 10, money.MustParse("0.06"))
+	if err := tr.AdmitModelCall(r); err != nil {
+		t.Fatalf("rejected below cost limit: %v", err)
+	}
+	tr.RecordUsage(r, 10, money.MustParse("0.05"))
+	wantLimit(t, tr.AdmitModelCall(r), LimitCost)
+	if snap := tr.Snapshot(r); snap.Cost != money.MustParse("0.11") || snap.Tokens != 20 || snap.Steps != 1 {
+		t.Errorf("snapshot = %+v", snap)
+	}
+}
+
+func TestDurationLimit(t *testing.T) {
+	tr, clock := newTracker(Limits{MaxDuration: time.Minute})
+	r := tr.Run("r")
+	clock.advance(59 * time.Second)
+	if err := tr.AdmitModelCall(r); err != nil {
+		t.Fatal(err)
+	}
+	if snap := tr.Snapshot(r); snap.Elapsed != 59*time.Second {
+		t.Errorf("elapsed = %s", snap.Elapsed)
+	}
+	clock.advance(time.Second)
+	wantLimit(t, tr.AdmitModelCall(r), LimitDuration)
+}
+
+func TestLoopDetection(t *testing.T) {
+	tr, _ := newTracker(Limits{MaxIdenticalToolCalls: 2})
+	r := tr.Run("r")
+	args := map[string]any{"query": "status", "page": 1}
+	for range 2 {
+		if err := tr.AdmitToolCall(r, "tickets", "search", args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Same arguments in a different map instance and key order.
+	wantLimit(t, tr.AdmitToolCall(r, "tickets", "search", map[string]any{"page": 1, "query": "status"}), LimitIdenticalToolCalls)
+	if err := tr.AdmitToolCall(r, "tickets", "search", map[string]any{"query": "status", "page": 2}); err != nil {
+		t.Errorf("different arguments rejected: %v", err)
+	}
+	if err := tr.AdmitToolCall(r, "tickets", "get", args); err != nil {
+		t.Errorf("different tool rejected: %v", err)
+	}
+}
+
+func TestStop(t *testing.T) {
+	tr, _ := newTracker(Limits{})
+	r := tr.Run("r")
+	if !tr.Stop("r", "runaway loop") {
+		t.Fatal("Stop() = false for an active run")
+	}
+	if tr.Stop("r", "again") {
+		t.Error("Stop() = true for a stopped run")
+	}
+	err := tr.AdmitModelCall(r)
+	var se *StoppedError
+	if !errors.As(err, &se) || se.Reason != "runaway loop" || !IsRejection(err) {
+		t.Fatalf("error = %v", err)
+	}
+	// Stopping an unknown run rejects its future requests.
+	tr.Stop("future", "")
+	if err := tr.AdmitToolCall(tr.Run("future"), "s", "t", nil); !errors.As(err, &se) || se.Reason != "stopped by request" {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestEndAndExpire(t *testing.T) {
+	tr, clock := newTracker(Limits{})
+	r := tr.Run("done")
+	_ = tr.AdmitModelCall(r)
+	tr.RecordUsage(r, 42, 7)
+	if u, ok := tr.End("done"); !ok || u.Tokens != 42 || u.Steps != 1 || u.Cost != 7 {
+		t.Errorf("End() = %+v, %v", u, ok)
+	}
+	if _, ok := tr.End("done"); ok {
+		t.Error("End() succeeded twice")
+	}
+
+	tr.Run("idle")
+	clock.advance(10 * time.Minute)
+	active := tr.Run("active")
+	_ = tr.AdmitModelCall(active)
+	expired := tr.Expire(5 * time.Minute)
+	if len(expired) != 1 || expired[0] != "idle" || tr.Len() != 1 {
+		t.Errorf("Expire() = %v, %d runs left", expired, tr.Len())
+	}
+}
+
+func TestSetLimits(t *testing.T) {
+	tr, _ := newTracker(Limits{})
+	r := tr.Run("r")
+	_ = tr.AdmitModelCall(r)
+	tr.SetLimits(Limits{MaxSteps: 1})
+	wantLimit(t, tr.AdmitModelCall(r), LimitSteps)
+}
+
+func TestConcurrentAdmission(t *testing.T) {
+	tr := NewTracker(Limits{MaxSteps: 50})
+	r := tr.Run("r")
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	admitted := 0
+	for range 200 {
+		wg.Go(func() {
+			if tr.AdmitModelCall(r) == nil {
+				mu.Lock()
+				admitted++
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if admitted != 50 {
+		t.Errorf("admitted %d concurrent steps, want exactly 50", admitted)
+	}
+}
