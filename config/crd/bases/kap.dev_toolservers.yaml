@@ -76,6 +76,28 @@ spec:
                 - key
                 - name
                 type: object
+              identityToken:
+                description: |-
+                  IdentityToken makes the platform present a short-lived token that
+                  identifies the calling agent, its pod and the run of each request,
+                  signed by the platform, so that the server can authorize and audit
+                  requests per agent.
+                properties:
+                  audience:
+                    description: |-
+                      Audience of the tokens, which the server verifies. Defaults to the
+                      server's URL.
+                    maxLength: 2048
+                    type: string
+                  header:
+                    default: Authorization
+                    description: |-
+                      Header carries the token. Tokens in the Authorization header use the
+                      Bearer scheme; other headers carry the bare token.
+                    maxLength: 128
+                    pattern: ^[A-Za-z0-9-]+$
+                    type: string
+                type: object
               protocol:
                 default: MCP
                 description: Protocol spoken by the server.
@@ -121,6 +143,11 @@ spec:
             required:
             - url
             type: object
+            x-kubernetes-validations:
+            - message: identityToken.header must name another header than Authorization
+                when credentialsRef is set
+              rule: '!has(self.credentialsRef) || !has(self.identityToken) || self.identityToken.header.lowerAscii()
+                != ''authorization'''
           status:
             description: ToolServerStatus defines the observed state of a ToolServer.
             properties:

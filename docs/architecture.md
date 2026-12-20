@@ -134,6 +134,14 @@ sidecar parses the JSON-RPC messages of the Streamable HTTP transport, filters
 ToolServer's credential. Session management, server-initiated streams and other
 methods are relayed unchanged.
 
+ToolServers with `spec.identityToken` also receive, with every request, a
+short-lived JWT signed by the platform that names the calling agent, its pod
+and the run of the request. The sidecar obtains tokens from the server, which
+issues them only for granted tool servers and sets the claims from the
+sidecar's verified identity, and caches them per run. The server publishes the
+verification keys at `/.well-known/jwks.json`. See
+[ADR 0018](adr/0018-agent-identity-tokens.md).
+
 A denied tool call is answered by the sidecar with a tool result marked
 `isError` that states the reason. The agent's model reads the reason as the
 outcome of the call and can choose another course of action, whereas a protocol
@@ -313,6 +321,8 @@ prompt injection, or compromised. The design therefore:
 
 - enforces every control outside the agent process;
 - keeps model and tool credentials away from agent containers;
+- identifies agents to tool servers with tokens that the platform signs, so
+  that agents cannot claim another identity;
 - denies by default: only capabilities declared on the Agent are granted;
 - treats policy evaluation errors as denials for `Deny` rules;
 - provides quarantine through NetworkPolicy, which is independent of the sidecar;

@@ -57,6 +57,10 @@ type Options struct {
 	// Budgets enforces AgentBudgets with leases from the server. Without it,
 	// model calls of agents with enforced budgets are denied.
 	Budgets *budget.Manager
+	// IdentityTokens obtains identity tokens for tool servers from the
+	// server. Without it, requests to tool servers that receive identity
+	// tokens fail.
+	IdentityTokens proxy.IdentityTokens
 }
 
 // Source delivers configuration bundles to the sidecar. Run calls apply with
@@ -100,7 +104,8 @@ func New(o Options) (*Sidecar, error) {
 		opts:     o,
 		compiler: compiler,
 		log:      o.Logger,
-		proxy:    proxy.New(proxy.Options{Identity: o.Identity, Sink: o.Sink, Logger: o.Logger, Budgets: budgetsOrNil(o.Budgets)}),
+		proxy: proxy.New(proxy.Options{Identity: o.Identity, Sink: o.Sink, Logger: o.Logger,
+			Budgets: budgetsOrNil(o.Budgets), IdentityTokens: o.IdentityTokens}),
 	}, nil
 }
 

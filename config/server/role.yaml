@@ -14,6 +14,14 @@ rules:
   - get
 - apiGroups:
   - ""
+  resourceNames:
+  - kap-identity-jwks
+  resources:
+  - configmaps
+  verbs:
+  - get
+- apiGroups:
+  - ""
   resources:
   - pods
   verbs:

@@ -151,11 +151,15 @@ the agent dashboard.
 |---|---|---|
 | Server CA and serving certificate | `kap-ca`, `kap-tls` Secrets; CA bundle in the webhooks, the API service and the `kap-server-ca` ConfigMap | The controller renews them before they expire. |
 | Audit signing key | `kap-audit-key` Secret; public keys in the `kap-audit-public-keys` ConfigMap | Delete the Secret; the controller generates a new key and keeps publishing the earlier public keys, so existing checkpoints stay verifiable. |
+| Identity signing key | `kap-identity-key` Secret; public keys in the `kap-identity-jwks` ConfigMap | Delete the Secret; the controller generates a new key and adds its public key to the key set. Remove the earlier key from the set once the tokens it signed have expired, five minutes later. |
 | Console session key | `kap-console-session` Secret | Delete the Secret and restart the console; every session ends. |
 | Provider credentials | Secrets referenced by ModelProviders and ToolServers | Update the Secret; sidecars receive the new credential within `--credential-refresh-interval` (one minute by default). |
 
 Back up `kap-audit-public-keys`: verifying an exported audit chain needs the
 public keys of its checkpoints.
+
+Tool servers outside the cluster that verify identity tokens need the content
+of the `kap-identity-jwks` ConfigMap; publish it again after each rotation.
 
 ## Database
 

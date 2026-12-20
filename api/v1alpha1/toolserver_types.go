@@ -14,6 +14,7 @@ const (
 )
 
 // ToolServerSpec defines a tool server endpoint and its credentials.
+// +kubebuilder:validation:XValidation:rule="!has(self.credentialsRef) || !has(self.identityToken) || self.identityToken.header.lowerAscii() != 'authorization'",message="identityToken.header must name another header than Authorization when credentialsRef is set"
 type ToolServerSpec struct {
 	// Protocol spoken by the server.
 	// +kubebuilder:default=MCP
@@ -31,6 +32,13 @@ type ToolServerSpec struct {
 	// +optional
 	CredentialsRef *SecretKeyReference `json:"credentialsRef,omitempty"`
 
+	// IdentityToken makes the platform present a short-lived token that
+	// identifies the calling agent, its pod and the run of each request,
+	// signed by the platform, so that the server can authorize and audit
+	// requests per agent.
+	// +optional
+	IdentityToken *IdentityTokenSpec `json:"identityToken,omitempty"`
+
 	// Tools optionally declares the tools offered by the server. Declared tools
 	// are used for inventory and access analysis before the server is first
 	// contacted; discovered tools are added automatically.
@@ -39,6 +47,44 @@ type ToolServerSpec struct {
 	// +kubebuilder:validation:MaxItems=512
 	// +optional
 	Tools []ToolDefinition `json:"tools,omitempty"`
+}
+
+// IdentityTokenSpec configures the identity tokens presented to a tool server.
+type IdentityTokenSpec struct {
+	// Header carries the token. Tokens in the Authorization header use the
+	// Bearer scheme; other headers carry the bare token.
+	// +kubebuilder:default=Authorization
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9-]+$`
+	// +kubebuilder:validation:MaxLength=128
+	// +optional
+	Header string `json:"header,omitempty"`
+
+	// Audience of the tokens, which the server verifies. Defaults to the
+	// server's URL.
+	// +kubebuilder:validation:MaxLength=2048
+	// +optional
+	Audience string `json:"audience,omitempty"`
+}
+
+// IdentityTokenHeader returns the header that carries identity tokens, or an
+// empty string if the server does not receive them.
+func (s *ToolServerSpec) IdentityTokenHeader() string {
+	switch {
+	case s.IdentityToken == nil:
+		return ""
+	case s.IdentityToken.Header == "":
+		return "Authorization"
+	default:
+		return s.IdentityToken.Header
+	}
+}
+
+// IdentityTokenAudience returns the audience of identity tokens.
+func (s *ToolServerSpec) IdentityTokenAudience() string {
+	if s.IdentityToken != nil && s.IdentityToken.Audience != "" {
+		return s.IdentityToken.Audience
+	}
+	return s.URL
 }
 
 // ToolDefinition describes a tool offered by a tool server.

@@ -35,6 +35,7 @@ func TestCertificateRotatorDistributesCA(t *testing.T) {
 	r := &CertificateRotator{
 		Certs:             &certs.Manager{Client: c, Namespace: "kap-system", DNSNames: []string{"kap-server.kap-system.svc"}},
 		AuditKeys:         &certs.AuditKeys{Client: c, Namespace: "kap-system"},
+		IdentityKeys:      &certs.IdentityKeys{Client: c, Namespace: "kap-system"},
 		SessionKey:        &certs.ConsoleSessionKey{Client: c, Namespace: "kap-system"},
 		Client:            c,
 		ValidatingWebhook: "kap-pod-validator",

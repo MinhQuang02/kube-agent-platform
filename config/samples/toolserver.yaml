@@ -5,6 +5,9 @@ metadata:
 spec:
   protocol: MCP
   url: http://ticket-mcp.tools.svc.cluster.local:8080/mcp
+  # Send a token identifying the calling agent and run in the Authorization
+  # header; the server verifies it with the platform's published key set.
+  identityToken: {}
   tools:
     - name: search_tickets
       readOnly: true

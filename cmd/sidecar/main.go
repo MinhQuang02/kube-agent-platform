@@ -91,6 +91,11 @@ func run() error {
 			return err
 		}
 		o.Budgets = budget.NewManager(leases, log)
+		tokens, err := sidecar.NewTokenClient(serverURL, tokenFile, ca)
+		if err != nil {
+			return err
+		}
+		o.IdentityTokens = tokens
 		if sendEvents {
 			var err error
 			sink, err = sidecar.NewServerSink(sidecar.ServerSinkOptions{URL: serverURL, TokenFile: tokenFile, CA: ca, Logger: log})

@@ -26,6 +26,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Run limits and loop detection
 - [x] Egress authorization by host name
 - [x] MCP tool call authorization with argument conditions
+- [x] Agent identity tokens for tool servers
 
 ## Milestone 3: Server, budgets and recording
 

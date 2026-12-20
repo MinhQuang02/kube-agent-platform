@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -124,7 +125,7 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 	}
 
 	var observer *mcp.ResultObserver
-	p.forwardTool(w, r, s, srv, body, toolExchange{step: step, callID: call.ID, observer: &observer})
+	p.forwardTool(w, r, s, srv, body, toolExchange{step: step, callID: call.ID, observer: &observer, run: ref.id})
 	if observer != nil {
 		if out := observer.Outcome(); out.Found {
 			step.ToolResultErr = out.Failed()
@@ -159,6 +160,8 @@ type toolExchange struct {
 	// observer receives the response of the tools/call request; it is set by
 	// forwardTool once the response arrives.
 	observer **mcp.ResultObserver
+	// run is the run of a tools/call request.
+	run string
 }
 
 func (p *Proxy) forwardTool(w http.ResponseWriter, r *http.Request, s *config.Snapshot, srv *config.ToolServer,
@@ -170,6 +173,22 @@ func (p *Proxy) forwardTool(w http.ResponseWriter, r *http.Request, s *config.Sn
 	target.RawQuery = r.URL.RawQuery
 	allowed := func(tool string) bool { return s.Capabilities.GrantsTool(srv.Name, tool) }
 
+	var identityToken string
+	if srv.IdentityHeader != "" {
+		token, err := p.identityToken(r, s, srv, x)
+		if err != nil {
+			p.log.Warn("no identity token for a tool server", "server", srv.Name, "error", err)
+			if x.step != nil {
+				x.step.Error = "identity token unavailable: " + err.Error()
+				x.step.StatusCode = http.StatusServiceUnavailable
+			}
+			writeRPC(w, http.StatusServiceUnavailable, codeIdentityUnavailable,
+				mcp.ErrorResponse(x.callID, mcp.CodeInternalError, "the platform could not obtain an identity token for the tool server"))
+			return
+		}
+		identityToken = token
+	}
+
 	rp := &httputil.ReverseProxy{
 		Transport:     p.transport,
 		FlushInterval: -1,
@@ -179,6 +198,13 @@ func (p *Proxy) forwardTool(w http.ResponseWriter, r *http.Request, s *config.Sn
 			prepareOutbound(pr.Out.Header)
 			if srv.Credential != "" {
 				pr.Out.Header.Set("Authorization", "Bearer "+srv.Credential)
+			}
+			switch {
+			case identityToken == "":
+			case strings.EqualFold(srv.IdentityHeader, "Authorization"):
+				pr.Out.Header.Set("Authorization", "Bearer "+identityToken)
+			default:
+				pr.Out.Header.Set(srv.IdentityHeader, identityToken)
 			}
 			if body != nil {
 				replaceBody(pr.Out, body)
@@ -217,6 +243,22 @@ func (p *Proxy) forwardTool(w http.ResponseWriter, r *http.Request, s *config.Sn
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// identityToken returns the identity token of a request to a tool server: for
+// a tool call, of the call's run; otherwise of the request's run, if it belongs
+// to one.
+func (p *Proxy) identityToken(r *http.Request, s *config.Snapshot, srv *config.ToolServer, x toolExchange) (string, error) {
+	if p.tokens == nil {
+		return "", errors.New("identity tokens are not available without the platform server")
+	}
+	run := x.run
+	if x.step == nil {
+		if ref := p.resolveRun(r.Header, s); !ref.ephemeral {
+			run = ref.id
+		}
+	}
+	return p.tokens.Token(r.Context(), srv.Name, run)
 }
 
 func filterToolList(resp *http.Response, ids map[string]bool, allowed func(string) bool) error {
@@ -289,6 +331,9 @@ const (
 	codeLimitExceeded = "kap_run_limit_exceeded"
 	codeBadRequest    = "kap_bad_request"
 	codeUpstream      = "kap_upstream_error"
+	// codeIdentityUnavailable reports that no identity token could be
+	// obtained for a tool server that receives identity tokens.
+	codeIdentityUnavailable = "kap_identity_unavailable"
 )
 
 func writeRPC(w http.ResponseWriter, status int, code string, body []byte) {

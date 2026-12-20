@@ -78,6 +78,9 @@ type Options struct {
 	CheckpointInterval time.Duration
 	// Namespace is the platform's namespace.
 	Namespace string
+	// Issuer is the issuer of agent identity tokens: the URL at which tool
+	// servers reach the server. Identity tokens are not issued if it is empty.
+	Issuer string
 	// NodeAgent is the service account of node agents, which may report
 	// runtime events. Runtime events are not accepted if it is empty.
 	NodeAgent types.NamespacedName
@@ -153,6 +156,12 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 	}
 	mux.Handle(ViolationsPath, violations)
 	mux.Handle(LeasesPath, &LeasesHandler{Auth: auth, Pods: pods, Reader: mgr.GetClient(), Ledger: o.Ledger, Logger: o.Logger})
+	if o.Issuer != "" {
+		keys := &IdentityKeys{Reader: mgr.GetAPIReader(), Namespace: o.Namespace}
+		mux.Handle(TokensPath, &TokensHandler{Auth: auth, Pods: pods, Reader: mgr.GetClient(), Keys: keys,
+			Issuer: o.Issuer, Logger: o.Logger})
+		(&IssuerHandler{Keys: keys, Issuer: o.Issuer}).Register(mux)
+	}
 	if o.Ledger != nil {
 		status := &BudgetStatus{Client: mgr.GetClient(), Ledger: o.Ledger, Recorder: mgr.GetEventRecorder(FieldManager), Logger: o.Logger}
 		if o.Metrics != nil {
