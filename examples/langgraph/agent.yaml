@@ -1,0 +1,65 @@
+# A LangGraph agent served over HTTP. Each inbound request is a run, bounded
+# by the run limits below.
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: ops-assistant
+  namespace: kap-examples
+  labels:
+    kap.dev/example: "true"
+spec:
+  mode: Service
+  owner: team-platform
+  description: Answers operations questions from the runbook knowledge base.
+  replicas: 1
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: ghcr.io/minhquang02/kap-example-langgraph:main
+            env:
+              - name: MODEL
+                value: gpt-5-mini
+            ports:
+              - name: http
+                containerPort: 8080
+            readinessProbe:
+              httpGet:
+                path: /healthz
+                port: http
+            securityContext:
+              runAsNonRoot: true
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests:
+                cpu: 50m
+                memory: 256Mi
+              limits:
+                memory: 512Mi
+  models:
+    - provider: openai
+      allow: ["gpt-5-mini"]
+  tools:
+    - server: demo-tools
+  limits:
+    maxSteps: 20
+    maxCost: "0.20"
+    maxDuration: 2m
+    loopDetection:
+      maxIdenticalToolCalls: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ops-assistant
+  namespace: kap-examples
+spec:
+  selector:
+    kap.dev/agent: ops-assistant
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

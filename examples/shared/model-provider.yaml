@@ -1,0 +1,34 @@
+# The model provider of the examples. The API key stays in this Secret, which
+# only the platform reads; agents receive a placeholder key and reach the
+# provider through their sidecar.
+#
+# Replace the key before applying, or create the Secret yourself:
+#   kubectl -n kap-examples create secret generic model-credentials --from-literal=api-key=...
+apiVersion: v1
+kind: Secret
+metadata:
+  name: model-credentials
+  namespace: kap-examples
+type: Opaque
+stringData:
+  api-key: replace-me
+---
+apiVersion: kap.dev/v1alpha1
+kind: ModelProvider
+metadata:
+  name: openai
+  namespace: kap-examples
+spec:
+  type: OpenAI
+  # Any OpenAI-compatible API works; set baseURL to use a gateway or a
+  # self-hosted model server instead of the OpenAI API, and list its models.
+  # baseURL: https://llm-gateway.example.com/v1
+  credentialsRef:
+    name: model-credentials
+    key: api-key
+  models:
+    - name: gpt-5-mini
+      pricing:
+        inputPerMillionTokens: "0.25"
+        outputPerMillionTokens: "2.00"
+        cachedInputPerMillionTokens: "0.025"

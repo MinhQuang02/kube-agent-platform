@@ -1,0 +1,10 @@
+# The namespace of the examples. Agents in it run with the injected sidecar,
+# whose init container needs the privileged Pod Security level, and attached
+# workloads are injected because of the kap.dev/injection label.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kap-examples
+  labels:
+    kap.dev/injection: enabled
+    pod-security.kubernetes.io/enforce: privileged

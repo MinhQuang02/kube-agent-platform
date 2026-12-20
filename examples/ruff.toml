@@ -1,0 +1,9 @@
+line-length = 110
+target-version = "py313"
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[lint.isort]
+# The example directories share the names of the frameworks they use.
+known-third-party = ["crewai", "langgraph"]

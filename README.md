@@ -154,6 +154,8 @@ spec:
 ## Documentation
 
 - [Getting started](docs/getting-started.md)
+- [Examples](examples/README.md): LangGraph, OpenAI Agents SDK, CrewAI and an attached workload
+- [Helm chart reference](docs/reference/helm.md)
 - [Concepts](docs/concepts.md)
 - [Architecture](docs/architecture.md)
 - [Threat model](docs/security/threat-model.md)

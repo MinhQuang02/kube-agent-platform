@@ -1,0 +1,22 @@
+# Guardrails for every agent of the examples: email may go to the company
+# domain only. A denied call is returned to the agent as a tool error, and
+# recorded as a denied step.
+apiVersion: kap.dev/v1alpha1
+kind: AgentPolicy
+metadata:
+  name: email-to-company-only
+  namespace: kap-examples
+spec:
+  agentSelector:
+    matchLabels:
+      kap.dev/example: "true"
+  mode: Enforce
+  rules:
+    - name: internal-recipients
+      action: Deny
+      match:
+        tools: ["demo-tools/send_email"]
+      when: >-
+        !has(request.tool.arguments.to) ||
+        !string(request.tool.arguments.to).endsWith("@example.com")
+      message: Email may be sent to example.com addresses only.

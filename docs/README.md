@@ -4,6 +4,7 @@
 
 - [Getting started](getting-started.md): install the platform and run a first agent
 - [Helm chart reference](reference/helm.md): installation, database, monitoring, values, upgrade and uninstall
+- [Examples](../examples/README.md): LangGraph, OpenAI Agents SDK and CrewAI agents, and an attached workload
 - [Concepts](concepts.md): agents, runs, capabilities, guardrails, budgets and tasks
 - [Policy reference](reference/policy.md): how requests are authorized
 - [Sidecar injection reference](reference/injection.md): governed pods, injected containers and environment, pod requirements
