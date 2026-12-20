@@ -14,6 +14,8 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
 )
 
 var names = []string{"kap-server.kap-system.svc", "kap-server.kap-system.svc.cluster.local"}
@@ -192,6 +194,71 @@ func TestAuditKeys(t *testing.T) {
 
 	if _, err := ParseAuditKey([]byte("not pem")); err == nil {
 		t.Error("invalid key accepted")
+	}
+}
+
+func TestIdentityKeys(t *testing.T) {
+	c := fake.NewClientBuilder().Build()
+	k := &IdentityKeys{Client: c, Namespace: "kap-system"}
+	ctx := context.Background()
+	id, err := k.Ensure(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := k.Ensure(ctx); err != nil || again != id {
+		t.Fatalf("key changed: %s, %s, %v", id, again, err)
+	}
+	secret := &corev1.Secret{}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "kap-system", Name: IdentityKeySecretName}, secret); err != nil {
+		t.Fatal(err)
+	}
+	key, err := ParseIdentityKey(secret.Data[KeyIdentityPrivateKey])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kid, _ := identity.KeyID(&key.PublicKey); kid != id {
+		t.Errorf("key ID = %s, want %s", id, kid)
+	}
+	published := func() identity.JWKS {
+		t.Helper()
+		cm := &corev1.ConfigMap{}
+		if err := c.Get(ctx, types.NamespacedName{Namespace: "kap-system", Name: IdentityJWKSConfigMapName}, cm); err != nil {
+			t.Fatal(err)
+		}
+		set, err := ParseJWKS(cm.Data[KeyJWKS])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set
+	}
+	if set := published(); len(set.Keys) != 1 || set.Keys[0].KeyID != id {
+		t.Errorf("published keys = %+v", set.Keys)
+	}
+
+	// After a rotation, the earlier public key stays published.
+	if err := c.Delete(ctx, secret); err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := k.Ensure(ctx)
+	if err != nil || rotated == id {
+		t.Fatalf("rotation: %s, %v", rotated, err)
+	}
+	if set := published(); len(set.Keys) != 2 {
+		t.Errorf("published keys after rotation = %+v", set.Keys)
+	}
+
+	// A key set that does not parse is replaced by one with the current key.
+	cm := &corev1.ConfigMap{}
+	_ = c.Get(ctx, types.NamespacedName{Namespace: "kap-system", Name: IdentityJWKSConfigMapName}, cm)
+	cm.Data[KeyJWKS] = "not json"
+	if err := c.Update(ctx, cm); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if set := published(); len(set.Keys) != 1 || set.Keys[0].KeyID != rotated {
+		t.Errorf("published keys after repair = %+v", set.Keys)
 	}
 }
 

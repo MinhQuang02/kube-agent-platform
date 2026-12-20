@@ -195,6 +195,67 @@ Agents never receive these credentials. The data plane adds them to requests on
 the agent's behalf, which keeps credentials out of agent containers and forces
 model and tool traffic through the platform's controls.
 
+### Agent identity for tool servers
+
+A tool server shared by several agents sees the same credential from all of
+them. To let it authorize and audit requests per agent, set
+`spec.identityToken`: the data plane then adds to every request a short-lived
+token, signed by the platform, that identifies the calling agent, its pod and
+the run of the request.
+
+```yaml
+apiVersion: kap.dev/v1alpha1
+kind: ToolServer
+metadata:
+  name: billing
+spec:
+  url: http://billing.tools.svc:8080/mcp
+  identityToken: {}   # a Bearer token in the Authorization header
+```
+
+Tokens are JWTs signed with ES256 that expire after five minutes. Their
+audience is `spec.identityToken.audience`, or the server's URL by default, and
+their claims are:
+
+```json
+{
+  "iss": "https://kap-server.kap-system.svc",
+  "sub": "kap:agent:team-a:triage",
+  "aud": ["http://billing.tools.svc:8080/mcp"],
+  "iat": 1797760800, "nbf": 1797760800, "exp": 1797761100,
+  "jti": "5f0c3a9e2b7d4c18a6e1f0b2c3d4e5f6",
+  "kap.dev": {
+    "namespace": "team-a",
+    "agent": "triage",
+    "serviceAccount": "kap-agent-triage",
+    "pod": {"name": "triage-7c9f8d-x2kqz", "uid": "0b8c3c56-1f7e-4d2a-9b0e-6f5d4c3b2a19"},
+    "run": "run-7f3a9c2e1b4d6a80"
+  }
+}
+```
+
+`run` is omitted for requests that do not belong to a run, such as session
+initialization outside one. The tool server verifies tokens with the key set
+that the KAP server publishes, without authentication, at
+`https://kap-server.kap-system.svc/.well-known/jwks.json`; the OpenID Connect
+discovery document is at `/.well-known/openid-configuration`. Tool servers
+outside the cluster can use the same key set from the `kap-identity-jwks`
+ConfigMap of the platform namespace.
+
+A ToolServer that also has `credentialsRef` must name another header for the
+token, which then carries the bare token:
+
+```yaml
+spec:
+  credentialsRef: {name: billing-token, key: token}
+  identityToken:
+    header: X-Agent-Identity
+```
+
+If the data plane cannot obtain a token, the request fails with status 503 and
+the `X-Kap-Error: kap_identity_unavailable` header, and does not reach the tool
+server.
+
 ## Budgets
 
 An **AgentBudget** limits model spending over a calendar period (`Daily`,

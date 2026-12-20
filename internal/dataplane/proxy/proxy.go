@@ -61,6 +61,17 @@ type Options struct {
 	// Budgets enforces the agent's AgentBudgets. Without it, model calls of
 	// agents with enforced budgets are denied.
 	Budgets Budgets
+	// IdentityTokens obtains the tokens that identify the agent to tool
+	// servers. Without it, requests to tool servers that receive identity
+	// tokens fail.
+	IdentityTokens IdentityTokens
+}
+
+// IdentityTokens obtains identity tokens for tool servers.
+type IdentityTokens interface {
+	// Token returns a token for a tool server and a run, which is empty for
+	// requests outside any run.
+	Token(ctx context.Context, server, run string) (string, error)
 }
 
 // Budgets enforces AgentBudgets on model calls.
@@ -79,6 +90,7 @@ type Proxy struct {
 	maxBody   int64
 	activeRun func() string
 	budgets   Budgets
+	tokens    IdentityTokens
 	now       func() time.Time
 
 	cfg              atomic.Pointer[config.Snapshot]
@@ -98,6 +110,7 @@ func New(o Options) *Proxy {
 		maxBody:   o.MaxRequestBody,
 		activeRun: o.ActiveRun,
 		budgets:   o.Budgets,
+		tokens:    o.IdentityTokens,
 		now:       time.Now,
 		tracker:   run.NewTracker(run.Limits{}),
 	}

@@ -67,8 +67,13 @@ func main() {
 	flag.StringVar(&nodeAgent, "node-agent-service-account", "kap-node/kap-node-agent",
 		"Service account, as namespace/name, of the node agents that report runtime events. Empty disables runtime events.")
 	flag.StringVar(&o.Namespace, "namespace", envOr("POD_NAMESPACE", "kap-system"), "Namespace of the platform.")
+	flag.StringVar(&o.Issuer, "identity-issuer", "",
+		"Issuer of agent identity tokens, the URL at which tool servers reach the server. Defaults to https://kap-server.<namespace>.svc.")
 	flag.StringVar(&logLevel, "log-level", "info", "Log level: debug, info, warn or error.")
 	flag.Parse()
+	if o.Issuer == "" {
+		o.Issuer = "https://kap-server." + o.Namespace + ".svc"
+	}
 
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(logLevel)); err != nil {

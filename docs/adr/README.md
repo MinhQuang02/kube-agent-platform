@@ -23,6 +23,7 @@ decision that changes is superseded by a new record.
 | [0015](0015-access-graphs.md) | Compute agent access graphs from declarations, RBAC and recorded use | Accepted |
 | [0016](0016-runtime-events.md) | Record runtime events observed by Tetragon through a node agent | Accepted |
 | [0017](0017-web-console.md) | Serve the web console as a credential-forwarding client of the Kubernetes API | Accepted |
+| [0018](0018-agent-identity-tokens.md) | Identity tokens for tool servers | Accepted |
 
 ## Template
 

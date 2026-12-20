@@ -68,6 +68,7 @@ flowchart LR
 | Per-run limits on steps, tool calls, tokens, cost and duration, and loop detection | Available |
 | Run kill switch for individual runs | Available |
 | MCP tool call authorization with argument-level rules | Available |
+| Agent identity tokens for tool servers: short-lived JWTs naming the agent, pod and run, verifiable with a published key set | Available |
 | Egress authorization by host name, without TLS interception | Available |
 | Daily, weekly and monthly budgets per team or agent, enforced with leases | Available |
 | Prometheus metrics, alerting rules and Grafana dashboards for the fleet, each agent and the platform | Available |

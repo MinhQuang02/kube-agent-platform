@@ -45,6 +45,14 @@ Relays the MCP Streamable HTTP transport of the ToolServer named `<server>`.
 `tools/call` requests are authorized individually, `tools/list` results are
 filtered to the granted tools, and other messages are relayed unchanged.
 
+For ToolServers with `spec.identityToken`, every request, including session
+initialization and event streams, carries an identity token of the agent and
+the request's run in the configured header. The sidecar requests tokens from
+the server and caches them per tool server and run until a minute before they
+expire. When no token can be obtained, the sidecar answers with status `503`,
+a JSON-RPC error and `X-Kap-Error: kap_identity_unavailable`, without
+contacting the tool server.
+
 ## Run attribution
 
 Each model call, tool call and egress connection belongs to a run:
@@ -89,6 +97,7 @@ started in `runUsage.startedAt`.
 | Budget exhausted or not verifiable | `429` in the provider's error format | — | — | — |
 | Malformed request | `400` | JSON-RPC error | — | — |
 | Upstream unreachable | `502` | JSON-RPC error | `502` | Connection closed |
+| Identity token unavailable | — | `503` with a JSON-RPC error | — | — |
 
 The `X-Kap-Error` response header identifies the cause:
 
@@ -99,6 +108,7 @@ The `X-Kap-Error` response header identifies the cause:
 | `kap_budget_exhausted` | An enforced AgentBudget of the agent is exhausted, or its lease could not be obtained from the server. |
 | `kap_bad_request` | The request could not be parsed or targets an unsupported endpoint. |
 | `kap_upstream_error` | The upstream server could not be reached. |
+| `kap_identity_unavailable` | No identity token could be obtained for a tool server that receives identity tokens. |
 
 ## Egress authorization
 

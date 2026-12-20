@@ -12,6 +12,7 @@ and which risks remain. It covers the platform as installed from
 | Data reachable by agents: tools, hosts, Kubernetes resources | The target of exfiltration and of destructive actions |
 | Budgets | Bound the cost of runaway or abused agents |
 | Recorded runs, steps and the audit chain | The evidence of what agents did |
+| The identity signing key | Tool servers trust the identity tokens it signs to authorize requests per agent |
 | The platform's control: policies, quarantine, run stop | Must keep working while an agent misbehaves |
 
 ## Trust boundaries
@@ -56,6 +57,7 @@ flowchart LR
 | Inspects or signals the sidecar | The validating webhook rejects shared process namespaces, `SYS_PTRACE`, and ephemeral containers that target the sidecar |
 | Steals provider or tool credentials | Agents never receive credentials: the sidecar adds them to forwarded requests. The token with which the sidecar authenticates to the server is mounted only into the sidecar, and the server answers only the pod's own sidecar |
 | Impersonates another agent toward the server | The server identifies sidecars by their projected service account token and the pod it names, and sets the agent of every report from that identity |
+| Impersonates another agent toward a tool server | Identity tokens are signed by the server, which sets their claims from the sidecar's verified identity and issues them only for tool servers granted to the agent; a token's audience is one tool server, and it expires after five minutes |
 | Exhausts budgets or loops | Run limits on steps, tool calls, tokens, cost and duration; loop detection; budgets enforced with leases |
 | Runs as the sidecar's user to evade redirection | The webhook rejects containers that declare the user; the sidecar detects sockets of its user outside itself, locks the pod down and has the agent quarantined |
 | Keeps acting during an incident | Run stop, suspend and quarantine; quarantine adds a NetworkPolicy that isolates the pod independently of the sidecar |
@@ -70,6 +72,8 @@ flowchart LR
 | A web page abuses a signed-in console user | Session cookies are `SameSite=Strict`; the console requires its own request header and rejects cross-site requests; a strict Content Security Policy applies |
 | Recorded steps are altered or deleted in the database | Each agent's steps form a hash chain whose head is signed every five minutes with a key the database does not hold; verification detects changed, missing and reordered records |
 | A sidecar reports false steps | Reports carry the verified agent and pod; a sidecar can report only for its own agent |
+| A tool server replays a token to another tool server | Tokens name one tool server as their audience, which verifiers check |
+| The identity signing key is stolen | The key is held in a Secret of the platform namespace that only the controller and the server read; deleting the Secret rotates it |
 | The server is unavailable | Sidecars keep enforcing the last configuration; budget leases bound the spending that proceeds without the server |
 
 ## Residual risks

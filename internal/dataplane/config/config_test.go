@@ -38,6 +38,10 @@ func bundle() *Bundle {
 		ToolServers: []kapv1alpha1.ToolServer{{
 			ObjectMeta: metav1.ObjectMeta{Name: "tickets"},
 			Spec:       kapv1alpha1.ToolServerSpec{URL: "http://tickets.tools.svc:8080/mcp/"},
+		}, {
+			ObjectMeta: metav1.ObjectMeta{Name: "billing"},
+			Spec: kapv1alpha1.ToolServerSpec{URL: "http://billing.tools.svc:8080/mcp",
+				IdentityToken: &kapv1alpha1.IdentityTokenSpec{}},
 		}},
 		Credentials: map[string]string{"openai/api-key": "sk-test"},
 	}
@@ -82,8 +86,11 @@ func TestBuild(t *testing.T) {
 	if p.Pricing("gpt-5-mini").Output != money.MustParse("2.00") || p.Pricing("unknown").Input != 0 {
 		t.Error("pricing not built")
 	}
-	if ts := s.ToolServers["tickets"]; ts == nil || ts.URL.Path != "/mcp" || ts.Credential != "" {
+	if ts := s.ToolServers["tickets"]; ts == nil || ts.URL.Path != "/mcp" || ts.Credential != "" || ts.IdentityHeader != "" {
 		t.Errorf("tool server = %+v", ts)
+	}
+	if ts := s.ToolServers["billing"]; ts == nil || ts.IdentityHeader != "Authorization" {
+		t.Errorf("tool server with identity tokens = %+v", ts)
 	}
 	if s.PayloadCapture != kapv1alpha1.PayloadCaptureMetadata {
 		t.Errorf("payload capture = %q", s.PayloadCapture)

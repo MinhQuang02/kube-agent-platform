@@ -33,13 +33,15 @@ import (
 // distributes them: it renews the certificate authority and serving
 // certificate in their Secrets, writes the serving certificate for the webhook
 // server, publishes the CA certificate in a ConfigMap, keeps the CA bundle of
-// the webhook configurations current, and provisions the audit signing key and
-// the web console's session key. It runs in every replica, since every replica
+// the webhook configurations current, and provisions the audit signing key, the
+// key that signs agent identity tokens and the web console's session key. It runs in every replica, since every replica
 // serves webhooks.
 type CertificateRotator struct {
 	Certs *certs.Manager
 	// AuditKeys provisions the audit signing key if set.
 	AuditKeys *certs.AuditKeys
+	// IdentityKeys provisions the key that signs agent identity tokens if set.
+	IdentityKeys *certs.IdentityKeys
 	// SessionKey provisions the web console's session key if set.
 	SessionKey *certs.ConsoleSessionKey
 	// Client reads and updates webhook configurations. It should not be
@@ -83,15 +85,18 @@ func (r *CertificateRotator) Sync(ctx context.Context) error {
 	}
 	ca := mat.CACert
 	r.ca.Store(&ca)
-	var auditErr, sessionErr error
+	var auditErr, identityErr, sessionErr error
 	if r.AuditKeys != nil {
 		_, auditErr = r.AuditKeys.Ensure(ctx)
+	}
+	if r.IdentityKeys != nil {
+		_, identityErr = r.IdentityKeys.Ensure(ctx)
 	}
 	if r.SessionKey != nil {
 		sessionErr = r.SessionKey.Ensure(ctx)
 	}
 	return errors.Join(r.Certs.PublishCA(ctx, ca), r.patchMutating(ctx, ca), r.patchValidating(ctx, ca),
-		r.patchAPIService(ctx, ca), auditErr, sessionErr)
+		r.patchAPIService(ctx, ca), auditErr, identityErr, sessionErr)
 }
 
 // APIServiceGVK is the kind of aggregated API registrations, which are handled

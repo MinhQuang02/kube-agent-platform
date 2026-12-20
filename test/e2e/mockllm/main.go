@@ -1,5 +1,5 @@
-// Command mockllm is an OpenAI-compatible model server and an OTLP trace
-// receiver for end-to-end tests. The model server accepts only requests that
+// Command mockllm is an OpenAI-compatible model server, an MCP server at /mcp
+// and an OTLP trace receiver for end-to-end tests. The model server accepts only requests that
 // carry the expected API key, so a successful call through the sidecar proves
 // that the platform injected the credential. The receiver logs every span it
 // receives as a JSON line. A sink on port 9999 logs every UDP datagram and TCP
@@ -67,6 +67,7 @@ func main() {
 			req.Model, usage)
 	})
 	mux.HandleFunc("POST /v1/traces", receiveTraces)
+	mux.HandleFunc("POST /mcp", serveMCP)
 	go sink(":9999")
 	srv := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())

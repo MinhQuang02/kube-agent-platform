@@ -68,6 +68,9 @@ type ToolServer struct {
 	Name       string
 	URL        *url.URL
 	Credential string
+	// IdentityHeader is the header that carries the agent's identity token,
+	// or empty if the server does not receive one.
+	IdentityHeader string
 }
 
 // Snapshot is the immutable configuration enforced by the data plane.
@@ -197,7 +200,7 @@ func buildToolServer(ts *kapv1alpha1.ToolServer, creds map[string]string) (*Tool
 	if err != nil {
 		return nil, fmt.Errorf("tool server %s: %w", ts.Name, err)
 	}
-	s := &ToolServer{Name: ts.Name, URL: u}
+	s := &ToolServer{Name: ts.Name, URL: u, IdentityHeader: ts.Spec.IdentityTokenHeader()}
 	if ref := ts.Spec.CredentialsRef; ref != nil {
 		s.Credential = creds[CredentialKey(ref)]
 	}
