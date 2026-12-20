@@ -51,6 +51,14 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] `kubectl kap` plugin: runs, run timelines, step queries, run stop, suspend, quarantine, audit verification
 - [x] Web console: fleet, agent details, run timelines, policies, budgets, blast radius, audit
 
+## Milestone 6: Release readiness
+
+- [x] Threat model
+- [x] Measurement of the sidecar's latency and memory overhead
+- [x] Operations runbook
+- [ ] Examples for common agent frameworks
+- [ ] First release
+
 ## Later
 
 - Human approval of sensitive operations

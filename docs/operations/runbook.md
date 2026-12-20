@@ -1,0 +1,180 @@
+# Operations runbook
+
+This runbook covers running the platform: what each component's failure does
+to agents, how to respond to the platform's alerts, how to contain an agent
+during an incident, and routine tasks such as upgrades and key rotation. The
+commands assume the platform runs in `kap-system`.
+
+## Components and failure modes
+
+| Component | Replicas | While it is unavailable |
+|---|---|---|
+| Controller | 1 by default; replicas elect a leader and all serve the webhooks | Governed pods are not created, because injection and validation fail closed. Running agents are unaffected. Agents, tasks and quarantines are not reconciled. |
+| Server | 2 by default, with a PodDisruptionBudget | Running sidecars keep enforcing their last configuration and buffer up to 10,000 step events each. New governed pods do not become ready, because their sidecar waits for a first configuration. Enforced budgets block model calls once the sidecars' leases run out. Configuration changes, run stops and quarantine lockdowns of the data plane are not delivered. |
+| PostgreSQL | external | The server keeps distributing configurations. Runs and steps are not recorded; sidecars retry and buffer events. Enforced budgets block model calls once leases run out. The records API and the console's run pages fail. |
+| Console | 1 | Only the console is affected. |
+| Node agent | 1 per node | Runtime events of the node are not recorded. |
+
+The quarantine NetworkPolicy is enforced by the cluster's network plugin and
+holds whatever the state of the platform.
+
+Check the components:
+
+```sh
+kubectl -n kap-system get deployments,pods
+kubectl get apiservice v1alpha1.records.kap.dev
+kubectl get mutatingwebhookconfiguration kap-sidecar-injector
+```
+
+Run at least two controller replicas (`controller.replicas` in the Helm chart)
+in clusters where agents must start while a node is drained: the webhooks fail
+closed.
+
+## Incident response
+
+Contain first, then investigate. Each action changes the Agent, its spec or a
+`stop.kap.dev/<run ID>` annotation, so it is recorded in the Kubernetes audit
+log.
+
+| Action | Command | Effect |
+|---|---|---|
+| Stop a run | `kubectl kap runs stop RUN_ID` | Every further request of the run is denied. Other runs continue. |
+| Suspend an agent | `kubectl kap suspend AGENT` | Managed workloads scale to zero; no new runs start. |
+| Quarantine an agent | `kubectl kap quarantine AGENT --reason "..."` | A NetworkPolicy isolates the agent's pods, which keep running for inspection. |
+| Release | `kubectl kap release AGENT`, `kubectl kap resume AGENT` | Reverses quarantine and suspension. |
+
+Investigate with the records, which stay available after containment:
+
+```sh
+kubectl kap runs --agent AGENT --since 2h
+kubectl kap runs show RUN_ID
+kubectl kap steps --agent AGENT --denied --since 2h
+kubectl kap steps --agent AGENT --kind ProcessExec --since 2h
+kubectl kap audit export AGENT -f AGENT-audit.json
+kubectl kap audit verify -f AGENT-audit.json
+```
+
+Export the audit chain before changing or deleting the agent. Verification
+detects changed, missing and reordered records; see the
+[records API reference](../reference/api.md#export-an-audit-chain).
+
+## Alerts
+
+### KapSidecarBypassDetected
+
+A container of the agent's pod ran as the sidecar's user and opened sockets
+around the sidecar. The sidecar denies every further request of the pod, and
+the server quarantined the agent unless it runs with
+`--quarantine-on-bypass=false`.
+
+1. Read the event: `kubectl -n NAMESPACE get events --field-selector reason=BypassDetected`.
+2. Identify the image: `kubectl -n NAMESPACE get pod POD -o jsonpath='{.spec.containers[*].image}'`.
+   Images whose `USER` is `15337`, and containers that run as root and change
+   their user, cause this alert.
+3. Treat the pod as compromised: export the audit chain and inspect the pod's
+   runtime events.
+4. Fix the image or set `runAsUser` and `runAsNonRoot` on the agent
+   containers, then `kubectl kap release AGENT` and restart the workload.
+
+### KapServerDown
+
+No server instance is scraped successfully. See the failure modes above.
+
+1. `kubectl -n kap-system get pods -l app.kubernetes.io/component=server` and
+   `kubectl -n kap-system logs deploy/kap-server`.
+2. A server that cannot reach its database retries for a minute at startup and
+   then exits; check the database and the connection string in the Secret
+   named by `server.database.existingSecret`.
+3. Server pods stay in `ContainerCreating` until the controller issues the
+   `kap-tls` Secret; check the controller.
+
+### KapBudgetNearlyExhausted
+
+A budget's usage exceeds 90% of its limit. When an enforced budget is
+exhausted, model calls of its agents fail with `429` until the period ends.
+
+1. `kubectl -n NAMESPACE get agentbudget BUDGET -o yaml` shows the usage per
+   subject.
+2. Find the agents that spend most: `kubectl kap runs -n NAMESPACE --since 24h`.
+3. Raise the limit, or stop runaway runs; see `KapAgentRunLimitsExceeded`.
+
+### KapAgentRunLimitsExceeded
+
+Requests of an agent are repeatedly denied by its run limits, which indicates
+runs that loop or grow beyond their expected size.
+
+1. `kubectl kap steps --agent AGENT --denied --since 1h` shows the limit in
+   each denial.
+2. Read a denied run's timeline with `kubectl kap runs show RUN_ID`: repeated
+   identical tool calls indicate a loop, many model calls a task larger than
+   the limits allow.
+3. Fix the agent, or raise the limits in the Agent's `spec.limits` if the runs
+   are legitimate.
+
+### KapAgentDenialRateHigh
+
+More than 20% of an agent's requests are denied. A recent change of the agent,
+its grants or a policy is the usual cause.
+
+1. `kubectl kap steps --agent AGENT --denied --since 1h` groups the reasons:
+   the `source` is `Capability` for missing grants, `Policy` for guardrails,
+   `Limit` for run limits, `Budget` for budgets and `AgentState` for
+   suspension, quarantine and lockdowns.
+2. A burst of `Policy` denials of sensitive tools or hosts, without a change,
+   can indicate an agent being misused; consider quarantine.
+
+### KapAgentToolErrorRateHigh and KapAgentModelLatencyHigh
+
+The agent's tool servers return errors, or its model provider is slow. These
+are failures upstream of the platform. Check the ToolServer's or
+ModelProvider's status and the provider's own status page.
+
+### KapAgentErrorBudgetBurn
+
+An agent consumes the error budget of one of its SLOs too fast; the `slo` and
+`indicator` labels name it. See the [SLO reference](../reference/slos.md) and
+the agent dashboard.
+
+## Upgrades
+
+1. Read the release notes for changes of the API and the configuration.
+2. `helm upgrade kap oci://ghcr.io/minhquang02/charts/kap --version VERSION -n kap-system --reuse-values`.
+   The CRDs are upgraded with the chart.
+3. Running governed pods keep their injected sidecar until they are recreated.
+   Restart agent workloads to move them to the new sidecar:
+   `kubectl -n NAMESPACE rollout restart deployment/AGENT`. Task and scheduled
+   agents pick it up with their next pod.
+
+## Keys and certificates
+
+| Material | Where | Rotation |
+|---|---|---|
+| Server CA and serving certificate | `kap-ca`, `kap-tls` Secrets; CA bundle in the webhooks, the API service and the `kap-server-ca` ConfigMap | The controller renews them before they expire. |
+| Audit signing key | `kap-audit-key` Secret; public keys in the `kap-audit-public-keys` ConfigMap | Delete the Secret; the controller generates a new key and keeps publishing the earlier public keys, so existing checkpoints stay verifiable. |
+| Console session key | `kap-console-session` Secret | Delete the Secret and restart the console; every session ends. |
+| Provider credentials | Secrets referenced by ModelProviders and ToolServers | Update the Secret; sidecars receive the new credential within `--credential-refresh-interval` (one minute by default). |
+
+Back up `kap-audit-public-keys`: verifying an exported audit chain needs the
+public keys of its checkpoints.
+
+## Database
+
+- **Schema.** The server applies migrations when it starts.
+- **Retention.** Runs and steps older than `server.retention` (30 days by
+  default) are deleted. Retention removes the oldest records of each audit
+  chain, so the remaining records stay verifiable.
+- **Backups.** Back up the database with the tools of your PostgreSQL service.
+  Restoring a backup rolls the audit chains back to the backup's time;
+  checkpoints signed after it no longer match, which verification reports.
+
+## Troubleshooting
+
+| Symptom | Cause and remedy |
+|---|---|
+| Pods of an agent are not created; the ReplicaSet reports a webhook error | The controller is unavailable, or the pod violates a [pod requirement](../reference/injection.md#pod-requirements); the error message names it. |
+| A governed pod stays not ready | Its sidecar has no configuration: check the server and `kubectl -n NAMESPACE logs POD -c kap-sidecar`. |
+| The agent's model calls fail with `403` and the error code `kap_denied` | The model is not granted or a guardrail denies it; `kubectl kap steps --denied` shows the reason. |
+| The agent's model calls fail with `429` | An enforced budget is exhausted, or the server cannot be reached to verify it. |
+| An egress connection is refused | The host is not in `spec.egress.allowedHosts`, or a guardrail denies it. |
+| Every model or tool call is a run of its own | Requests reach the agent without passing the sidecar's inbound listener, for example through `kubectl port-forward`. |
+| A run stays `Running` | Runs named by the caller end after `--run-idle-timeout` (15 minutes) without requests. |

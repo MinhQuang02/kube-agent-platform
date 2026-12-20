@@ -142,6 +142,10 @@ export DASHBOARD_QUERIES
 test-e2e: ## Run end-to-end tests against the current kubectl context.
 	go test ./test/e2e/... -tags e2e -v -count=1 -timeout 20m
 
+.PHONY: test-perf
+test-perf: ## Measure the sidecar's overhead against the current kubectl context.
+	KAP_E2E_PERF=1 go test ./test/e2e/... -tags e2e -v -count=1 -timeout 30m -run TestSidecarOverhead
+
 ##@ Build
 
 .PHONY: web

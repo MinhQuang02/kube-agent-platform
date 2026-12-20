@@ -24,6 +24,8 @@ import (
 
 func main() {
 	expected := os.Getenv("EXPECTED_API_KEY")
+	// Load tests turn off the log line of every completion.
+	quiet := os.Getenv("QUIET") != ""
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +44,9 @@ func main() {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		log.Printf("served a completion for model %s (stream=%v)", req.Model, req.Stream)
+		if !quiet {
+			log.Printf("served a completion for model %s (stream=%v)", req.Model, req.Stream)
+		}
 		usage := `{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}`
 		if req.Stream {
 			w.Header().Set("Content-Type", "text/event-stream")
