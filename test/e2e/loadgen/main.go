@@ -53,7 +53,8 @@ func main() {
 	model := flag.String("model", "mock-1", "Model of the requests.")
 	requests := flag.Int("requests", 2000, "Measured requests per phase.")
 	warmup := flag.Int("warmup", 200, "Unmeasured requests before each phase.")
-	concurrency := flag.Int("concurrency", 8, "Concurrent requests.")
+	concurrency := flag.Int("concurrency", 1, "Concurrent requests of the latency phases.")
+	loadConcurrency := flag.Int("load-concurrency", 8, "Concurrent requests of the throughput phase.")
 	delay := flag.Duration("delay", 0, "Wait before the first request.")
 	flag.Parse()
 	if *url == "" {
@@ -66,16 +67,23 @@ func main() {
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
 			Proxy:               nil,
-			MaxIdleConns:        *concurrency,
-			MaxIdleConnsPerHost: *concurrency,
+			MaxIdleConns:        *loadConcurrency,
+			MaxIdleConnsPerHost: *loadConcurrency,
 			IdleConnTimeout:     time.Minute,
 		},
 	}
 	g := &generator{client: client, url: *url, key: *key, model: *model}
 	out := json.NewEncoder(os.Stdout)
-	for _, stream := range []bool{false, true} {
-		g.run(*warmup, *concurrency, stream)
-		res := g.run(*requests, *concurrency, stream)
+	// The latency phases send requests one at a time, as an agent waits for
+	// each model response; the throughput phase saturates the endpoint.
+	for _, ph := range []struct {
+		name        string
+		stream      bool
+		concurrency int
+	}{{"unary", false, *concurrency}, {"stream", true, *concurrency}, {"load", false, *loadConcurrency}} {
+		g.run(*warmup, ph.concurrency, ph.stream)
+		res := g.run(*requests, ph.concurrency, ph.stream)
+		res.Phase = ph.name
 		if err := out.Encode(res); err != nil {
 			log.Fatal(err)
 		}
@@ -114,7 +122,7 @@ func (g *generator) run(n, concurrency int, stream bool) Result {
 	elapsed := time.Since(start)
 
 	res := Result{
-		Phase: "unary", Requests: n, Errors: errs.Load(), Concurrency: concurrency,
+		Requests: n, Errors: errs.Load(), Concurrency: concurrency,
 		DurationSeconds: elapsed.Seconds(), RequestsPerSec: float64(n) / elapsed.Seconds(),
 	}
 	var latencies, ttfts []time.Duration
@@ -128,7 +136,6 @@ func (g *generator) run(n, concurrency int, stream bool) Result {
 	}
 	res.Latency = percentiles(latencies)
 	if stream {
-		res.Phase = "stream"
 		p := percentiles(ttfts)
 		res.TTFT = &p
 	}

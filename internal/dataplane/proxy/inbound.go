@@ -61,8 +61,9 @@ func (f *inflight) single() string {
 // recorded with its steps, so that the run's spans join the caller's trace.
 func (p *Proxy) Inbound(target *url.URL) http.Handler {
 	rp := &httputil.ReverseProxy{
-		Transport:     p.inboundTransport,
-		FlushInterval: -1,
+		Transport: p.inboundTransport,
+		// Event streams and responses of unknown length are flushed as they
+		// arrive; other responses are written at once.
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = target.Scheme
 			pr.Out.URL.Host = target.Host
