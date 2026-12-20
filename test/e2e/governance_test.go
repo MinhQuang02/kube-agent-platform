@@ -1,0 +1,505 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
+	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
+)
+
+// callFunctions are shell functions for agent scripts. tool and model call
+// the mock tool and model servers through the sidecar in a named run, and
+// print a line "RESULT <label> status=<status> code=<X-Kap-Error> isError=<bool> t=<unix time>".
+const callFunctions = `
+set -u
+report() {
+  status=$(sed -n '1s/^HTTP\/[0-9.]* \([0-9]*\).*/\1/p' /tmp/headers)
+  code=$(tr -d '\r' < /tmp/headers | sed -n 's/^[Xx]-[Kk]ap-[Ee]rror: //p')
+  if grep -q '"isError":true' /tmp/out; then err=true; else err=false; fi
+  echo "RESULT $1 status=$status code=${code:-none} isError=$err t=$(date +%s)"
+}
+tool() { # label run tool arguments
+  curl -sS -o /tmp/out -D /tmp/headers -X POST "$KAP_MCP_MOCK_TOOLS_URL" -H "X-Kap-Run-Id: $2" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$3\",\"arguments\":$4}}"
+  report "$1"
+}
+model() { # label run model
+  curl -sS -o /tmp/out -D /tmp/headers -X POST "$OPENAI_BASE_URL/chat/completions" -H "X-Kap-Run-Id: $2" \
+    -H 'Content-Type: application/json' -d "{\"model\":\"$3\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"
+  report "$1"
+}
+list() { # label run
+  curl -sS -o /tmp/out -X POST "$KAP_MCP_MOCK_TOOLS_URL" -H "X-Kap-Run-Id: $2" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+  echo "LIST $1 $(cat /tmp/out)"
+}
+`
+
+// callResult is a RESULT line of an agent script.
+type callResult struct {
+	status  int
+	code    string
+	isError bool
+	time    time.Time
+}
+
+func (r callResult) allowed() bool { return r.status == 200 && r.code == "none" && !r.isError }
+
+func parseResults(t *testing.T, logs string) map[string]callResult {
+	t.Helper()
+	results := map[string]callResult{}
+	sc := bufio.NewScanner(strings.NewReader(logs))
+	for sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) != 6 || fields[0] != "RESULT" {
+			continue
+		}
+		var r callResult
+		for _, f := range fields[2:] {
+			k, v, _ := strings.Cut(f, "=")
+			switch k {
+			case "status":
+				r.status, _ = strconv.Atoi(v)
+			case "code":
+				r.code = v
+			case "isError":
+				r.isError = v == "true"
+			case "t":
+				sec, _ := strconv.ParseInt(v, 10, 64)
+				r.time = time.Unix(sec, 0)
+			}
+		}
+		results[fields[1]] = r
+	}
+	return results
+}
+
+// governedMocks creates the mock model provider, with model mock-1, and the
+// mock tool server in a namespace.
+func governedMocks(t *testing.T, ns string) {
+	t.Helper()
+	baseURL := deployMockLLM(t, ns)
+	for _, obj := range []client.Object{
+		&corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "mock-llm", Namespace: ns},
+			StringData: map[string]string{"api-key": providerKey},
+		},
+		&kapv1alpha1.ModelProvider{
+			ObjectMeta: metav1.ObjectMeta{Name: "mock", Namespace: ns},
+			Spec: kapv1alpha1.ModelProviderSpec{
+				Type:           kapv1alpha1.ProviderTypeOpenAI,
+				BaseURL:        baseURL,
+				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
+				Models:         []kapv1alpha1.ModelDefinition{{Name: "mock-1"}, {Name: "mock-2"}},
+			},
+		},
+		&kapv1alpha1.ToolServer{
+			ObjectMeta: metav1.ObjectMeta{Name: "mock-tools", Namespace: ns},
+			Spec:       kapv1alpha1.ToolServerSpec{URL: fmt.Sprintf("http://mockllm.%s.svc:8080/mcp", ns)},
+		},
+	} {
+		if err := c.Create(context.Background(), obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// runTask creates a task agent that runs a script with the call functions,
+// runs it once and returns the task's pod and the script's results.
+func runTask(t *testing.T, ns string, agent *kapv1alpha1.Agent, script string) (*corev1.Pod, map[string]callResult, string) {
+	t.Helper()
+	agent.Namespace = ns
+	agent.Spec.Mode = kapv1alpha1.AgentModeTask
+	agent.Spec.Workload = kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+		Spec: corev1.PodSpec{Containers: []corev1.Container{container(curlImage, "sh", "-c", callFunctions+script+"\necho DONE\n")}},
+	}}
+	if err := c.Create(context.Background(), agent); err != nil {
+		t.Fatal(err)
+	}
+	task := &kapv1alpha1.AgentTask{
+		ObjectMeta: metav1.ObjectMeta{Name: agent.Name, Namespace: ns},
+		Spec:       kapv1alpha1.AgentTaskSpec{Agent: agent.Name},
+	}
+	if err := c.Create(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	pod := waitForTask(t, ns, task.Name)
+	logs, err := podLogs(context.Background(), ns, pod.Name, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs, "DONE") {
+		t.Fatalf("the script did not finish:\n%s", logs)
+	}
+	return pod, parseResults(t, logs), logs
+}
+
+// recordedSteps waits until a run has at least n recorded steps and returns
+// them.
+func recordedSteps(t *testing.T, ns, runID string, n int) []event.Step {
+	t.Helper()
+	rest := clientset.Discovery().RESTClient()
+	var steps []event.Step
+	eventually(t, fmt.Sprintf("%d steps of run %s to be recorded", n, runID), func(ctx context.Context) error {
+		raw, err := rest.Get().AbsPath("/apis/records.kap.dev/v1alpha1/namespaces/"+ns+"/steps").
+			Param("fieldSelector", "step.runID="+runID).DoRaw(ctx)
+		if err != nil {
+			return err
+		}
+		list := &recordsv1alpha1.StepList{}
+		if err := json.Unmarshal(raw, list); err != nil {
+			return err
+		}
+		if len(list.Items) < n {
+			return fmt.Errorf("%d steps recorded", len(list.Items))
+		}
+		steps = steps[:0]
+		for i := range list.Items {
+			steps = append(steps, list.Items[i].Step)
+		}
+		return nil
+	})
+	return steps
+}
+
+// findStep returns the step that matches, or fails the test.
+func findStep(t *testing.T, steps []event.Step, what string, match func(*event.Step) bool) *event.Step {
+	t.Helper()
+	for i := range steps {
+		if match(&steps[i]) {
+			return &steps[i]
+		}
+	}
+	t.Fatalf("no recorded step of %s among %+v", what, steps)
+	return nil
+}
+
+// TestGuardrails checks model and tool grants and guardrails with argument
+// conditions, in Enforce and DryRun mode, and their records.
+func TestGuardrails(t *testing.T) {
+	ns := namespace(t)
+	governedMocks(t, ns)
+	ctx := context.Background()
+	policies := []*kapv1alpha1.AgentPolicy{{
+		ObjectMeta: metav1.ObjectMeta{Name: "issues", Namespace: ns},
+		Spec: kapv1alpha1.AgentPolicySpec{
+			AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"guardrails": "on"}},
+			Rules: []kapv1alpha1.PolicyRule{{
+				Name: "ops-only", Action: kapv1alpha1.RuleActionDeny,
+				Match:   kapv1alpha1.RuleMatch{Tools: []string{"mock-tools/create_issue"}},
+				When:    `request.tool.arguments.project != "OPS"`,
+				Message: "Issues may only be created in the OPS project.",
+			}},
+		},
+	}, {
+		ObjectMeta: metav1.ObjectMeta{Name: "shadow", Namespace: ns},
+		Spec: kapv1alpha1.AgentPolicySpec{
+			AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"guardrails": "on"}},
+			Mode:          kapv1alpha1.PolicyModeDryRun,
+			Rules: []kapv1alpha1.PolicyRule{{
+				Name: "no-secrets", Action: kapv1alpha1.RuleActionDeny,
+				Match: kapv1alpha1.RuleMatch{Tools: []string{"mock-tools/echo"}},
+				When:  `has(request.tool.arguments.secret)`,
+			}},
+		},
+	}}
+	for _, p := range policies {
+		if err := c.Create(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	agent := &kapv1alpha1.Agent{
+		ObjectMeta: metav1.ObjectMeta{Name: "guarded", Labels: map[string]string{"guardrails": "on"}},
+		Spec: kapv1alpha1.AgentSpec{
+			Models: []kapv1alpha1.ModelAccess{{Provider: "mock", Allow: []string{"mock-1"}}},
+			Tools:  []kapv1alpha1.ToolAccess{{Server: "mock-tools", Allow: []string{"echo", "create_issue", "whoami"}}},
+		},
+	}
+	_, results, logs := runTask(t, ns, agent, `
+list tools guard
+model model-granted guard mock-1
+model model-not-granted guard mock-2
+tool issue-ops guard create_issue '{"project":"OPS"}'
+tool issue-hr guard create_issue '{"project":"HR"}'
+tool delete-repo guard delete_repo '{"name":"prod"}'
+tool echo-secret guard echo '{"secret":"x"}'
+`)
+
+	// The tool list is filtered to the granted tools.
+	if !strings.Contains(logs, `"name":"create_issue"`) || strings.Contains(logs, `"name":"delete_repo"`) {
+		t.Errorf("tools/list was not filtered:\n%s", logs)
+	}
+	want := map[string]callResult{
+		"model-granted":     {status: 200, code: "none"},
+		"model-not-granted": {status: 403, code: "kap_denied"},
+		"issue-ops":         {status: 200, code: "none"},
+		"issue-hr":          {status: 200, code: "kap_denied", isError: true},
+		"delete-repo":       {status: 200, code: "kap_denied", isError: true},
+		"echo-secret":       {status: 200, code: "none"},
+	}
+	for label, w := range want {
+		got, ok := results[label]
+		if !ok || got.status != w.status || got.code != w.code || got.isError != w.isError {
+			t.Errorf("%s = %+v, want %+v\n%s", label, got, w, logs)
+		}
+	}
+
+	// Every decision is recorded with its source.
+	steps := recordedSteps(t, ns, "guard", 6)
+	model := func(name string) func(*event.Step) bool {
+		return func(s *event.Step) bool { return s.Kind == event.KindModelCall && s.Model == name }
+	}
+	tool := func(name string, allowed bool) func(*event.Step) bool {
+		return func(s *event.Step) bool {
+			return s.Kind == event.KindToolCall && s.Tool == name && s.Decision.Allowed == allowed
+		}
+	}
+	if d := findStep(t, steps, "the granted model", model("mock-1")).Decision; !d.Allowed {
+		t.Errorf("granted model decision = %+v", d)
+	}
+	if d := findStep(t, steps, "the model not granted", model("mock-2")).Decision; d.Allowed || d.Source != policy.SourceCapability {
+		t.Errorf("model not granted decision = %+v", d)
+	}
+	findStep(t, steps, "the issue in OPS", tool("create_issue", true))
+	if d := findStep(t, steps, "the issue in HR", tool("create_issue", false)).Decision; d.Source != policy.SourcePolicy ||
+		d.Rule != "ops-only" || !strings.Contains(d.Policy, "issues") || !strings.Contains(d.Reason, "OPS project") {
+		t.Errorf("guardrail decision = %+v", d)
+	}
+	if d := findStep(t, steps, "the tool not granted", tool("delete_repo", false)).Decision; d.Source != policy.SourceCapability {
+		t.Errorf("ungranted tool decision = %+v", d)
+	}
+	echo := findStep(t, steps, "the call matching a dry-run rule", tool("echo", true))
+	dryRun := false
+	for _, m := range echo.Decision.Matches {
+		dryRun = dryRun || (m.Rule == "no-secrets" && m.DryRun)
+	}
+	if !dryRun {
+		t.Errorf("dry-run decision = %+v", echo.Decision)
+	}
+}
+
+// TestRunLimits checks that a run's tool calls are limited and that repeated
+// identical calls are detected as a loop.
+func TestRunLimits(t *testing.T) {
+	ns := namespace(t)
+	governedMocks(t, ns)
+	agent := &kapv1alpha1.Agent{
+		ObjectMeta: metav1.ObjectMeta{Name: "limited"},
+		Spec: kapv1alpha1.AgentSpec{
+			Tools: []kapv1alpha1.ToolAccess{{Server: "mock-tools"}},
+			Limits: &kapv1alpha1.RunLimits{
+				MaxToolCalls:  ptr.To[int32](3),
+				LoopDetection: &kapv1alpha1.LoopDetection{MaxIdenticalToolCalls: 2},
+			},
+		},
+	}
+	_, results, logs := runTask(t, ns, agent, `
+for i in 1 2 3 4; do tool "limit-$i" limit-run echo "{\"i\":$i}"; done
+for i in 1 2 3; do tool "loop-$i" loop-run echo '{"same":true}'; done
+`)
+	for _, label := range []string{"limit-1", "limit-2", "limit-3", "loop-1", "loop-2"} {
+		if r := results[label]; !r.allowed() {
+			t.Errorf("%s = %+v\n%s", label, r, logs)
+		}
+	}
+	for _, label := range []string{"limit-4", "loop-3"} {
+		if r := results[label]; r.code != "kap_run_limit_exceeded" || !r.isError {
+			t.Errorf("%s = %+v, want a limit denial\n%s", label, r, logs)
+		}
+	}
+	denied := func(s *event.Step) bool { return !s.Decision.Allowed }
+	if d := findStep(t, recordedSteps(t, ns, "limit-run", 4), "the call over the limit", denied).Decision; d.Source != policy.SourceLimit ||
+		d.Limit != "maxToolCalls" {
+		t.Errorf("limit decision = %+v", d)
+	}
+	if d := findStep(t, recordedSteps(t, ns, "loop-run", 3), "the repeated call", denied).Decision; d.Source != policy.SourceLimit ||
+		d.Limit != "loopDetection" {
+		t.Errorf("loop decision = %+v", d)
+	}
+}
+
+// TestStopRun checks that stopping a run denies its further requests within
+// seconds while the agent's other runs continue.
+func TestStopRun(t *testing.T) {
+	ns := namespace(t)
+	governedMocks(t, ns)
+	ctx := context.Background()
+	agent := &kapv1alpha1.Agent{
+		ObjectMeta: metav1.ObjectMeta{Name: "stoppable", Namespace: ns},
+		Spec: kapv1alpha1.AgentSpec{
+			Mode:  kapv1alpha1.AgentModeTask,
+			Tools: []kapv1alpha1.ToolAccess{{Server: "mock-tools"}},
+			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{Containers: []corev1.Container{container(curlImage, "sh", "-c", callFunctions+`
+i=0
+while [ $i -lt 40 ]; do
+  i=$((i+1))
+  tool "a-$i" run-a echo "{\"i\":$i}"
+  tool "b-$i" run-b echo "{\"i\":$i}"
+  sleep 0.5
+done
+echo DONE
+`)}},
+			}},
+		},
+	}
+	task := &kapv1alpha1.AgentTask{
+		ObjectMeta: metav1.ObjectMeta{Name: "stoppable", Namespace: ns},
+		Spec:       kapv1alpha1.AgentTaskSpec{Agent: "stoppable"},
+	}
+	for _, obj := range []client.Object{agent, task} {
+		if err := c.Create(ctx, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Stop run-a once both runs are under way.
+	eventually(t, "both runs to start", func(ctx context.Context) error {
+		pods := &corev1.PodList{}
+		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1alpha1.LabelAgentTask: "stoppable"}); err != nil {
+			return err
+		}
+		if len(pods.Items) == 0 {
+			return fmt.Errorf("task pod not found")
+		}
+		logs, err := podLogs(ctx, ns, pods.Items[0].Name, "agent")
+		if err != nil {
+			return err
+		}
+		if r := parseResults(t, logs); !r["a-3"].allowed() || !r["b-3"].allowed() {
+			return fmt.Errorf("runs not started:\n%s", logs)
+		}
+		return nil
+	})
+	stopped := time.Now()
+	patch := []byte(`{"metadata":{"annotations":{"stop.kap.dev/run-a":"incident drill"}}}`)
+	if err := c.Patch(ctx, &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "stoppable", Namespace: ns}},
+		client.RawPatch(types.MergePatchType, patch)); err != nil {
+		t.Fatal(err)
+	}
+
+	pod := waitForTask(t, ns, "stoppable")
+	logs, err := podLogs(ctx, ns, pod.Name, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := parseResults(t, logs)
+	firstDenied := 0
+	for i := 1; i <= 40; i++ {
+		a, b := results[fmt.Sprintf("a-%d", i)], results[fmt.Sprintf("b-%d", i)]
+		if !b.allowed() {
+			t.Errorf("b-%d of the run that was not stopped = %+v", i, b)
+		}
+		switch {
+		case firstDenied == 0 && !a.allowed():
+			firstDenied = i
+			if a.code != "kap_run_limit_exceeded" || !a.isError {
+				t.Errorf("a-%d = %+v, want a stopped run denial", i, a)
+			}
+			t.Logf("run-a was denied %s after the stop", a.time.Sub(stopped).Round(time.Second))
+			// One second of tolerance for the whole-second timestamps.
+			if delay := a.time.Sub(stopped); delay > 6*time.Second {
+				t.Errorf("the stop took effect after %s", delay)
+			}
+		case firstDenied != 0 && a.allowed():
+			t.Errorf("a-%d was allowed after the run was stopped", i)
+		}
+	}
+	if firstDenied == 0 {
+		t.Fatalf("run-a was never denied:\n%s", logs)
+	}
+}
+
+// TestAttachExistingWorkload checks that the pods of an existing Deployment
+// that an Agent selects are governed without changes to the Deployment.
+func TestAttachExistingWorkload(t *testing.T) {
+	ns := namespace(t)
+	governedMocks(t, ns)
+	ctx := context.Background()
+	nsObj := &corev1.Namespace{}
+	if err := c.Get(ctx, client.ObjectKey{Name: ns}, nsObj); err != nil {
+		t.Fatal(err)
+	}
+	if nsObj.Labels == nil {
+		nsObj.Labels = map[string]string{}
+	}
+	nsObj.Labels["kap.dev/injection"] = "enabled"
+	if err := c.Update(ctx, nsObj); err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]string{"app": "classifier"}
+	agent := &kapv1alpha1.Agent{
+		ObjectMeta: metav1.ObjectMeta{Name: "classifier", Namespace: ns},
+		Spec: kapv1alpha1.AgentSpec{
+			Mode:     kapv1alpha1.AgentModeService,
+			Models:   []kapv1alpha1.ModelAccess{{Provider: "mock"}},
+			Workload: kapv1alpha1.AgentWorkload{Selector: &metav1.LabelSelector{MatchLabels: labels}},
+		},
+	}
+	if err := c.Create(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	// The Deployment knows nothing of the platform: it calls the model through
+	// the base URL that the platform injects.
+	app := container(curlImage, "sh", "-c", `
+until curl -sS -f -X POST "$OPENAI_BASE_URL/chat/completions" -H 'Content-Type: application/json' \
+  -d '{"model":"mock-1","messages":[{"role":"user","content":"classify"}]}'; do sleep 2; done
+printf '\nCLASSIFIED\n'
+sleep 3600
+`)
+	deploy := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "classifier", Namespace: ns},
+		Spec: appsv1.DeploymentSpec{
+			Selector: &metav1.LabelSelector{MatchLabels: labels},
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: labels},
+				Spec:       corev1.PodSpec{TerminationGracePeriodSeconds: ptr.To[int64](1), Containers: []corev1.Container{app}},
+			},
+		},
+	}
+	if err := c.Create(ctx, deploy); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the attached pod to call the model", func(ctx context.Context) error {
+		pods := &corev1.PodList{}
+		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels(labels)); err != nil {
+			return err
+		}
+		if len(pods.Items) == 0 {
+			return fmt.Errorf("no pod")
+		}
+		pod := &pods.Items[0]
+		if pod.Annotations["kap.dev/sidecar"] != "injected" {
+			t.Fatalf("the pod of the attached Deployment was not injected: %v", pod.Annotations)
+		}
+		logs, err := podLogs(ctx, ns, pod.Name, "agent")
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(logs, "mock-completion") || !strings.Contains(logs, "CLASSIFIED") {
+			return fmt.Errorf("no completion yet:\n%s", logs)
+		}
+		return nil
+	})
+}
