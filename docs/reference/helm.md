@@ -16,7 +16,7 @@ signed with cosign:
 
 ```sh
 helm install kap oci://ghcr.io/minhquang02/charts/kap \
-  --version <version> --namespace kap-system --create-namespace
+  --version 0.1.0 --namespace kap-system --create-namespace
 ```
 
 To install the chart of the `main` branch, which runs the images of the latest
@@ -41,9 +41,20 @@ injected init container needs the `NET_ADMIN` capability; see
 Verify the signature of a chart version before installing it:
 
 ```sh
-cosign verify ghcr.io/minhquang02/charts/kap:<version> \
+cosign verify ghcr.io/minhquang02/charts/kap:0.1.0 \
   --certificate-identity-regexp 'https://github.com/MinhQuang02/kube-agent-platform/.github/workflows/release.yaml@.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The images of a release are signed in the same way, and carry an SBOM and
+build provenance attestations:
+
+```sh
+for image in controller server sidecar init console node-agent; do
+  cosign verify "ghcr.io/minhquang02/kap-$image:0.1.0" \
+    --certificate-identity-regexp 'https://github.com/MinhQuang02/kube-agent-platform/.github/workflows/release.yaml@.*' \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+done
 ```
 
 ## Database

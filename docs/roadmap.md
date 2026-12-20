@@ -57,8 +57,9 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Threat model
 - [x] Measurement of the sidecar's latency and memory overhead
 - [x] Operations runbook
-- [ ] Examples for common agent frameworks
-- [ ] First release
+- [x] Examples for common agent frameworks
+- [x] End-to-end tests of every use case
+- [x] First release, v0.1.0
 
 ## Later
 
