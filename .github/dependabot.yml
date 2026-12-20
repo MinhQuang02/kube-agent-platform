@@ -75,3 +75,27 @@ updates:
       web:
         patterns: ["*"]
         update-types: [minor, patch]
+  - package-ecosystem: pip
+    directories: ["/examples/*"]
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencies]
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      examples:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directories: ["/examples/*"]
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencies]
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      example-images:
+        patterns: ["*"]

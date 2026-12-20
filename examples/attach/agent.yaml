@@ -1,0 +1,24 @@
+# Governs the pods of the ticket-classifier Deployment without changing it.
+# Pods created after this Agent are injected with the sidecar; restart the
+# Deployment to govern the running ones.
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: ticket-classifier
+  namespace: kap-examples
+  labels:
+    kap.dev/example: "true"
+spec:
+  mode: Service
+  owner: team-support
+  description: Classifies support tickets.
+  workload:
+    selector:
+      matchLabels:
+        app.kubernetes.io/name: ticket-classifier
+  models:
+    - provider: openai
+      allow: ["gpt-5-mini"]
+  limits:
+    maxSteps: 2
+    maxCost: "0.01"

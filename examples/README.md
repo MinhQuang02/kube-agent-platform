@@ -1,0 +1,146 @@
+# Examples
+
+Agents built with common frameworks, governed by the platform without changes
+to how they call models and tools. Each agent reaches its model provider and
+the demonstration MCP server through its sidecar, holds no credentials, and is
+bounded by the limits and guardrails of its Agent resource.
+
+| Example | Framework | Mode | Shows |
+|---|---|---|---|
+| [langgraph](langgraph) | LangGraph | Service | Per-request runs, MCP tools, a denied tool call |
+| [openai-agents](openai-agents) | OpenAI Agents SDK | Task | An AgentTask run to completion in its own pod |
+| [crewai](crewai) | CrewAI | Scheduled | A multi-agent crew on a cron schedule |
+| [attach](attach) | OpenAI SDK | Service, attached | Governing an existing Deployment without changing it |
+| [mcp-server](mcp-server) | MCP Python SDK | | The tool server that the examples use |
+
+The images are published to `ghcr.io/minhquang02/kap-example-<name>:main` from
+the `main` branch.
+
+## Prerequisites
+
+- The platform installed with a database, for example with
+  `helm install ... --set postgres.enabled=true`; see
+  [Getting started](../docs/getting-started.md).
+- An API key for the OpenAI API, or for any OpenAI-compatible API.
+
+## Set up
+
+Create the namespace, the model provider and the demonstration tools:
+
+```sh
+kubectl apply -f examples/shared/namespace.yaml
+kubectl -n kap-examples create secret generic model-credentials --from-literal=api-key="$OPENAI_API_KEY"
+kubectl apply -f examples/shared/model-provider.yaml
+kubectl apply -f examples/shared/guardrails.yaml
+kubectl apply -f examples/mcp-server/deploy.yaml
+```
+
+Applying `model-provider.yaml` after creating the Secret replaces the key with
+the placeholder in the file; edit the file instead, or apply only its
+ModelProvider. To use an OpenAI-compatible API other than OpenAI, set
+`spec.baseURL` and list its models in the ModelProvider, and set the `MODEL`
+variable and `spec.models[].allow` of the agents to one of them.
+
+The ToolServer `demo-tools` lists three tools: `search_articles` and
+`get_article` read a small runbook knowledge base, and `send_email` pretends to
+send an email. The guardrail policy denies `send_email` to recipients outside
+`example.com` for every agent labeled `kap.dev/example: "true"`.
+
+## LangGraph: a service agent
+
+```sh
+kubectl apply -f examples/langgraph/agent.yaml
+kubectl -n kap-examples rollout status deployment/ops-assistant
+```
+
+Send requests from a pod in the cluster, so that they pass through the
+sidecar's inbound listener and each request is recorded as one run:
+
+```sh
+chat() {
+  kubectl -n kap-examples run "chat-$RANDOM" --rm -i --restart=Never --quiet \
+    --image=curlimages/curl:8.17.0 --command -- curl -s http://ops-assistant/chat \
+    -H 'content-type: application/json' -d "{\"message\": \"$1\"}"
+}
+chat "How do I respond to a disk pressure alert?"
+```
+
+The agent searches the runbooks through the MCP server and answers with the
+article it used. Requests through `kubectl port-forward` reach the pod's
+loopback interface and bypass the inbound listener; the sidecar still governs
+every model and tool call, but records each of them as a run of its own.
+
+Ask it to email someone outside `example.com`. The guardrail denies the tool
+call, and the agent reports that it could not send the email:
+
+```sh
+chat "Email the disk pressure runbook to someone@gmail.com."
+```
+
+List the runs and the denied step:
+
+```sh
+kubectl kap runs -n kap-examples --agent ops-assistant
+kubectl kap steps -n kap-examples --agent ops-assistant --denied
+```
+
+## OpenAI Agents SDK: a task agent
+
+```sh
+kubectl apply -f examples/openai-agents/agent.yaml
+kubectl -n kap-examples get agenttask disk-pressure-handover --watch
+kubectl -n kap-examples logs job/disk-pressure-handover -c agent
+```
+
+The AgentTask runs in a pod of its own and ends when the agent prints its
+handover notes. Its status reports the run and its cost; the run's timeline
+shows each model call and tool call:
+
+```sh
+kubectl kap runs show -n kap-examples "$(kubectl -n kap-examples get agenttask disk-pressure-handover -o jsonpath='{.status.runID}')"
+```
+
+## CrewAI: a scheduled agent
+
+```sh
+kubectl apply -f examples/crewai/agent.yaml
+kubectl -n kap-examples create job --from=cronjob/runbook-digest runbook-digest-now
+kubectl -n kap-examples logs job/runbook-digest-now -c agent --follow
+```
+
+The Agent runs the crew every weekday at 07:00 UTC; the Job above starts one
+execution immediately. Each execution is a run with the limits of the Agent.
+
+## Attaching an existing workload
+
+Deploy the classifier as its own tooling would, then govern it:
+
+```sh
+kubectl apply -f examples/attach/deployment.yaml
+kubectl apply -f examples/attach/agent.yaml
+kubectl -n kap-examples rollout restart deployment/ticket-classifier
+kubectl -n kap-examples rollout status deployment/ticket-classifier
+kubectl -n kap-examples run classify --rm -i --restart=Never --quiet \
+  --image=curlimages/curl:8.17.0 --command -- curl -s http://ticket-classifier/classify \
+  -H 'content-type: application/json' -d '{"text": "I was charged twice."}'
+```
+
+The Deployment is unchanged; its new pods run with the sidecar because the
+namespace is labeled `kap.dev/injection: enabled` and the Agent's selector
+matches them. The agent's `maxCost` of one cent per run bounds every request.
+
+## Clean up
+
+```sh
+kubectl delete namespace kap-examples
+```
+
+## Build the images
+
+```sh
+for name in mcp-server langgraph openai-agents crewai attach; do
+  docker build -t "ghcr.io/minhquang02/kap-example-$name:main" "examples/$name"
+done
+```
+
+Load them into a kind cluster with `kind load docker-image`.

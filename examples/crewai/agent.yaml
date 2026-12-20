@@ -1,0 +1,44 @@
+# A CrewAI crew that runs every weekday morning. Each execution is a run.
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: runbook-digest
+  namespace: kap-examples
+  labels:
+    kap.dev/example: "true"
+spec:
+  mode: Scheduled
+  owner: team-platform
+  description: Emails a weekly digest of the operations runbooks.
+  schedule:
+    cron: "0 7 * * 1-5"
+    timeZone: Etc/UTC
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: ghcr.io/minhquang02/kap-example-crewai:main
+            env:
+              - name: MODEL
+                value: gpt-5-mini
+            securityContext:
+              runAsNonRoot: true
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests:
+                cpu: 100m
+                memory: 256Mi
+              limits:
+                memory: 1Gi
+  models:
+    - provider: openai
+      allow: ["gpt-5-mini"]
+  tools:
+    - server: demo-tools
+  limits:
+    maxSteps: 40
+    maxCost: "0.50"
+    maxDuration: 10m
