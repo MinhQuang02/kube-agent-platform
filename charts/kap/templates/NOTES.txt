@@ -27,4 +27,4 @@ Governed pods are injected with a sidecar whose init container needs the
 NET_ADMIN capability, so namespaces of agents must allow the privileged Pod
 Security level. Create a first agent with the quickstart:
 
-  https://github.com/MinhQuang02/kube-agent-platform/blob/main/docs/getting-started.md
+  https://github.com/MinhQuang02/kube-agent-platform/blob/v{{ .Chart.AppVersion }}/docs/getting-started.md
