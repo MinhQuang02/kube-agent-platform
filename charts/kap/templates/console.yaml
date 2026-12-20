@@ -1,0 +1,179 @@
+{{- if .Values.console.enabled }}
+{{- $values := .Values.console -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kap-console
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "console") | nindent 4 }}
+---
+# The console acts on the Kubernetes API with each user's own credential. Its
+# service account only reads the public keys that verify audit checkpoints.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kap-console
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "console") | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["kap-audit-public-keys"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kap-console
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "console") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kap-console
+subjects:
+  - kind: ServiceAccount
+    name: kap-console
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kap-console
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "console") | nindent 4 }}
+spec:
+  replicas: {{ $values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "kap.selectorLabels" (dict "root" . "component" "console") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kap.selectorLabels" (dict "root" . "component" "console") | nindent 8 }}
+      {{- with $values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: kap-console
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      {{- include "kap.podSettings" (dict "root" . "values" $values) | nindent 6 }}
+      containers:
+        - name: console
+          image: {{ include "kap.image" (dict "root" . "image" $values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --bind-address=:8080
+            - --auth={{ $values.auth }}
+            - --session-key-file=/etc/kap/console/session.key
+            - --session-ttl={{ $values.sessionTTL }}
+            - --audit-keys-configmap=$(POD_NAMESPACE)/kap-audit-public-keys
+            - --log-level={{ $values.logLevel }}
+            {{- if $values.insecureCookies }}
+            - --insecure-cookies
+            {{- end }}
+            {{- range $values.extraArgs }}
+            - {{ . }}
+            {{- end }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            {{- include "kap.containerSecurityContext" . | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          resources:
+            {{- toYaml $values.resources | nindent 12 }}
+          volumeMounts:
+            - name: session
+              mountPath: /etc/kap/console
+              readOnly: true
+      volumes:
+        # The controller creates the session key; replicas share it.
+        - name: session
+          secret:
+            secretName: kap-console-session
+            items:
+              - key: session.key
+                path: session.key
+      terminationGracePeriodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kap-console
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "console") | nindent 4 }}
+  {{- with $values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $values.service.type }}
+  selector:
+    {{- include "kap.selectorLabels" (dict "root" . "component" "console") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $values.service.port }}
+      targetPort: http
+{{- if $values.ingress.enabled }}
+{{- if not $values.ingress.host }}
+{{- fail "console.ingress.host is required when console.ingress.enabled is true" }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kap-console
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "console") | nindent 4 }}
+  {{- with $values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $values.ingress.tlsSecretName }}
+  tls:
+    - hosts: [{{ $values.ingress.host | quote }}]
+      secretName: {{ . }}
+  {{- end }}
+  rules:
+    - host: {{ $values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kap-console
+                port:
+                  name: http
+{{- end }}
+{{- end }}

@@ -1,0 +1,66 @@
+{{- with .Values.metrics.serviceMonitor }}
+{{- if .enabled }}
+{{- range $component := list "controller" "server" }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: kap-{{ $component }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" $ "component" $component) | nindent 4 }}
+    {{- with $.Values.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "kap.selectorLabels" (dict "root" $ "component" $component) | nindent 6 }}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      scheme: https
+      {{- with $.Values.metrics.serviceMonitor.interval }}
+      interval: {{ . }}
+      {{- end }}
+      {{- if eq $component "server" }}
+      # Agent metrics carry the agent's namespace in the namespace label,
+      # which must not be replaced by the namespace of the server's pods.
+      honorLabels: true
+      {{- end }}
+      bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tlsConfig:
+        insecureSkipVerify: true
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.metrics.prometheusRule.enabled }}
+{{- $rules := .Files.Get "files/prometheus/rules.yaml" | fromYaml }}
+{{- $_ := set $rules.metadata "namespace" .Release.Namespace }}
+{{- $_ := set $rules.metadata "labels" (merge (dict) .Values.metrics.prometheusRule.labels (include "kap.labels" . | fromYaml)) }}
+---
+{{ toYaml $rules }}
+{{- end }}
+{{- if .Values.dashboards.enabled }}
+{{- range $path, $_ := .Files.Glob "files/dashboards/*.json" }}
+{{- $file := base $path }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "kap-dashboard-%s" (trimPrefix "kap-" (trimSuffix ".json" $file)) }}
+  namespace: {{ $.Values.dashboards.namespace | default $.Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" $ "component" "dashboards") | nindent 4 }}
+    {{- with $.Values.dashboards.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $.Values.dashboards.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  {{ $file }}: |-
+    {{- $.Files.Get $path | nindent 4 }}
+{{- end }}
+{{- end }}

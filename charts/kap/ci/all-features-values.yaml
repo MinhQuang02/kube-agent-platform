@@ -1,0 +1,42 @@
+# Enables every optional part of the chart; used by the chart lint in CI.
+image:
+  tag: main
+postgres:
+  enabled: true
+  persistence:
+    enabled: true
+metrics:
+  serviceMonitor:
+    enabled: true
+    labels:
+      release: prometheus
+  prometheusRule:
+    enabled: true
+    labels:
+      release: prometheus
+dashboards:
+  enabled: true
+  namespace: monitoring
+nodeAgent:
+  enabled: true
+console:
+  ingress:
+    enabled: true
+    className: nginx
+    host: kap.example.com
+    tlsSecretName: kap-console-tls
+controller:
+  sidecar:
+    excludeOutboundPorts: [8126]
+    excludeOutboundCIDRs: [169.254.169.254/32]
+  prometheusRuleLabels:
+    release: prometheus
+server:
+  tracing:
+    endpoint: http://otel-collector.observability.svc:4318
+    existingSecret: kap-otel-headers
+  extraEnv:
+    - name: GOMEMLIMIT
+      value: 200MiB
+webhooks:
+  excludedNamespaces: [monitoring]

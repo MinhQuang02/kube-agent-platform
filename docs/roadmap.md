@@ -14,6 +14,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Status reporting for providers, tool servers, policies and budgets
 - [x] CI with linting, envtest integration tests, vulnerability scanning and end-to-end tests on kind
 - [x] Signed multi-architecture images and release automation
+- [x] Helm chart published as a signed OCI artifact
 
 ## Milestone 2: Data plane
 

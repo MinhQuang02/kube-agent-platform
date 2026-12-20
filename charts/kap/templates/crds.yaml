@@ -1,0 +1,14 @@
+{{- /*
+The CustomResourceDefinitions are templates rather than files of the crds/
+directory, which Helm installs but never upgrades. They are rendered as
+generated, with an annotation that keeps them on uninstall.
+*/ -}}
+{{- if .Values.crds.install }}
+{{- range $path, $_ := .Files.Glob "files/crds/*.yaml" }}
+{{- $crd := $.Files.Get $path }}
+{{- if $.Values.crds.keep }}
+{{- $crd = replace "  annotations:\n" "  annotations:\n    helm.sh/resource-policy: keep\n" $crd }}
+{{- end }}
+{{ $crd }}
+{{- end }}
+{{- end }}

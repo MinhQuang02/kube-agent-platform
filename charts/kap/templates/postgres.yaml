@@ -1,0 +1,147 @@
+{{- if .Values.postgres.enabled }}
+{{- $values := .Values.postgres -}}
+{{- /* Keep the generated password across upgrades. */ -}}
+{{- $password := $values.password -}}
+{{- if not $password }}
+{{- with lookup "v1" "Secret" .Release.Namespace "kap-postgres" }}
+{{- $password = index .data "password" | b64dec }}
+{{- else }}
+{{- $password = randAlphaNum 32 }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: kap-postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "database") | nindent 4 }}
+type: Opaque
+stringData:
+  password: {{ $password | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: kap-database
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "database") | nindent 4 }}
+type: Opaque
+stringData:
+  url: {{ printf "postgres://kap:%s@kap-postgres.%s.svc:5432/kap?sslmode=disable" ($password | urlquery) .Release.Namespace | quote }}
+{{- if $values.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kap-postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "database") | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with $values.persistence.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $values.persistence.size }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kap-postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "database") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "kap.selectorLabels" (dict "root" . "component" "database") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kap.selectorLabels" (dict "root" . "component" "database") | nindent 8 }}
+      annotations:
+        checksum/password: {{ $password | sha256sum | trunc 16 }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: postgres
+          image: {{ printf "%s:%s" $values.image.repository $values.image.tag }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: POSTGRES_USER
+              value: kap
+            - name: POSTGRES_DB
+              value: kap
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kap-postgres
+                  key: password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "kap", "-d", "kap"]
+            periodSeconds: 5
+          resources:
+            {{- toYaml $values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          {{- if $values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: kap-postgres
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kap-postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "database") | nindent 4 }}
+spec:
+  selector:
+    {{- include "kap.selectorLabels" (dict "root" . "component" "database") | nindent 4 }}
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+{{- end }}

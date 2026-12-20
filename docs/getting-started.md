@@ -8,6 +8,7 @@ cluster and runs a first agent.
 - Docker
 - [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation) 0.30 or later
 - `kubectl` 1.33 or later
+- [Helm](https://helm.sh/docs/intro/install/) 3.8 or later
 
 ## Create a cluster
 
@@ -18,7 +19,18 @@ kind create cluster --name kap
 ## Install the platform
 
 Install the custom resource definitions, the controller, the server and the
-web console:
+web console with the Helm chart, together with a PostgreSQL instance that
+records runs:
+
+```sh
+helm install kap oci://ghcr.io/minhquang02/charts/kap --version <version> \
+  --namespace kap-system --create-namespace --set postgres.enabled=true --wait
+```
+
+The [Helm chart reference](reference/helm.md) describes production settings,
+such as an external database, monitoring and exposing the console.
+
+Without Helm, apply the kustomize manifests of the `main` branch:
 
 ```sh
 kubectl apply --server-side -k "https://github.com/MinhQuang02/kube-agent-platform/config/default?ref=main"
@@ -34,7 +46,7 @@ To build and run the platform from a local checkout instead:
 
 ```sh
 make kind-create KIND_CLUSTER=kap
-make kind-load deploy KIND_CLUSTER=kap TAG=dev
+make kind-load helm-deploy KIND_CLUSTER=kap TAG=dev HELM_ARGS="--set postgres.enabled=true"
 ```
 
 ## Run a task agent

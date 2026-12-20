@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
@@ -125,6 +126,10 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connecting to the database: %w", err)
 	}
+	if err := awaitDatabase(ctx, pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
 	s := &Store{pool: pool, now: o.Now}
 	if s.now == nil {
 		s.now = time.Now
@@ -138,6 +143,31 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// connectRetryInterval is the delay between attempts to reach the database.
+var connectRetryInterval = time.Second
+
+// awaitDatabase waits until the database accepts a connection or ctx ends,
+// since the database may start after the server, as when both are installed
+// together. A response of the database, such as a failed authentication, ends
+// the wait.
+func awaitDatabase(ctx context.Context, pool *pgxpool.Pool) error {
+	for {
+		err := pool.Ping(ctx)
+		if err == nil {
+			return nil
+		}
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) || ctx.Err() != nil {
+			return fmt.Errorf("connecting to the database: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("connecting to the database: %w", err)
+		case <-time.After(connectRetryInterval):
+		}
+	}
 }
 
 // Close releases the database connections.

@@ -1,0 +1,173 @@
+{{- $values := .Values.server -}}
+{{- $database := include "kap.databaseSecret" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kap-server
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "server") | nindent 4 }}
+spec:
+  replicas: {{ $values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "kap.selectorLabels" (dict "root" . "component" "server") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kap.selectorLabels" (dict "root" . "component" "server") | nindent 8 }}
+      {{- with $values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: kap-server
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      {{- include "kap.podSettings" (dict "root" . "values" $values) | nindent 6 }}
+      containers:
+        - name: server
+          image: {{ include "kap.image" (dict "root" . "image" $values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --address=:8443
+            - --health-probe-bind-address=:8081
+            - --metrics-bind-address=:9090
+            - --log-level={{ $values.logLevel }}
+            - --retention={{ $values.retention }}
+            - --audit-checkpoint-interval={{ $values.auditCheckpointInterval }}
+            - --quarantine-on-bypass={{ $values.quarantineOnBypass }}
+            {{- if .Values.nodeAgent.enabled }}
+            - --node-agent-service-account={{ .Values.nodeAgent.namespace }}/kap-node-agent
+            {{- end }}
+            {{- range $values.extraArgs }}
+            - {{ . }}
+            {{- end }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- if $database }}
+            - name: KAP_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $database }}
+                  key: {{ ternary "url" $values.database.secretKey .Values.postgres.enabled }}
+            {{- end }}
+            {{- with $values.tracing.endpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with $values.tracing.existingSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ . }}
+          {{- end }}
+          ports:
+            - name: https
+              containerPort: 8443
+            - name: health
+              containerPort: 8081
+            - name: metrics
+              containerPort: 9090
+          securityContext:
+            {{- include "kap.containerSecurityContext" . | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml $values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/kap/tls
+              readOnly: true
+      volumes:
+        # The controller issues the serving certificate into this Secret.
+        - name: tls
+          secret:
+            secretName: kap-tls
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+      terminationGracePeriodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kap-server
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "server") | nindent 4 }}
+spec:
+  selector:
+    {{- include "kap.selectorLabels" (dict "root" . "component" "server") | nindent 4 }}
+  ports:
+    - name: https
+      port: 443
+      targetPort: https
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kap-server-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "server") | nindent 4 }}
+spec:
+  selector:
+    {{- include "kap.selectorLabels" (dict "root" . "component" "server") | nindent 4 }}
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+{{- if and $values.podDisruptionBudget.enabled (gt (int $values.replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: kap-server
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "server") | nindent 4 }}
+spec:
+  minAvailable: {{ $values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "kap.selectorLabels" (dict "root" . "component" "server") | nindent 6 }}
+{{- end }}
+---
+# Registers the server's records.kap.dev API with the aggregation layer. The
+# controller maintains spec.caBundle, which the chart does not set, so upgrades
+# leave it in place.
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1alpha1.records.kap.dev
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "server") | nindent 4 }}
+spec:
+  group: records.kap.dev
+  version: v1alpha1
+  groupPriorityMinimum: 1000
+  versionPriority: 15
+  service:
+    name: kap-server
+    namespace: {{ .Release.Namespace }}
+    port: 443

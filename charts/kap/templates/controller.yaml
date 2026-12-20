@@ -1,0 +1,122 @@
+{{- $values := .Values.controller -}}
+{{- $sidecar := $values.sidecar -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kap-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "controller") | nindent 4 }}
+spec:
+  replicas: {{ $values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "kap.selectorLabels" (dict "root" . "component" "controller") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kap.selectorLabels" (dict "root" . "component" "controller") | nindent 8 }}
+      {{- with $values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: kap-controller
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      {{- include "kap.podSettings" (dict "root" . "values" $values) | nindent 6 }}
+      containers:
+        - name: controller
+          image: {{ include "kap.image" (dict "root" . "image" $values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --leader-elect
+            - --health-probe-bind-address=:8081
+            - --metrics-bind-address=:8443
+            - --sidecar-image={{ include "kap.image" (dict "root" . "image" $sidecar.sidecarImage) }}
+            - --init-image={{ include "kap.image" (dict "root" . "image" $sidecar.initImage) }}
+            - --sidecar-image-pull-policy={{ .Values.image.pullPolicy }}
+            - --sidecar-log-level={{ $sidecar.logLevel }}
+            {{- with $sidecar.excludeOutboundPorts }}
+            - --sidecar-exclude-outbound-ports={{ join "," . }}
+            {{- end }}
+            {{- with $sidecar.excludeOutboundCIDRs }}
+            - --sidecar-exclude-outbound-cidrs={{ join "," . }}
+            {{- end }}
+            {{- with $values.prometheusRuleLabels }}
+            - --prometheus-rule-labels={{ range $i, $k := keys . | sortAlpha }}{{ if $i }},{{ end }}{{ $k }}={{ index $.Values.controller.prometheusRuleLabels $k }}{{ end }}
+            {{- end }}
+            - --zap-log-level={{ $values.logLevel }}
+            {{- range $values.extraArgs }}
+            - {{ . }}
+            {{- end }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          ports:
+            - name: metrics
+              containerPort: 8443
+            - name: health
+              containerPort: 8081
+            - name: webhook
+              containerPort: 9443
+          securityContext:
+            {{- include "kap.containerSecurityContext" . | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml $values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Receives the webhook serving certificate.
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+      terminationGracePeriodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kap-controller-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "controller") | nindent 4 }}
+spec:
+  selector:
+    {{- include "kap.selectorLabels" (dict "root" . "component" "controller") | nindent 4 }}
+  ports:
+    - name: metrics
+      port: 8443
+      targetPort: metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kap-webhook
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "controller") | nindent 4 }}
+spec:
+  selector:
+    {{- include "kap.selectorLabels" (dict "root" . "component" "controller") | nindent 4 }}
+  ports:
+    - name: webhook
+      port: 443
+      targetPort: webhook
