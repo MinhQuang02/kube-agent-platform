@@ -52,6 +52,24 @@ func TestAuthorizeEgress(t *testing.T) {
 	}
 }
 
+func TestLockdown(t *testing.T) {
+	b := testBundle("http://llm.invalid", "http://mcp.invalid")
+	b.Agent.Spec.Egress = &kapv1alpha1.EgressSpec{AllowedHosts: []string{"pypi.org"}}
+	p, _ := newTestProxy(t, b)
+	if d := p.AuthorizeEgress(nil, "pypi.org", 443); !d.Allowed {
+		t.Fatalf("decision before the lockdown = %+v", d)
+	}
+	p.Lockdown("first")
+	p.Lockdown("second")
+	if p.LockdownReason() != "first" {
+		t.Errorf("lockdown reason = %q", p.LockdownReason())
+	}
+	d := p.AuthorizeEgress(nil, "pypi.org", 443)
+	if d.Allowed || d.Source != policy.SourceAgentState || !strings.Contains(d.Reason, "locked down: first") {
+		t.Errorf("decision after the lockdown = %+v", d)
+	}
+}
+
 func TestAuthorizeEgressRunState(t *testing.T) {
 	b := testBundle("http://llm.invalid", "http://mcp.invalid")
 	b.Agent.Spec.Mode = kapv1alpha1.AgentModeTask

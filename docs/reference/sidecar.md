@@ -112,7 +112,7 @@ speaks first, is then authorized by its destination address.
 |---|---|
 | `GET /healthz/live` | `200` while the process runs. |
 | `GET /healthz/ready` | `200` once a configuration is in force, `503` before. |
-| `GET /status` | JSON with the sidecar version, readiness, configuration version, agent, mode, number of active runs, the last configuration error and the state of the budget leases. |
+| `GET /status` | JSON with the sidecar version, readiness, configuration version, agent, mode, number of active runs, the last configuration error, the state of the budget leases and the reason of a lockdown. |
 
 ## Configuration bundle
 
@@ -164,6 +164,7 @@ stoppedRuns:
 | `--inbound-address` | `:15006` | Inbound interception address; empty disables it. |
 | `--admin-address` | `:15020` | Address of the admin endpoints. |
 | `--send-events` | `true` | Send step events to the server, in addition to logging them. Applies only with `--server-url`. |
+| `--detect-bypass` | `true` | Detect sockets of the sidecar's user that the sidecar does not own, deny every further request and report them to the server; see [traffic around the sidecar](injection.md#traffic-around-the-sidecar). Applies to the outbound interception mode when the sidecar does not run as root. |
 | `--run-idle-timeout` | `15m` | End runs that have made no request for this long. |
 | `--log-level` | `info` | `debug`, `info`, `warn` or `error`. |
 | `--version` | | Print the version and exit. |

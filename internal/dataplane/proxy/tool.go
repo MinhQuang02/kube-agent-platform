@@ -33,7 +33,7 @@ func (p *Proxy) serveTool(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("server")
 	srv := s.ToolServers[name]
-	access := serverAccess(s, name, srv)
+	access := p.serverAccess(s, name, srv)
 
 	if r.Method != http.MethodPost {
 		if !access.Allowed {
@@ -139,11 +139,11 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 }
 
 // serverAccess decides whether the agent may use a tool server at all.
-func serverAccess(s *config.Snapshot, name string, srv *config.ToolServer) event.Decision {
+func (p *Proxy) serverAccess(s *config.Snapshot, name string, srv *config.ToolServer) event.Decision {
 	if srv == nil || !s.Capabilities.GrantsServer(name) {
 		return event.Decision{Source: policy.SourceCapability, Reason: fmt.Sprintf("tool server %q is not granted to the agent", name)}
 	}
-	if d, denied := stateDenial(s); denied {
+	if d, denied := p.stateDenial(s); denied {
 		return d
 	}
 	return event.Decision{Allowed: true}

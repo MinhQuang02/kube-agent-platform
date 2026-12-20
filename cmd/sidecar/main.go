@@ -36,7 +36,9 @@ func run() error {
 		logLevel   string
 		showVer    bool
 		sendEvents bool
+		detect     bool
 		sink       *sidecar.ServerSink
+		reporter   *sidecar.ViolationReporter
 	)
 	flag.StringVar(&o.ProxyAddr, "proxy-address", sidecar.DefaultProxyAddr, "Address of the model and tool proxy.")
 	flag.StringVar(&o.OutboundAddr, "outbound-address", sidecar.DefaultOutboundAddr,
@@ -52,6 +54,8 @@ func run() error {
 	flag.StringVar(&bundleFile, "bundle-file", os.Getenv("KAP_BUNDLE_FILE"),
 		"Path of a configuration bundle file, used instead of the server.")
 	flag.BoolVar(&sendEvents, "send-events", true, "Send step events to the server, in addition to logging them.")
+	flag.BoolVar(&detect, "detect-bypass", true,
+		"Detect sockets of the sidecar's user outside the sidecar, lock the pod down and report them to the server.")
 	flag.DurationVar(&o.RunIdleTimeout, "run-idle-timeout", 15*time.Minute, "End runs that have made no request for this long.")
 	flag.StringVar(&logLevel, "log-level", "info", "Log level: debug, info, warn or error.")
 	flag.BoolVar(&showVer, "version", false, "Print the version and exit.")
@@ -95,6 +99,9 @@ func run() error {
 			}
 			o.Sink = event.Sinks{event.LogSink{Logger: log}, sink}
 		}
+		if reporter, err = sidecar.NewViolationReporter(serverURL, ca, tokenFile, log); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("one of --server-url or --bundle-file is required")
 	}
@@ -122,10 +129,39 @@ func run() error {
 	if sink != nil {
 		wg.Go(func() { sink.Run(workers) })
 	}
+	if detect && o.OutboundAddr != "" {
+		if d := bypassDetector(s, reporter, log); d != nil {
+			wg.Go(func() { d.Run(workers) })
+		}
+	}
 	err = s.Run(ctx)
 	stopWorkers()
 	wg.Wait()
 	return err
+}
+
+// bypassDetector returns the detector of sockets that other containers open
+// as the sidecar's user, or nil if the sidecar runs as root, whose traffic
+// the redirection rules do not exempt.
+func bypassDetector(s *sidecar.Sidecar, reporter *sidecar.ViolationReporter, log *slog.Logger) *sidecar.BypassDetector {
+	uid := os.Getuid()
+	if uid <= 0 {
+		log.Warn("detection of traffic around the sidecar is disabled: the sidecar runs as root")
+		return nil
+	}
+	return &sidecar.BypassDetector{
+		UID:    uint32(uid),
+		Logger: log,
+		Detected: func(ctx context.Context, sockets []sidecar.Socket) {
+			msg := fmt.Sprintf("a container of the pod runs as the sidecar's user %d and opened %d socket(s) around the sidecar, the first %s",
+				uid, len(sockets), sockets[0])
+			log.Error("traffic around the sidecar detected; denying every further request", "sockets", sockets)
+			s.Proxy().Lockdown(msg)
+			if reporter != nil {
+				go reporter.Report(ctx, sidecar.Violation{Kind: sidecar.ViolationBypass, Message: msg, Sockets: sockets})
+			}
+		},
+	}
 }
 
 func envOr(key, fallback string) string {
