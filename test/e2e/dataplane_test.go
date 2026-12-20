@@ -220,6 +220,18 @@ func TestDataPlane(t *testing.T) {
 		}
 	}
 
+	// The server reports the run's usage in the task's status.
+	eventually(t, "the task's usage", func(ctx context.Context) error {
+		current := &kapv1alpha1.AgentTask{}
+		if err := c.Get(ctx, client.ObjectKeyFromObject(task), current); err != nil {
+			return err
+		}
+		if u := current.Status.Usage; u == nil || u.Steps != 1 || u.Cost != "0.000022" {
+			return fmt.Errorf("usage = %+v", u)
+		}
+		return nil
+	})
+
 	// Users read runs with kubectl through the aggregation layer, whatever
 	// their authentication method.
 	listRunsWithKubectlClient(t, ns, "caller", string(pod.UID))

@@ -134,7 +134,9 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		Logger:   o.Logger,
 	})
 	if o.Recorder != nil {
-		mux.Handle(EventsPath, &EventsHandler{Auth: auth, Pods: pods, Recorder: o.Recorder, Logger: o.Logger})
+		recorder := Recorders{o.Recorder, &TaskUsage{Pods: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
+			Tasks: mgr.GetClient(), Logger: o.Logger}}
+		mux.Handle(EventsPath, &EventsHandler{Auth: auth, Pods: pods, Recorder: recorder, Logger: o.Logger})
 		if o.NodeAgent.Name != "" {
 			runtime := &RuntimeEventsHandler{Auth: auth, NodeAgent: o.NodeAgent, Reader: mgr.GetClient(),
 				APIReader: mgr.GetAPIReader(), Recorder: o.Recorder, Logger: o.Logger}

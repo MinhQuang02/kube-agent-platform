@@ -73,6 +73,12 @@ rules:
   - patch
   - watch
 - apiGroups:
+  - kap.dev
+  resources:
+  - agenttasks/status
+  verbs:
+  - patch
+- apiGroups:
   - rbac.authorization.k8s.io
   resources:
   - clusterrolebindings
