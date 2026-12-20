@@ -56,7 +56,8 @@ Each model call, tool call and egress connection belongs to a run:
    they all belong to one run;
 4. otherwise, for task and scheduled agents, the run of the pod, identified by
    the pod UID;
-5. otherwise a run of its own.
+5. otherwise a run of its own, which ends with the call; egress connections
+   outside any run belong to no run.
 
 For service agents the inbound listener creates a run for every HTTP request
 that does not name one, and passes its ID to the agent in the `X-Kap-Run-Id`
@@ -64,6 +65,14 @@ header and in `baggage`. The response to the caller carries the run ID in the
 `X-Kap-Run-Id` header; a value set by the agent is replaced. A run created for a request ends when the response is
 complete. Runs named by the caller end after `--run-idle-timeout` without
 requests. The run of a task or scheduled pod ends when the sidecar stops.
+
+When a run ends, the sidecar emits a `RunEnded` step with the run's usage if
+the run made any governed request, allowed or denied, so that runs whose every
+request was denied are recorded as ended too.
+
+`kubectl port-forward` connects to the pod's loopback interface, which bypasses
+the inbound listener: requests sent through it are not runs, and each model or
+tool call they cause is a run of its own.
 
 When the inbound request that starts a run carries a valid W3C `traceparent`
 header, the sidecar records it in the `traceParent` field of every step of the

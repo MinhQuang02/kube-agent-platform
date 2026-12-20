@@ -80,7 +80,7 @@ func TestModelCallBudgetsWithoutServer(t *testing.T) {
 	if w.Code != http.StatusTooManyRequests {
 		t.Fatalf("an enforced budget was not enforced without a ledger: %d", w.Code)
 	}
-	if d := rec.last(t).Decision; d.Budget != "team" {
+	if d := rec.lastCall(t).Decision; d.Budget != "team" {
 		t.Errorf("decision = %+v", d)
 	}
 }

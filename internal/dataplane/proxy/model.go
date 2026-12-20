@@ -29,7 +29,7 @@ func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request) {
 	ref := p.resolveRun(r.Header, s)
 	step.RunID = ref.id
 	if ref.ephemeral {
-		defer p.tracker.End(ref.id)
+		defer p.EndRun(ref.id)
 	}
 
 	prov := s.Providers[name]

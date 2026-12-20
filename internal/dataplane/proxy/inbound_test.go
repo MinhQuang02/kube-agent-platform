@@ -184,6 +184,29 @@ func TestInboundExplicitRun(t *testing.T) {
 	}
 }
 
+func TestRunsWithOnlyDeniedRequestsEnd(t *testing.T) {
+	b := testBundle("http://llm.invalid", "http://mcp.invalid")
+	b.Agent.Spec.Mode = kapv1alpha1.AgentModeTask
+	p, rec := newTestProxy(t, b)
+
+	// The task's only request is an egress connection that is not granted.
+	if d := p.AuthorizeEgress(nil, "example.com", 443); d.Allowed {
+		t.Fatalf("egress decision = %+v", d)
+	}
+	p.EndRun("pod-uid")
+	ended := rec.last(t)
+	if ended.Kind != event.KindRunEnded || ended.RunID != "pod-uid" || ended.RunUsage == nil || ended.RunUsage.Steps != 0 {
+		t.Errorf("run end = %+v", ended)
+	}
+
+	// A run without any request is not reported.
+	before := len(rec.all())
+	p.EndRun("unused")
+	if len(rec.all()) != before {
+		t.Errorf("a run without requests was reported: %+v", rec.last(t))
+	}
+}
+
 func TestInboundTraceContext(t *testing.T) {
 	llm := fakeLLM(t)
 	p, rec := newTestProxy(t, testBundle(llm.URL, "http://mcp.invalid"))

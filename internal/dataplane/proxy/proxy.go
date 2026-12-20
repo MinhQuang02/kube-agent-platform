@@ -215,8 +215,13 @@ func (p *Proxy) newStep(s *config.Snapshot, kind event.Kind, start time.Time) *e
 
 func (p *Proxy) emit(step *event.Step, start time.Time) {
 	step.DurationMS = p.now().Sub(start).Milliseconds()
-	if step.TraceParent == "" && step.RunID != "" {
-		step.TraceParent = p.tracker.TraceParent(step.RunID)
+	if step.RunID != "" {
+		if step.TraceParent == "" {
+			step.TraceParent = p.tracker.TraceParent(step.RunID)
+		}
+		if step.Kind != event.KindRunEnded {
+			p.tracker.Observe(step.RunID)
+		}
 	}
 	p.sink.Emit(*step)
 }

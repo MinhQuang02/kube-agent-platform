@@ -233,3 +233,13 @@ func TestConcurrentAdmission(t *testing.T) {
 		t.Errorf("admitted %d concurrent steps, want exactly 50", admitted)
 	}
 }
+
+func TestObserveCountsRequests(t *testing.T) {
+	tr := NewTracker(Limits{})
+	tr.Observe("r1")
+	tr.Observe("r1")
+	u, ok := tr.End("r1")
+	if !ok || u.Requests != 2 || u.Steps != 0 {
+		t.Errorf("usage = %+v, %v", u, ok)
+	}
+}

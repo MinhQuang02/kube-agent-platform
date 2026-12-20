@@ -83,7 +83,7 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 	ref := p.resolveRun(r.Header, s)
 	step.RunID = ref.id
 	if ref.ephemeral {
-		defer p.tracker.End(ref.id)
+		defer p.EndRun(ref.id)
 	}
 	if args, err := json.Marshal(call.Arguments); err == nil {
 		step.Request = capture(s, args)

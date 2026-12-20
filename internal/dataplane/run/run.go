@@ -97,6 +97,9 @@ func IsRejection(err error) bool {
 
 // Usage summarizes the resources consumed by a run.
 type Usage struct {
+	// Requests counts every governed request of the run, allowed or denied,
+	// including egress connections.
+	Requests  int64
 	Steps     int64
 	ToolCalls int64
 	Tokens    int64
@@ -162,6 +165,18 @@ func (t *Tracker) Run(id string) *Run {
 		t.runs[id] = r
 	}
 	return r
+}
+
+// Observe counts a governed request of a run, starting the run if it is not
+// active, so that a run that made only denied requests or egress connections
+// is still reported when it ends.
+func (t *Tracker) Observe(id string) {
+	r := t.Run(id)
+	now := t.now()
+	r.mu.Lock()
+	r.usage.Requests++
+	r.lastActive = now
+	r.mu.Unlock()
 }
 
 // Snapshot returns the state of a run for policy evaluation.
