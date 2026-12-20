@@ -305,3 +305,6 @@ kubectl annotate agenttask triage-ticket-4711 kap.dev/terminate="runaway tool lo
 ```
 
 The task records the run ID, start and completion times, and the run's usage.
+Its `Ready` condition is `True` while the task's Job runs and becomes `False`
+when the task ends, with the outcome as its reason: `JobSucceeded`, `JobFailed`
+or `RunTerminated`. Read the result of a finished task from its phase.
