@@ -72,6 +72,12 @@ func newTestSink(t *testing.T, srv *httptest.Server, o ServerSinkOptions) *Serve
 	return sink
 }
 
+func (s *ServerSink) buffered() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.buf)
+}
+
 func caPEM(srv *httptest.Server) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
 }
@@ -104,6 +110,9 @@ func TestServerSinkSendsBatches(t *testing.T) {
 		sink.Emit(step(string(rune('a' + i))))
 	}
 	waitFor(t, "all events", func() bool { return es.count() == 7 })
+	// Delivery is at least once: canceling while the response to the last
+	// batch is in flight would send that batch again when draining.
+	waitFor(t, "all events to be acknowledged", func() bool { return sink.buffered() == 0 })
 	cancel()
 	<-done
 
