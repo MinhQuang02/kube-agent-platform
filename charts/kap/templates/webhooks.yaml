@@ -1,0 +1,103 @@
+{{- $excluded := include "kap.excludedNamespaces" . -}}
+# The controller maintains the caBundle of these webhooks, which the chart does
+# not set, so upgrades leave it in place.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: kap-sidecar-injector
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "controller") | nindent 4 }}
+webhooks:
+  # Pods of managed agents carry the kap.dev/agent label. Injection fails
+  # closed: such pods are not created while the webhook is unavailable.
+  - name: managed.sidecar.kap.dev
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    reinvocationPolicy: IfNeeded
+    timeoutSeconds: {{ .Values.webhooks.timeoutSeconds }}
+    clientConfig:
+      service:
+        name: kap-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /mutate-pods
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: {{ $excluded }}
+    objectSelector:
+      matchExpressions:
+        - key: kap.dev/agent
+          operator: Exists
+  # Pods of attached agents are matched by the agents' selectors in namespaces
+  # labeled kap.dev/injection=enabled.
+  - name: attached.sidecar.kap.dev
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    reinvocationPolicy: IfNeeded
+    timeoutSeconds: {{ .Values.webhooks.timeoutSeconds }}
+    clientConfig:
+      service:
+        name: kap-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /mutate-pods
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+    namespaceSelector:
+      matchExpressions:
+        - key: kap.dev/injection
+          operator: In
+          values: ["enabled"]
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: {{ $excluded }}
+    objectSelector:
+      matchExpressions:
+        - key: kap.dev/agent
+          operator: DoesNotExist
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: kap-pod-validator
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "controller") | nindent 4 }}
+webhooks:
+  - name: pods.validation.kap.dev
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    timeoutSeconds: {{ .Values.webhooks.timeoutSeconds }}
+    clientConfig:
+      service:
+        name: kap-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validate-pods
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["pods/ephemeralcontainers"]
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: {{ $excluded }}
+    objectSelector:
+      matchExpressions:
+        - key: kap.dev/agent
+          operator: Exists

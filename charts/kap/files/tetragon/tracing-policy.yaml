@@ -1,0 +1,67 @@
+# Observes network connections and sensitive file accesses in governed pods.
+# Process executions are part of Tetragon's default events. The node agent
+# reports the events of this policy by its name.
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: kap-agent-runtime
+spec:
+  podSelector:
+    matchExpressions:
+      - key: kap.dev/agent
+        operator: Exists
+  kprobes:
+    - call: tcp_connect
+      syscall: false
+      args:
+        - index: 0
+          type: sock
+      selectors:
+        # Connections to the loopback interface are requests to the sidecar.
+        - matchArgs:
+            - index: 0
+              operator: NotDAddr
+              values:
+                - 127.0.0.0/8
+    - call: security_file_permission
+      syscall: false
+      args:
+        - index: 0
+          type: file
+        - index: 1
+          type: int
+      selectors:
+        # Reads and writes of credentials: mounted Secrets and service
+        # account tokens, password databases and SSH keys.
+        - matchArgs:
+            - index: 0
+              operator: Prefix
+              values:
+                - /var/run/secrets/
+                - /run/secrets/
+                - /etc/shadow
+                - /etc/gshadow
+                - /etc/sudoers
+                - /root/.ssh/
+          matchActions:
+            - action: Post
+              rateLimit: 1m
+        # Writes to system directories.
+        - matchArgs:
+            - index: 0
+              operator: Prefix
+              values:
+                - /etc/
+                - /usr/
+                - /bin/
+                - /sbin/
+                - /lib/
+                - /lib64/
+                - /boot/
+            - index: 1
+              operator: Mask
+              values:
+                - "2"
+          matchActions:
+            - action: Post
+              rateLimit: 1m

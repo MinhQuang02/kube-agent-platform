@@ -22,6 +22,7 @@ ENVTEST_K8S_VERSION ?= 1.37.0
 GOLANGCI_LINT_VERSION ?= v2.16.0
 KUSTOMIZE_VERSION ?= v5.8.3
 KIND_VERSION ?= v0.33.0
+HELM_VERSION ?= v4.3.3
 
 LOCALBIN ?= $(shell pwd)/bin
 CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
@@ -30,6 +31,7 @@ ENVTEST ?= $(LOCALBIN)/setup-envtest
 GOLANGCI_LINT ?= $(LOCALBIN)/golangci-lint
 KUSTOMIZE ?= $(LOCALBIN)/kustomize
 KIND ?= $(LOCALBIN)/kind
+HELM ?= $(LOCALBIN)/helm
 
 KIND_CLUSTER ?= kap-dev
 CONTAINER_TOOL ?= docker
@@ -58,10 +60,26 @@ manifests: controller-gen ## Generate CRD and RBAC manifests.
 	$(CONTROLLER_GEN) crd paths="./api/v1alpha1/..." output:crd:artifacts:config=config/crd/bases
 	$(CONTROLLER_GEN) rbac:roleName=kap-controller paths="./internal/controller/..." output:rbac:artifacts:config=config/rbac
 	$(CONTROLLER_GEN) rbac:roleName=kap-server paths="./internal/server/..." output:rbac:artifacts:config=config/server
+	$(MAKE) --no-print-directory chart-files
+
+# The Helm chart renders the generated CRDs and roles, the alerting rules, the
+# TracingPolicy and the dashboards from copies in charts/kap/files.
+.PHONY: chart-files
+chart-files: ## Copy the manifests that the Helm chart renders into charts/kap/files.
+	rm -f charts/kap/files/crds/*.yaml charts/kap/files/dashboards/*.json
+	cp config/crd/bases/*.yaml charts/kap/files/crds/
+	cp config/rbac/role.yaml charts/kap/files/rbac/controller-role.yaml
+	cp config/server/role.yaml charts/kap/files/rbac/server-role.yaml
+	cp config/rbac/aggregate_roles.yaml charts/kap/files/rbac/aggregate-roles.yaml
+	cp config/prometheus/rules.yaml charts/kap/files/prometheus/rules.yaml
+	cp config/tetragon/tracing_policy.yaml charts/kap/files/tetragon/tracing-policy.yaml
+	cp config/grafana/dashboards/*.json charts/kap/files/dashboards/
 
 .PHONY: verify-generated
 verify-generated: generate manifests ## Fail if generated files are out of date.
-	@git diff --exit-code -- api config || (echo "Generated files are out of date: run 'make generate manifests'" && exit 1)
+	@test -z "$$(git status --porcelain -- api config charts)" || \
+		(git status --porcelain -- api config charts; git diff -- api config charts; \
+		echo "Generated files are out of date: run 'make generate manifests'"; exit 1)
 
 .PHONY: fmt
 fmt: golangci-lint ## Format code.
@@ -74,6 +92,16 @@ vet: ## Run go vet.
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint.
 	$(GOLANGCI_LINT) run ./...
+
+.PHONY: chart-lint
+chart-lint: helm ## Lint the Helm chart and render it with each values file of charts/kap/ci.
+	$(HELM) lint --strict charts/kap
+	$(HELM) template kap charts/kap --namespace kap-system > /dev/null
+	@for f in charts/kap/ci/*-values.yaml; do \
+		echo "==> $$f"; \
+		$(HELM) lint --strict charts/kap --values "$$f" && \
+		$(HELM) template kap charts/kap --namespace kap-system --values "$$f" > /dev/null || exit 1; \
+	done
 
 .PHONY: lint-fix
 lint-fix: golangci-lint ## Run golangci-lint and apply fixes.
@@ -211,6 +239,19 @@ deploy: manifests kustomize ## Deploy the platform to the current cluster.
 	$(KUSTOMIZE) build config/default | kubectl apply --server-side -f -
 	$(restore-images)
 
+HELM_RELEASE ?= kap
+HELM_NAMESPACE ?= kap-system
+HELM_ARGS ?=
+
+.PHONY: helm-deploy
+helm-deploy: helm ## Install or upgrade the Helm chart with the images of REGISTRY and TAG.
+	$(HELM) upgrade --install $(HELM_RELEASE) charts/kap --namespace $(HELM_NAMESPACE) --create-namespace \
+		--set image.registry=$(REGISTRY) --set image.tag=$(TAG) --wait --timeout 5m $(HELM_ARGS)
+
+.PHONY: helm-undeploy
+helm-undeploy: helm ## Uninstall the Helm release; the CRDs are kept.
+	$(HELM) uninstall $(HELM_RELEASE) --namespace $(HELM_NAMESPACE)
+
 .PHONY: deploy-tetragon
 deploy-tetragon: kustomize ## Deploy the node agent and its TracingPolicy to a cluster that runs Tetragon.
 	$(set-images)
@@ -255,6 +296,11 @@ golangci-lint: $(LOCALBIN) ## Install golangci-lint.
 .PHONY: kustomize
 kustomize: $(LOCALBIN) ## Install kustomize.
 	@test -x $(KUSTOMIZE) || GOBIN=$(LOCALBIN) go install sigs.k8s.io/kustomize/kustomize/v5@$(KUSTOMIZE_VERSION)
+
+.PHONY: helm
+helm: $(LOCALBIN) ## Install helm.
+	@test -x $(HELM) && $(HELM) version --short | grep -q $(HELM_VERSION) || \
+		GOBIN=$(LOCALBIN) go install helm.sh/helm/v4/cmd/helm@$(HELM_VERSION)
 
 .PHONY: kind
 kind: $(LOCALBIN) ## Install kind.

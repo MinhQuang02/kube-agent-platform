@@ -1,0 +1,240 @@
+# Default values of the Kube Agent Platform chart. The platform is installed
+# once per cluster: its webhooks, API service and cluster roles have fixed
+# names.
+
+image:
+  # -- Registry of the platform's images.
+  registry: ghcr.io/minhquang02
+  # -- Tag of the platform's images. Defaults to the chart's appVersion.
+  tag: ""
+  # -- Pull policy of the platform's images, including the injected sidecar
+  # and init container.
+  pullPolicy: IfNotPresent
+
+# -- Secrets to pull the platform's images with.
+imagePullSecrets: []
+
+crds:
+  # -- Install and upgrade the platform's CustomResourceDefinitions.
+  install: true
+  # -- Keep the CustomResourceDefinitions, and with them every Agent and policy,
+  # when the release is uninstalled.
+  keep: true
+
+controller:
+  image:
+    repository: kap-controller
+    # -- Overrides image.tag.
+    tag: ""
+    # -- Pins the image by digest, for example sha256:...; overrides the tag.
+    digest: ""
+  # -- Replicas of the controller. Replicas elect a leader; the webhooks are
+  # served by every replica.
+  replicas: 1
+  # -- Log level: debug, info or error.
+  logLevel: info
+  sidecar:
+    sidecarImage:
+      repository: kap-sidecar
+      tag: ""
+      digest: ""
+    initImage:
+      repository: kap-init
+      tag: ""
+      digest: ""
+    # -- Log level of injected sidecars.
+    logLevel: info
+    # -- TCP ports that governed pods reach without the sidecar. Excluded
+    # traffic is not governed.
+    excludeOutboundPorts: []
+    # -- Networks that governed pods reach without the sidecar, in CIDR
+    # notation. Excluded traffic is not governed.
+    excludeOutboundCIDRs: []
+  # -- Labels that the controller adds to the PrometheusRules it generates for
+  # service level objectives, as key=value pairs.
+  prometheusRuleLabels: {}
+  # -- Additional arguments of the controller.
+  extraArgs: []
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+webhooks:
+  # -- Namespaces whose pods are never injected or validated, in addition to
+  # kube-system and the release namespace.
+  excludedNamespaces: []
+  # -- Timeout of the admission webhooks in seconds.
+  timeoutSeconds: 10
+
+server:
+  image:
+    repository: kap-server
+    tag: ""
+    digest: ""
+  # -- Replicas of the server. Sidecars keep enforcing their last configuration
+  # while the server is unavailable, but new pods do not start.
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  logLevel: info
+  database:
+    # -- Name of a Secret whose key holds the PostgreSQL connection string.
+    # Without a database, runs are not recorded and enforced budgets block
+    # model calls. Ignored when postgres.enabled is true.
+    existingSecret: ""
+    # -- Key of the connection string in existingSecret.
+    secretKey: url
+  # -- How long recorded runs and steps are kept.
+  retention: 720h
+  # -- How often the heads of audit chains are signed.
+  auditCheckpointInterval: 5m
+  # -- Quarantine agents whose sidecar detects a container that reaches the
+  # network around it.
+  quarantineOnBypass: true
+  tracing:
+    # -- OTLP/HTTP endpoint to which runs are exported as traces, for example
+    # http://otel-collector.observability.svc:4318.
+    endpoint: ""
+    # -- Name of a Secret with further OTEL_* environment variables, such as
+    # OTEL_EXPORTER_OTLP_HEADERS.
+    existingSecret: ""
+  # -- Additional environment variables of the server.
+  extraEnv: []
+  # -- Additional arguments of the server.
+  extraArgs: []
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+console:
+  # -- Deploy the web console.
+  enabled: true
+  image:
+    repository: kap-console
+    tag: ""
+    digest: ""
+  replicas: 1
+  logLevel: info
+  # -- How users sign in: token, with a bearer token, or header, behind an
+  # authenticating proxy that sets the Authorization header.
+  auth: token
+  # -- How long a sign-in lasts.
+  sessionTTL: 8h
+  # -- Allow session cookies over plain HTTP. Needed only when browsers reach
+  # the console over HTTP on a host other than localhost.
+  insecureCookies: false
+  service:
+    type: ClusterIP
+    port: 80
+    annotations: {}
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    # -- Host name of the console.
+    host: ""
+    # -- Name of the Secret with the TLS certificate of the host.
+    tlsSecretName: ""
+  extraArgs: []
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 256Mi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+postgres:
+  # -- Deploy a single PostgreSQL instance for evaluation. Its data is lost
+  # with its pod unless persistence is enabled; use a managed or operator-run
+  # PostgreSQL in production and set server.database.existingSecret.
+  enabled: false
+  image:
+    repository: docker.io/library/postgres
+    tag: 18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+  # -- Password of the kap user. Generated on install if empty.
+  password: ""
+  persistence:
+    enabled: false
+    size: 8Gi
+    storageClassName: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+metrics:
+  serviceMonitor:
+    # -- Create ServiceMonitors for the controller and the server. Requires the
+    # Prometheus Operator; bind the Prometheus service account to the
+    # kap-metrics-reader ClusterRole.
+    enabled: false
+    labels: {}
+    interval: ""
+  prometheusRule:
+    # -- Create the PrometheusRule with the platform's recording rules and
+    # alerts. Requires the Prometheus Operator.
+    enabled: false
+    labels: {}
+
+dashboards:
+  # -- Create ConfigMaps with the Grafana dashboards, labeled for the dashboard
+  # sidecar of the Grafana chart.
+  enabled: false
+  # -- Namespace of the ConfigMaps. Defaults to the release namespace.
+  namespace: ""
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: Kube Agent Platform
+
+nodeAgent:
+  # -- Deploy the node agent, which reports the runtime events that Tetragon
+  # observes in governed pods, and its TracingPolicy. Requires Tetragon with
+  # JSON export to /var/log/tetragon/tetragon.log.
+  enabled: false
+  # -- Namespace of the node agent, which needs the privileged Pod Security
+  # level to read Tetragon's export files from the node. Created by the chart.
+  namespace: kap-node
+  image:
+    repository: kap-node-agent
+    tag: ""
+    digest: ""
+  # -- Tetragon's JSON export file on the nodes.
+  exportFile: /var/log/tetragon/tetragon.log
+  logLevel: info
+  extraArgs: []
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  # -- Tolerations of the node agent; agents may run on any node.
+  tolerations:
+    - operator: Exists
+  nodeSelector: {}
+  priorityClassName: ""

@@ -1,0 +1,146 @@
+{{- if .Values.nodeAgent.enabled }}
+{{- $values := .Values.nodeAgent -}}
+# The node agent reads Tetragon's export files from the node, which requires a
+# hostPath volume and running as root: the privileged Pod Security level.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $values.namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "node-agent") | nindent 4 }}
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kap-node-agent
+  namespace: {{ $values.namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "node-agent") | nindent 4 }}
+---
+# Reads the server's certificate authority, which the controller publishes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kap-node-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "node-agent") | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [kap-server-ca]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kap-node-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "node-agent") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kap-node-agent
+subjects:
+  - kind: ServiceAccount
+    name: kap-node-agent
+    namespace: {{ $values.namespace }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kap-node-agent
+  namespace: {{ $values.namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "node-agent") | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "kap.selectorLabels" (dict "root" . "component" "node-agent") | nindent 6 }}
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 10%
+  template:
+    metadata:
+      labels:
+        {{- include "kap.selectorLabels" (dict "root" . "component" "node-agent") | nindent 8 }}
+    spec:
+      serviceAccountName: kap-node-agent
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: node-agent
+          image: {{ include "kap.image" (dict "root" . "image" $values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --export-file={{ $values.exportFile }}
+            - --server-url=https://kap-server.{{ .Release.Namespace }}.svc
+            - --ca-configmap={{ .Release.Namespace }}/kap-server-ca
+            - --token-file=/var/run/secrets/kap.dev/token
+            - --log-level={{ $values.logLevel }}
+            {{- range $values.extraArgs }}
+            - {{ . }}
+            {{- end }}
+          ports:
+            - name: metrics
+              containerPort: 9090
+          securityContext:
+            # Tetragon's export files are readable by root only. The agent
+            # holds no capabilities and cannot write to its file system.
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml $values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tetragon-export
+              mountPath: {{ dir $values.exportFile }}
+              readOnly: true
+            - name: kap-token
+              mountPath: /var/run/secrets/kap.dev
+              readOnly: true
+      volumes:
+        - name: tetragon-export
+          hostPath:
+            path: {{ dir $values.exportFile }}
+            type: DirectoryOrCreate
+        # Authenticates the agent to the server, which accepts runtime events
+        # from this service account for pods on the agent's own node.
+        - name: kap-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: kap-server
+                  expirationSeconds: 3600
+                  path: token
+      terminationGracePeriodSeconds: 10
+{{ include "kap.renderFile" (list . "files/tetragon/tracing-policy.yaml") }}
+{{- end }}

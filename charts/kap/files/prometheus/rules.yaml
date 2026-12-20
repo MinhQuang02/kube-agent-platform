@@ -1,0 +1,96 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kap-agents
+  labels:
+    app.kubernetes.io/name: kube-agent-platform
+spec:
+  groups:
+    - name: kap.agents.recording
+      interval: 1m
+      rules:
+        # The server runs several replicas that each receive part of the
+        # events, so per-agent series are summed across instances.
+        - record: kap:agent_model_cost_dollars:rate1h
+          expr: sum by (namespace, agent) (rate(kap_model_cost_dollars_total[1h]))
+        - record: kap:agent_denial_ratio:rate15m
+          expr: |
+            sum by (namespace, agent) (rate(kap_steps_total{decision="denied"}[15m]))
+            /
+            sum by (namespace, agent) (rate(kap_steps_total[15m]))
+        - record: kap:agent_tool_error_ratio:rate15m
+          expr: |
+            sum by (namespace, agent) (rate(kap_tool_call_errors_total[15m]))
+            /
+            sum by (namespace, agent) (rate(kap_steps_total{kind="ToolCall",decision="allowed"}[15m]))
+        - record: kap:agent_model_latency_seconds:p95_15m
+          expr: |
+            histogram_quantile(0.95,
+              sum by (namespace, agent, le) (rate(kap_step_duration_seconds_bucket{kind="ModelCall"}[15m])))
+    - name: kap.agents.alerts
+      rules:
+        - alert: KapAgentDenialRateHigh
+          expr: kap:agent_denial_ratio:rate15m > 0.2 and on (namespace, agent) sum by (namespace, agent) (rate(kap_steps_total[15m])) > 0.01
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Agent {{ $labels.namespace }}/{{ $labels.agent }} has many denied requests"
+            description: >-
+              {{ $value | humanizePercentage }} of the agent's requests were denied over the last 15 minutes.
+              The agent may be misconfigured, or attempting actions it is not granted.
+        - alert: KapAgentToolErrorRateHigh
+          expr: kap:agent_tool_error_ratio:rate15m > 0.25
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Tool calls of agent {{ $labels.namespace }}/{{ $labels.agent }} are failing"
+            description: "{{ $value | humanizePercentage }} of the agent's tool calls returned errors over the last 15 minutes."
+        - alert: KapAgentModelLatencyHigh
+          expr: kap:agent_model_latency_seconds:p95_15m > 60
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Model calls of agent {{ $labels.namespace }}/{{ $labels.agent }} are slow"
+            description: "The 95th percentile duration of the agent's model calls is {{ $value | humanizeDuration }}."
+        - alert: KapAgentRunLimitsExceeded
+          expr: sum by (namespace, agent) (increase(kap_denials_total{source="Limit"}[15m])) > 5
+          labels:
+            severity: warning
+          annotations:
+            summary: "Runs of agent {{ $labels.namespace }}/{{ $labels.agent }} keep exceeding their limits"
+            description: "{{ $value }} requests were denied by run limits over the last 15 minutes, which indicates runaway or looping runs."
+        - alert: KapBudgetNearlyExhausted
+          expr: |
+            max by (namespace, budget, subject, dimension) (kap_budget_usage)
+              / on (namespace, budget, dimension) group_left
+            max by (namespace, budget, dimension) (kap_budget_limit)
+            > 0.9
+          labels:
+            severity: warning
+          annotations:
+            summary: "Budget {{ $labels.namespace }}/{{ $labels.budget }} is nearly exhausted"
+            description: "{{ $value | humanizePercentage }} of the {{ $labels.dimension }} limit is used in the current period."
+        - alert: KapSidecarBypassDetected
+          expr: sum by (namespace, agent) (increase(kap_bypass_detections_total[10m])) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: "A container of agent {{ $labels.namespace }}/{{ $labels.agent }} reached the network around its sidecar"
+            description: >-
+              The sidecar found sockets of its own user that it does not own: another container of the pod runs as
+              the sidecar's user and is exempt from traffic redirection. The sidecar denies every further request of
+              the pod and, unless the server runs with --quarantine-on-bypass=false, the agent is quarantined.
+              Inspect the agent's events and the pod's images before releasing the quarantine.
+        - alert: KapServerDown
+          expr: absent(up{job="kap-server-metrics"} == 1)
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "No kap-server instance is up"
+            description: >-
+              Running sidecars keep enforcing their last configuration and buffer step events, but the agent
+              containers of new pods do not start until their sidecar receives its configuration.

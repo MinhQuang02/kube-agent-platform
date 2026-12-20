@@ -1,0 +1,142 @@
+{{- $ns := .Release.Namespace -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kap-controller
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "controller") | nindent 4 }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kap-server
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" . "component" "server") | nindent 4 }}
+{{- /* The controller's and the server's roles are generated from the code. */}}
+{{ include "kap.renderFile" (list . "files/rbac/controller-role.yaml") }}
+{{ include "kap.renderFile" (list . "files/rbac/server-role.yaml") }}
+{{ include "kap.renderFile" (list . "files/rbac/aggregate-roles.yaml") }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kap-controller
+  labels:
+    {{- include "kap.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kap-controller
+subjects:
+  - kind: ServiceAccount
+    name: kap-controller
+    namespace: {{ $ns }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kap-controller
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kap.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kap-controller
+subjects:
+  - kind: ServiceAccount
+    name: kap-controller
+    namespace: {{ $ns }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kap-server
+  labels:
+    {{- include "kap.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kap-server
+subjects:
+  - kind: ServiceAccount
+    name: kap-server
+    namespace: {{ $ns }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kap-leader-election
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kap.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kap-leader-election
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kap.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kap-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: kap-controller
+    namespace: {{ $ns }}
+---
+# Lets the controller and the server authenticate and authorize requests to
+# their metrics endpoints.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kap-metrics-auth
+  labels:
+    {{- include "kap.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kap-metrics-auth
+  labels:
+    {{- include "kap.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kap-metrics-auth
+subjects:
+  - kind: ServiceAccount
+    name: kap-controller
+    namespace: {{ $ns }}
+  - kind: ServiceAccount
+    name: kap-server
+    namespace: {{ $ns }}
+---
+# Grant this role to the identity that scrapes the metrics endpoints.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kap-metrics-reader
+  labels:
+    {{- include "kap.labels" . | nindent 4 }}
+rules:
+  - nonResourceURLs: ["/metrics"]
+    verbs: ["get"]

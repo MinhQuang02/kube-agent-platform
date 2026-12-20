@@ -1,0 +1,30 @@
+Kube Agent Platform {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
+
+Check that the platform is ready:
+
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/kap-controller
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/kap-server
+  kubectl wait --for=condition=Available apiservice/v1alpha1.records.kap.dev
+
+{{- if not (include "kap.databaseSecret" .) }}
+
+No database is configured: runs are not recorded, the records API serves
+nothing and enforced budgets block model calls. Set postgres.enabled=true to
+evaluate the platform, or server.database.existingSecret for a production
+PostgreSQL.
+{{- end }}
+{{- if .Values.console.enabled }}
+
+Open the web console:
+
+  kubectl -n {{ .Release.Namespace }} port-forward service/kap-console 8080:{{ .Values.console.service.port }}
+
+then browse to http://localhost:8080 and sign in with a bearer token, for
+example: kubectl create token <service-account> -n <namespace>
+{{- end }}
+
+Governed pods are injected with a sidecar whose init container needs the
+NET_ADMIN capability, so namespaces of agents must allow the privileged Pod
+Security level. Create a first agent with the quickstart:
+
+  https://github.com/MinhQuang02/kube-agent-platform/blob/main/docs/getting-started.md

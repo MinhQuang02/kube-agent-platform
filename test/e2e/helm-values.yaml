@@ -1,0 +1,8 @@
+# Values with which CI installs the chart for the end-to-end tests.
+postgres:
+  enabled: true
+server:
+  # Signs audit checkpoints often enough for the tests.
+  auditCheckpointInterval: 10s
+  tracing:
+    endpoint: http://otlp-receiver.kap-e2e-otlp.svc:8080

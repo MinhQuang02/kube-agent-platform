@@ -22,18 +22,20 @@ Required:
 - `kubectl`
 - [Node.js](https://nodejs.org/) 24 or later, to work on the web console
 
-Tools such as `controller-gen`, `setup-envtest`, `golangci-lint`, `kustomize` and
-`kind` are installed into `./bin` by the Makefile at pinned versions.
+Tools such as `controller-gen`, `setup-envtest`, `golangci-lint`, `kustomize`,
+`kind` and `helm` are installed into `./bin` by the Makefile at pinned versions.
 
 Run `make help` to list all targets. The most common ones are:
 
 | Command | Purpose |
 |---|---|
-| `make generate manifests` | Regenerate DeepCopy code, CRDs and RBAC after changing API types or RBAC markers |
+| `make generate manifests` | Regenerate DeepCopy code, CRDs and RBAC after changing API types or RBAC markers, and copy them into the Helm chart |
 | `make lint` | Run `golangci-lint` |
 | `make test` | Run unit tests and integration tests against a local control plane (envtest) |
 | `make build` | Build binaries into `./bin` |
-| `make kind-create kind-load deploy` | Run the platform in a local kind cluster |
+| `make kind-create kind-load deploy` | Run the platform in a local kind cluster with the kustomize manifests |
+| `make kind-create kind-load helm-deploy` | Run the platform in a local kind cluster with the Helm chart |
+| `make chart-lint` | Lint the Helm chart and render it with each values file in `charts/kap/ci` |
 | `make test-e2e` | Run end-to-end tests against the current kubectl context |
 | `make web-test` | Lint, type-check and unit test the web console |
 | `make web` | Build the web console into `web/dist`, where the console binary embeds it |
@@ -65,6 +67,7 @@ backend; install their browser once with `npx playwright install chromium`.
 | `internal/console` | Backend of the web console: sessions and request forwarding |
 | `web/` | Single-page application of the web console (React, TypeScript, Vite) |
 | `config/` | Kustomize manifests: CRDs, RBAC, controller deployment and samples |
+| `charts/kap` | Helm chart; `files/` holds copies of generated manifests that `make manifests` refreshes |
 | `test/e2e` | End-to-end tests |
 | `docs/` | User and architecture documentation |
 
@@ -111,5 +114,6 @@ tests on kind.
 ## Releases
 
 Releases are cut by pushing a semantic version tag (`vX.Y.Z`). The release
-workflow publishes signed multi-architecture images to GitHub Container Registry
-and creates a GitHub release with generated notes and an `install.yaml` manifest.
+workflow publishes signed multi-architecture images and the signed Helm chart
+to GitHub Container Registry, and creates a GitHub release with generated notes,
+the `install.yaml` manifest, the chart archive and the kubectl plugin.

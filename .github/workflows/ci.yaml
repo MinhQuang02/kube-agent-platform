@@ -15,6 +15,7 @@ concurrency:
 env:
   GO_VERSION: "1.27"
   NODE_VERSION: "24"
+  HELM_VERSION: v4.3.3
 
 jobs:
   lint:
@@ -111,6 +112,19 @@ jobs:
           name: coverage
           path: cover.out
           retention-days: 14
+
+  chart:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Lint and render the chart
+        run: make chart-lint HELM=helm
 
   web:
     name: Web console
@@ -300,26 +314,20 @@ jobs:
           cluster_name: kap-e2e
       - name: Load images into kind
         run: kind load docker-image "$CONTROLLER_IMG" "$SERVER_IMG" "$SIDECAR_IMG" "$INIT_IMG" "$CONSOLE_IMG" "$MOCKLLM_IMG" --name kap-e2e
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      # This job installs the platform with the Helm chart and the runtime
+      # events job with the kustomize manifests, so both are tested.
       - name: Deploy platform
         run: |
-          make deploy CONTROLLER_IMG="$CONTROLLER_IMG" SERVER_IMG="$SERVER_IMG" SIDECAR_IMG="$SIDECAR_IMG" INIT_IMG="$INIT_IMG" CONSOLE_IMG="$CONSOLE_IMG"
-          kubectl apply -k config/postgres
-          kubectl -n kap-system rollout status deployment/kap-postgres --timeout=180s
           # An OTLP receiver for the trace export tests.
           kubectl create namespace kap-e2e-otlp
           kubectl -n kap-e2e-otlp create deployment otlp-receiver --image="$MOCKLLM_IMG" --port=8080
           kubectl -n kap-e2e-otlp expose deployment otlp-receiver --port=8080
           kubectl -n kap-e2e-otlp rollout status deployment/otlp-receiver --timeout=120s
-          kubectl -n kap-system create configmap kap-otel \
-            --from-literal=OTEL_EXPORTER_OTLP_ENDPOINT=http://otlp-receiver.kap-e2e-otlp.svc:8080
-          # Restarts the server, which then connects to the database, and
-          # signs audit checkpoints often enough for the tests.
-          kubectl -n kap-system patch deployment kap-server --type=json \
-            -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--audit-checkpoint-interval=10s"}]'
-          kubectl -n kap-system rollout status deployment/kap-controller --timeout=180s
-          kubectl -n kap-system rollout status deployment/kap-server --timeout=180s
+          make helm-deploy HELM=helm TAG=e2e HELM_ARGS="--values test/e2e/helm-values.yaml"
           kubectl wait --for=condition=Available apiservice/v1alpha1.records.kap.dev --timeout=120s
-          kubectl -n kap-system rollout status deployment/kap-console --timeout=180s
       - name: Run end-to-end tests
         env:
           KAP_E2E_OTLP_RECEIVER: kap-e2e-otlp/otlp-receiver
@@ -327,6 +335,7 @@ jobs:
       - name: Collect diagnostics
         if: failure()
         run: |
+          helm -n kap-system history kap || true
           kubectl get pods -A -o wide
           kubectl -n kap-system describe deployment kap-controller
           kubectl -n kap-system logs deployment/kap-controller --tail=500

@@ -83,15 +83,18 @@ flowchart LR
 
 ## Quick start
 
-Prerequisites: a Kubernetes 1.33+ cluster and `kubectl`.
+Prerequisites: a Kubernetes 1.33+ cluster, `kubectl` and Helm.
 
-Install the CRDs, the controller and the server from the `main` branch:
+Install the platform with the Helm chart, here with a PostgreSQL instance for
+evaluation:
 
 ```sh
-kubectl apply --server-side -k "https://github.com/MinhQuang02/kube-agent-platform/config/default?ref=main"
-kubectl -n kap-system rollout status deployment/kap-controller
-kubectl -n kap-system rollout status deployment/kap-server
+helm install kap oci://ghcr.io/minhquang02/charts/kap --version <version> \
+  --namespace kap-system --create-namespace --set postgres.enabled=true --wait
 ```
+
+The kustomize manifests in [`config/default`](config/default) install the same
+platform without Helm.
 
 Run a minimal task agent and watch its task complete:
 
