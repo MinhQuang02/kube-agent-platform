@@ -157,7 +157,14 @@ Every component also accepts `resources`, `nodeSelector`, `tolerations`,
 ## Upgrade
 
 `helm upgrade` updates the CRDs together with the platform, unless
-`crds.install=false`. The certificates and keys that the controller generates,
+`crds.install=false`. With `crds.install=false`, apply the `crds.yaml` manifest
+attached to the release before upgrading the chart:
+
+```sh
+kubectl apply --server-side -f https://github.com/MinhQuang02/kube-agent-platform/releases/download/v0.1.0/crds.yaml
+```
+
+The certificates and keys that the controller generates,
 the serving certificate, the console's session key and the audit signing key,
 are kept across upgrades.
 
