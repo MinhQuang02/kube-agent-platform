@@ -103,8 +103,9 @@ func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request) {
 	target.Path = prov.BaseURL.Path + "/" + strings.TrimPrefix(r.PathValue("path"), "/")
 	target.RawQuery = r.URL.RawQuery
 	rp := &httputil.ReverseProxy{
-		Transport:     p.transport,
-		FlushInterval: -1,
+		Transport: p.transport,
+		// Event streams and responses of unknown length are flushed as they
+		// arrive; other responses are written at once.
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL = &target
 			pr.Out.Host = target.Host

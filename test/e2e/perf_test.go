@@ -25,6 +25,7 @@ type loadResult struct {
 	Phase          string       `json:"phase"`
 	Requests       int          `json:"requests"`
 	Errors         int64        `json:"errors"`
+	Concurrency    int          `json:"concurrency"`
 	RequestsPerSec float64      `json:"requestsPerSecond"`
 	Latency        percentiles  `json:"latencyMs"`
 	TTFT           *percentiles `json:"ttftMs"`
@@ -38,8 +39,9 @@ type percentiles struct {
 const maxIdleSidecarMemory = 64 << 20
 
 // TestSidecarOverhead measures the latency that the sidecar adds to model
-// calls, by sending the same load to the mock model server from an ungoverned
-// pod and from a governed task, and the sidecar's memory. It runs only if
+// calls, by sending the same requests to the mock model server from an
+// ungoverned pod and from a governed task, one at a time, its throughput with
+// concurrent requests, and the sidecar's memory. It runs only if
 // KAP_E2E_PERF is set, and writes a Markdown report to KAP_E2E_PERF_REPORT
 // if that is set.
 func TestSidecarOverhead(t *testing.T) {
@@ -49,7 +51,7 @@ func TestSidecarOverhead(t *testing.T) {
 	ns := namespace(t)
 	ctx := context.Background()
 	baseURL := deployMockLLM(t, ns, corev1.EnvVar{Name: "QUIET", Value: "1"})
-	load := []string{"--requests=2000", "--warmup=200", "--concurrency=8"}
+	load := []string{"--requests=2000", "--warmup=200", "--concurrency=1", "--load-concurrency=8"}
 
 	// The baseline calls the model server directly.
 	baseline := &corev1.Pod{
@@ -168,7 +170,7 @@ func loadResults(t *testing.T, ns, pod, container string) []loadResult {
 					results = append(results, r)
 				}
 			}
-			if len(results) != 2 {
+			if len(results) != 3 {
 				t.Fatalf("load generator output:\n%s", logs)
 			}
 			return results
@@ -256,20 +258,29 @@ func sidecarWorkingSet(ctx context.Context, pod *corev1.Pod) (uint64, error) {
 
 func overheadReport(direct, governed []loadResult, idle, peak uint64) string {
 	var b strings.Builder
-	b.WriteString("| Phase | Metric | Direct (ms) | Through the sidecar (ms) | Overhead (ms) |\n")
+	b.WriteString("| Request | Metric | Direct (ms) | Through the sidecar (ms) | Overhead (ms) |\n")
 	b.WriteString("|---|---|---|---|---|\n")
 	row := func(phase, metric string, d, g float64) {
 		fmt.Fprintf(&b, "| %s | %s | %.2f | %.2f | %.2f |\n", phase, metric, d, g, g-d)
 	}
 	for i := range direct {
 		d, g := direct[i], governed[i]
+		if d.Phase == "load" {
+			continue
+		}
 		row(d.Phase, "latency p50", d.Latency.P50, g.Latency.P50)
 		row(d.Phase, "latency p99", d.Latency.P99, g.Latency.P99)
 		if d.TTFT != nil && g.TTFT != nil {
 			row(d.Phase, "time to first event p50", d.TTFT.P50, g.TTFT.P50)
 			row(d.Phase, "time to first event p99", d.TTFT.P99, g.TTFT.P99)
 		}
-		fmt.Fprintf(&b, "| %s | throughput (requests/s) | %.0f | %.0f | |\n", d.Phase, d.RequestsPerSec, g.RequestsPerSec)
+	}
+	for i := range direct {
+		if d, g := direct[i], governed[i]; d.Phase == "load" {
+			fmt.Fprintf(&b, "\nWith %d concurrent unary requests: %.0f requests/s directly and %.0f through the sidecar; "+
+				"latency p99 %.2f ms directly and %.2f ms through the sidecar.\n",
+				d.Concurrency, d.RequestsPerSec, g.RequestsPerSec, d.Latency.P99, g.Latency.P99)
+		}
 	}
 	fmt.Fprintf(&b, "\nSidecar working set: %.1f MiB idle, %.1f MiB peak under load.\n",
 		float64(idle)/(1<<20), float64(peak)/(1<<20))
