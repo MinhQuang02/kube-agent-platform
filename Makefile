@@ -219,10 +219,11 @@ define restore-images
 endef
 
 .PHONY: build-installer
-build-installer: manifests kustomize ## Render the install manifests into dist/: install.yaml and the optional tetragon.yaml and dashboards.yaml.
+build-installer: manifests kustomize ## Render the install manifests into dist/: install.yaml, crds.yaml and the optional tetragon.yaml and dashboards.yaml.
 	mkdir -p dist
 	$(set-images)
 	$(KUSTOMIZE) build config/default > dist/install.yaml
+	$(KUSTOMIZE) build config/crd > dist/crds.yaml
 	$(KUSTOMIZE) build config/tetragon > dist/tetragon.yaml
 	$(KUSTOMIZE) build config/grafana > dist/dashboards.yaml
 	$(restore-images)

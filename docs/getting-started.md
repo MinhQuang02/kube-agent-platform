@@ -23,24 +23,27 @@ web console with the Helm chart, together with a PostgreSQL instance that
 records runs:
 
 ```sh
-helm install kap oci://ghcr.io/minhquang02/charts/kap --version <version> \
+helm install kap oci://ghcr.io/minhquang02/charts/kap --version 0.1.0 \
   --namespace kap-system --create-namespace --set postgres.enabled=true --wait
 ```
 
 The [Helm chart reference](reference/helm.md) describes production settings,
 such as an external database, monitoring and exposing the console.
 
-Without Helm, apply the kustomize manifests of the `main` branch:
+Without Helm, apply the install manifest of the release, which includes no
+database; add one as described in the
+[records API reference](reference/api.md#recording-runs):
 
 ```sh
-kubectl apply --server-side -k "https://github.com/MinhQuang02/kube-agent-platform/config/default?ref=main"
+kubectl apply --server-side -f https://github.com/MinhQuang02/kube-agent-platform/releases/download/v0.1.0/install.yaml
 kubectl -n kap-system rollout status deployment/kap-controller
 kubectl -n kap-system rollout status deployment/kap-server
 kubectl -n kap-system rollout status deployment/kap-console
 ```
 
 Server-side apply is required because the CRDs are larger than the annotation
-size limit of client-side apply.
+size limit of client-side apply. The kustomize manifests of the `main` branch,
+`config/default`, install the images of the latest commit in the same way.
 
 To build and run the platform from a local checkout instead:
 
