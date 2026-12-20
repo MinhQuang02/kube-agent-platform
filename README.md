@@ -157,6 +157,8 @@ spec:
 - [Concepts](docs/concepts.md)
 - [Architecture](docs/architecture.md)
 - [Threat model](docs/security/threat-model.md)
+- [Operations runbook](docs/operations/runbook.md)
+- [Performance](docs/performance.md)
 - [Policy reference](docs/reference/policy.md)
 - [Web console reference](docs/reference/console.md)
 - [Architecture decision records](docs/adr/README.md)

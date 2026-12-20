@@ -37,6 +37,7 @@ Run `make help` to list all targets. The most common ones are:
 | `make kind-create kind-load helm-deploy` | Run the platform in a local kind cluster with the Helm chart |
 | `make chart-lint` | Lint the Helm chart and render it with each values file in `charts/kap/ci` |
 | `make test-e2e` | Run end-to-end tests against the current kubectl context |
+| `make test-perf` | Measure the sidecar's latency and memory overhead against the current kubectl context |
 | `make web-test` | Lint, type-check and unit test the web console |
 | `make web` | Build the web console into `web/dist`, where the console binary embeds it |
 

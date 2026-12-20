@@ -39,8 +39,9 @@ func mockLLMImage() string {
 }
 
 // deployMockLLM runs an OpenAI-compatible server that only accepts the
-// provider key, and returns its base URL.
-func deployMockLLM(t *testing.T, ns string) string {
+// provider key, with additional environment variables, and returns its base
+// URL.
+func deployMockLLM(t *testing.T, ns string, env ...corev1.EnvVar) string {
 	t.Helper()
 	ctx := context.Background()
 	labels := map[string]string{"app": "mockllm"}
@@ -54,7 +55,7 @@ func deployMockLLM(t *testing.T, ns string) string {
 					Name:            "mockllm",
 					Image:           mockLLMImage(),
 					ImagePullPolicy: corev1.PullIfNotPresent,
-					Env:             []corev1.EnvVar{{Name: "EXPECTED_API_KEY", Value: providerKey}},
+					Env:             append([]corev1.EnvVar{{Name: "EXPECTED_API_KEY", Value: providerKey}}, env...),
 					Ports:           []corev1.ContainerPort{{ContainerPort: 8080}},
 					ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{
 						HTTPGet: &corev1.HTTPGetAction{Path: "/healthz", Port: intstr.FromInt32(8080)},

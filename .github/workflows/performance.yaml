@@ -1,0 +1,96 @@
+name: Performance
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 4 * * 0"
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.27"
+  HELM_VERSION: v4.3.3
+
+jobs:
+  overhead:
+    name: Sidecar overhead
+    runs-on: ubuntu-latest
+    env:
+      CONTROLLER_IMG: ghcr.io/minhquang02/kap-controller:e2e
+      SERVER_IMG: ghcr.io/minhquang02/kap-server:e2e
+      SIDECAR_IMG: ghcr.io/minhquang02/kap-sidecar:e2e
+      INIT_IMG: ghcr.io/minhquang02/kap-init:e2e
+      MOCKLLM_IMG: ghcr.io/minhquang02/kap-mockllm:e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build controller image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-args: BINARY=controller
+          tags: ${{ env.CONTROLLER_IMG }}
+          load: true
+          cache-from: type=gha,scope=controller
+      - name: Build server image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-args: BINARY=server
+          tags: ${{ env.SERVER_IMG }}
+          load: true
+          cache-from: type=gha,scope=server
+      - name: Build sidecar image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-args: BINARY=sidecar
+          tags: ${{ env.SIDECAR_IMG }}
+          load: true
+          cache-from: type=gha,scope=sidecar
+      - name: Build init image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: init
+          build-args: BINARY=init
+          tags: ${{ env.INIT_IMG }}
+          load: true
+          cache-from: type=gha,scope=init
+      - name: Build mock model server image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: test/e2e/mockllm/Dockerfile
+          tags: ${{ env.MOCKLLM_IMG }}
+          load: true
+      - name: Create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: kap-perf
+      - name: Load images into kind
+        run: kind load docker-image "$CONTROLLER_IMG" "$SERVER_IMG" "$SIDECAR_IMG" "$INIT_IMG" "$MOCKLLM_IMG" --name kap-perf
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Deploy platform
+        run: make helm-deploy HELM=helm TAG=e2e HELM_ARGS="--set postgres.enabled=true --set console.enabled=false"
+      - name: Measure
+        env:
+          KAP_E2E_PERF: "1"
+          KAP_E2E_PERF_REPORT: ${{ runner.temp }}/perf-report.md
+        run: go test ./test/e2e/... -tags e2e -v -count=1 -timeout 30m -run TestSidecarOverhead
+      - name: Publish report
+        if: always()
+        env:
+          REPORT: ${{ runner.temp }}/perf-report.md
+        run: |
+          if [ -f "$REPORT" ]; then
+            { echo "## Sidecar overhead"; echo; cat "$REPORT"; } >> "$GITHUB_STEP_SUMMARY"
+          fi

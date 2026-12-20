@@ -16,6 +16,11 @@
 - [kubectl plugin reference](reference/kubectl-plugin.md): installation and commands of `kubectl kap`
 - [Web console reference](reference/console.md): pages, access, authentication, permissions and security of the console
 
+## Operators
+
+- [Operations runbook](operations/runbook.md): failure modes, incident response, alerts, upgrades, keys and certificates
+- [Performance](performance.md): latency and memory overhead of the sidecar, and how to measure it
+
 ## Architecture
 
 - [Architecture overview](architecture.md): components, data plane, runs and security model

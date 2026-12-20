@@ -5,6 +5,7 @@
 !cmd/
 !internal/
 !test/e2e/mockllm/
+!test/e2e/loadgen/
 !web/
 web/node_modules/
 web/dist/
