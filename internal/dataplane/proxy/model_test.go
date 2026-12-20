@@ -12,6 +12,7 @@ import (
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
@@ -140,7 +141,7 @@ func TestModelCallAnthropicCredential(t *testing.T) {
 	if got.Header.Get("Anthropic-Version") != "2023-06-01" {
 		t.Error("provider headers were not forwarded")
 	}
-	if step := rec.last(t); step.Usage == nil || step.Usage.InputTokens != 10 || step.Usage.OutputTokens != 5 || step.Usage.CostMicros != 0 {
+	if step := rec.lastCall(t); step.Usage == nil || step.Usage.InputTokens != 10 || step.Usage.OutputTokens != 5 || step.Usage.CostMicros != 0 {
 		t.Errorf("usage = %+v", step.Usage)
 	}
 }
@@ -275,8 +276,16 @@ func TestListModelsFiltered(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "gpt-5-mini") || strings.Contains(w.Body.String(), "gpt-4o") {
 		t.Errorf("model list = %s", w.Body)
 	}
-	if step := rec.last(t); !step.Decision.Allowed || step.Usage != nil {
+	steps := rec.all()
+	if len(steps) != 2 {
+		t.Fatalf("steps = %+v", steps)
+	}
+	if step := steps[0]; !step.Decision.Allowed || step.Usage != nil {
 		t.Errorf("step = %+v", step)
+	}
+	// A call outside any run is a run of its own, which ends with the call.
+	if ended := steps[1]; ended.Kind != event.KindRunEnded || ended.RunID != steps[0].RunID || !strings.HasPrefix(ended.RunID, "req-") {
+		t.Errorf("run end = %+v", ended)
 	}
 	if p.Tracker().Len() != 0 {
 		t.Error("ephemeral run was not ended")

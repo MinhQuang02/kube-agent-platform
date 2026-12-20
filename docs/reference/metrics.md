@@ -38,7 +38,7 @@ All agent metrics carry the `namespace` and `agent` labels.
 | `kap_model_cost_dollars_total` | Counter | `provider`, `model` | Cost of model calls in US dollars, computed from the ModelProvider's pricing. |
 | `kap_tool_call_errors_total` | Counter | `server`, `tool` | Tool calls whose result reported an error. |
 | `kap_step_errors_total` | Counter | `kind` | Allowed model and tool calls that failed upstream with a 5xx status or a connection failure. |
-| `kap_runs_completed_total` | Counter | | Completed runs that made at least one governed request. |
+| `kap_runs_completed_total` | Counter | | Completed runs that made at least one governed request, allowed or denied. |
 | `kap_run_cost_dollars` | Histogram | | Cost of completed runs in US dollars. |
 | `kap_run_steps` | Histogram | | Number of steps of completed runs. |
 | `kap_agent_last_event_timestamp_seconds` | Gauge | | Time of the most recent step event of the agent. |

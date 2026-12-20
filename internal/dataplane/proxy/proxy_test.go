@@ -43,6 +43,20 @@ func (r *stepRecorder) last(t *testing.T) event.Step {
 	return steps[len(steps)-1]
 }
 
+// lastCall returns the last step that is not the end of a run: calls outside
+// a run are runs of their own, which end right after the call.
+func (r *stepRecorder) lastCall(t *testing.T) event.Step {
+	t.Helper()
+	steps := r.all()
+	for i := len(steps) - 1; i >= 0; i-- {
+		if steps[i].Kind != event.KindRunEnded {
+			return steps[i]
+		}
+	}
+	t.Fatal("no call was recorded")
+	return event.Step{}
+}
+
 // upstream is a fake model provider or tool server that records the requests
 // it receives.
 type upstream struct {

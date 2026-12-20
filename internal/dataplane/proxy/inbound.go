@@ -119,7 +119,7 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 }
 
 // EndRun ends a run and emits a RunEnded step if the run made any governed
-// request.
+// request, allowed or denied.
 func (p *Proxy) EndRun(id string) {
 	if usage, ok := p.tracker.End(id); ok {
 		p.emitRunEnded(id, usage)
@@ -135,7 +135,7 @@ func (p *Proxy) ExpireRuns(idle time.Duration) {
 
 func (p *Proxy) emitRunEnded(id string, usage run.Usage) {
 	s := p.cfg.Load()
-	if s == nil || usage.Steps == 0 {
+	if s == nil || usage.Requests == 0 {
 		return
 	}
 	now := p.now()
