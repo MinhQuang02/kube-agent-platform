@@ -76,7 +76,19 @@ const (
 
 	// SourceBudget means an AgentBudget is exhausted or could not be checked.
 	SourceBudget Source = "Budget"
+
+	// SourceApproval means the request requires the approval of a reviewer,
+	// or was not approved.
+	SourceApproval Source = "Approval"
 )
+
+// RuleRef identifies a guardrail rule.
+type RuleRef struct {
+	// Policy is the "<namespace>/<name>" of the AgentPolicy.
+	Policy string `json:"policy"`
+	// Rule is the name of the rule.
+	Rule string `json:"rule"`
+}
 
 // RuleMatch records a guardrail rule that matched a request.
 type RuleMatch struct {
@@ -108,4 +120,8 @@ type Decision struct {
 	// Matches lists every guardrail rule that matched, including Audit rules and
 	// rules of DryRun policies.
 	Matches []RuleMatch
+	// Approval lists the enforced RequireApproval rules that matched a tool
+	// call that no rule denied. The call is not allowed until a reviewer
+	// approves it; Source is SourceApproval.
+	Approval []RuleRef
 }

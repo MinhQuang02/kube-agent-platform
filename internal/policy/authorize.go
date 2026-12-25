@@ -12,14 +12,18 @@ import (
 //
 // The request must first be granted by the capabilities. Then every rule of
 // every policy is evaluated: the request is denied if any rule with the Deny
-// action of an enforced policy matches. All matching rules are reported in the
-// decision, so that Audit rules and DryRun policies can be recorded.
+// action of an enforced policy matches, and otherwise requires approval if
+// any rule with the RequireApproval action of an enforced policy matches. All
+// matching rules are reported in the decision, so that Audit rules and DryRun
+// policies can be recorded.
 func Authorize(caps *Capabilities, policies []*CompiledPolicy, in Input) Decision {
 	if ok, reason := caps.Check(in.Request); !ok {
 		return Decision{Source: SourceCapability, Reason: reason}
 	}
 
 	d := Decision{Allowed: true}
+	var approval []*CompiledRule
+	var approvalPolicies []string
 	var vars map[string]any
 	for _, p := range policies {
 		for i := range p.Rules {
@@ -40,16 +44,45 @@ func Authorize(caps *Capabilities, policies []*CompiledPolicy, in Input) Decisio
 				}
 			}
 			d.Matches = append(d.Matches, m)
-			if d.Allowed && r.Action == kapv1alpha1.RuleActionDeny && !p.DryRun {
-				d.Allowed = false
-				d.Source = SourcePolicy
-				d.Policy = p.Key
-				d.Rule = r.Name
-				d.Reason = denialReason(p.Key, r, m.Error)
+			if !d.Allowed || p.DryRun {
+				continue
+			}
+			switch {
+			case r.Action == kapv1alpha1.RuleActionDeny:
+				d.deny(p.Key, r, denialReason(p.Key, r, m.Error))
+			case r.Action == kapv1alpha1.RuleActionRequireApproval && in.Request.Operation != kapv1alpha1.OperationToolCall:
+				// Only tool calls can be held; any other request that such a
+				// rule matches is denied rather than allowed.
+				d.deny(p.Key, r, fmt.Sprintf("policy %s rule %q requires approval, which applies to tool calls only", p.Key, r.Name))
+			case r.Action == kapv1alpha1.RuleActionRequireApproval:
+				approval = append(approval, r)
+				approvalPolicies = append(approvalPolicies, p.Key)
 			}
 		}
 	}
+	if d.Allowed && len(approval) > 0 {
+		d.deny(approvalPolicies[0], approval[0], approvalReason(approvalPolicies[0], approval[0]))
+		d.Source = SourceApproval
+		for i, r := range approval {
+			d.Approval = append(d.Approval, RuleRef{Policy: approvalPolicies[i], Rule: r.Name})
+		}
+	}
 	return d
+}
+
+func (d *Decision) deny(policyKey string, r *CompiledRule, reason string) {
+	d.Allowed = false
+	d.Source = SourcePolicy
+	d.Policy = policyKey
+	d.Rule = r.Name
+	d.Reason = reason
+}
+
+func approvalReason(policyKey string, r *CompiledRule) string {
+	if r.Message != "" {
+		return r.Message
+	}
+	return fmt.Sprintf("policy %s rule %q requires approval", policyKey, r.Name)
 }
 
 func evalCondition(r *CompiledRule, vars map[string]any) (bool, error) {
