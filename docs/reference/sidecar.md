@@ -53,6 +53,28 @@ expire. When no token can be obtained, the sidecar answers with status `503`,
 a JSON-RPC error and `X-Kap-Error: kap_identity_unavailable`, without
 contacting the tool server.
 
+### Held tool calls
+
+A `tools/call` request that an enforced `RequireApproval` rule matches is held
+until a reviewer decides it; see [Approvals](../concepts.md#approvals). The
+sidecar requests the approval from the server, then:
+
+- if the agent accepts `text/event-stream`, answers with an event stream at
+  once: a `: waiting for approval <id>` comment every 15 seconds keeps the
+  request alive, and, when the request carries `_meta.progressToken`, a
+  `notifications/progress` message accompanies each comment. The
+  `X-Kap-Approval` response header carries the approval ID. The tool result,
+  or the denial, is the last event of the stream;
+- otherwise, holds the request without a response until the decision.
+
+An approved call is forwarded to the tool server once it passes the run's
+limits. A call that is denied, expires or is canceled is answered with a tool
+result with `isError: true` and the reason. The sidecar cancels a pending
+approval when the call's run is stopped or the agent is suspended,
+quarantined or locked down. When the agent closes a held request, the approval
+stays pending: a retry of the same call in the same run waits on the same
+approval, and proceeds at once if it was approved meanwhile.
+
 ## Run attribution
 
 Each model call, tool call and egress connection belongs to a run:
@@ -94,6 +116,7 @@ started in `runUsage.startedAt`.
 |---|---|---|---|---|
 | Capability, guardrail or agent state | `403` in the provider's error format | Tool result with `isError: true` | `403` | Connection closed |
 | Run limit or stopped run | `403` in the provider's error format | Tool result with `isError: true` | `403` | Connection closed |
+| Approval denied, expired, canceled or unavailable | — | Tool result with `isError: true` | — | — |
 | Budget exhausted or not verifiable | `429` in the provider's error format | — | — | — |
 | Malformed request | `400` | JSON-RPC error | — | — |
 | Upstream unreachable | `502` | JSON-RPC error | `502` | Connection closed |
@@ -109,6 +132,7 @@ The `X-Kap-Error` response header identifies the cause:
 | `kap_bad_request` | The request could not be parsed or targets an unsupported endpoint. |
 | `kap_upstream_error` | The upstream server could not be reached. |
 | `kap_identity_unavailable` | No identity token could be obtained for a tool server that receives identity tokens. |
+| `kap_not_approved` | A tool call that requires approval was denied by a reviewer, expired, was canceled, or could not be submitted for approval. Held calls answered with an event stream carry no header. |
 
 ## Egress authorization
 

@@ -212,3 +212,27 @@ func TestResultObserverMissingResponse(t *testing.T) {
 		t.Fatalf("outcome = %+v", out)
 	}
 }
+
+func TestToolCallRawArgumentsAndProgressToken(t *testing.T) {
+	msgs, _, err := ParseRequest([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"refund",` +
+		`"arguments":{"amount":12345678901234567890},"_meta":{"progressToken":"p-1"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, err := ToolCalls(msgs)
+	if err != nil || len(calls) != 1 {
+		t.Fatalf("ToolCalls() = %+v, %v", calls, err)
+	}
+	if c := calls[0]; string(c.RawArguments) != `{"amount":12345678901234567890}` || string(c.ProgressToken) != `"p-1"` {
+		t.Errorf("call = %+v", c)
+	}
+	msgs, _, _ = ParseRequest([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":null}}`))
+	if calls, _ := ToolCalls(msgs); calls[0].RawArguments != nil || calls[0].ProgressToken != nil {
+		t.Errorf("call without arguments = %+v", calls[0])
+	}
+	var n map[string]any
+	if err := json.Unmarshal(ProgressNotification(json.RawMessage(`7`), 2, "waiting"), &n); err != nil ||
+		n["method"] != "notifications/progress" || n["params"].(map[string]any)["progressToken"] != 7.0 {
+		t.Errorf("ProgressNotification() = %v, %v", n, err)
+	}
+}

@@ -84,6 +84,15 @@ spec:
               the sidecar's user and is exempt from traffic redirection. The sidecar denies every further request of
               the pod and, unless the server runs with --quarantine-on-bypass=false, the agent is quarantined.
               Inspect the agent's events and the pod's images before releasing the quarantine.
+        - alert: KapApprovalsExpiring
+          expr: sum by (namespace, agent) (increase(kap_approval_decisions_total{state="Expired"}[1h])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "Tool calls of agent {{ $labels.namespace }}/{{ $labels.agent }} expired without a decision"
+            description: >-
+              {{ $value | humanize }} approval requests expired in the last hour, so the agent's held tool calls
+              were denied. Check that reviewers are notified of pending approvals, or lengthen approval.timeout.
         - alert: KapServerDown
           expr: absent(up{job="kap-server-metrics"} == 1)
           for: 5m

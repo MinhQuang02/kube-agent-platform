@@ -61,6 +61,9 @@ type Options struct {
 	// server. Without it, requests to tool servers that receive identity
 	// tokens fail.
 	IdentityTokens proxy.IdentityTokens
+	// Approvals obtains approvals of held tool calls from the server.
+	// Without it, tool calls that require approval are denied.
+	Approvals proxy.Approvals
 }
 
 // Source delivers configuration bundles to the sidecar. Run calls apply with
@@ -105,7 +108,7 @@ func New(o Options) (*Sidecar, error) {
 		compiler: compiler,
 		log:      o.Logger,
 		proxy: proxy.New(proxy.Options{Identity: o.Identity, Sink: o.Sink, Logger: o.Logger,
-			Budgets: budgetsOrNil(o.Budgets), IdentityTokens: o.IdentityTokens}),
+			Budgets: budgetsOrNil(o.Budgets), IdentityTokens: o.IdentityTokens, Approvals: o.Approvals}),
 	}, nil
 }
 

@@ -65,6 +65,9 @@ type Options struct {
 	// servers. Without it, requests to tool servers that receive identity
 	// tokens fail.
 	IdentityTokens IdentityTokens
+	// Approvals obtains the approval of tool calls that RequireApproval
+	// rules hold. Without it, such calls are denied.
+	Approvals Approvals
 }
 
 // IdentityTokens obtains identity tokens for tool servers.
@@ -91,6 +94,7 @@ type Proxy struct {
 	activeRun func() string
 	budgets   Budgets
 	tokens    IdentityTokens
+	approvals Approvals
 	now       func() time.Time
 
 	cfg              atomic.Pointer[config.Snapshot]
@@ -111,6 +115,7 @@ func New(o Options) *Proxy {
 		activeRun: o.ActiveRun,
 		budgets:   o.Budgets,
 		tokens:    o.IdentityTokens,
+		approvals: o.Approvals,
 		now:       time.Now,
 		tracker:   run.NewTracker(run.Limits{}),
 	}

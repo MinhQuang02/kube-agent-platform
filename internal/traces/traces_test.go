@@ -33,6 +33,7 @@ func runSteps(traceParent string) []event.Step {
 	tool.ID, tool.Kind, tool.Time, tool.DurationMS = "s2", event.KindToolCall, t0.Add(time.Second), 0
 	tool.Server, tool.Tool = "tickets", "close_ticket"
 	tool.Decision = event.Decision{Source: policy.SourcePolicy, Policy: "ticket-safety", Rule: "no-bulk-close", Reason: "bulk close requires review"}
+	tool.Approval = &event.Approval{ID: "ap-1", State: "Denied", Reviewer: "alice", WaitMS: 42000}
 	egress.ID, egress.Kind, egress.Time, egress.DurationMS = "s3", event.KindEgress, t0.Add(1200*time.Millisecond), 30
 	egress.Host, egress.Port, egress.Decision = "pypi.org", 443, event.Decision{Allowed: true}
 	ended.ID, ended.Kind, ended.Time = "s4", event.KindRunEnded, t0.Add(2*time.Second)
@@ -87,7 +88,9 @@ func TestConvertRun(t *testing.T) {
 	if tool.Name() != "execute_tool close_ticket" || tool.Status().Code != codes.Error || tool.Status().Description != "bulk close requires review" ||
 		ta["gen_ai.tool.name"].AsString() != "close_ticket" || ta["kap.decision.allowed"].AsBool() ||
 		ta["kap.decision.source"].AsString() != "Policy" || ta["kap.policy.rule"].AsString() != "no-bulk-close" ||
-		ta["error.type"].AsString() != "kap.denied" {
+		ta["error.type"].AsString() != "kap.denied" || ta["kap.approval.id"].AsString() != "ap-1" ||
+		ta["kap.approval.state"].AsString() != "Denied" || ta["kap.approval.reviewer"].AsString() != "alice" ||
+		ta["kap.approval.wait_ms"].AsInt64() != 42000 {
 		t.Errorf("tool span = %s %v %v", tool.Name(), tool.Status(), ta)
 	}
 

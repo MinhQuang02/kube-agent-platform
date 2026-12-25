@@ -96,6 +96,9 @@ func run() error {
 			return err
 		}
 		o.IdentityTokens = tokens
+		if o.Approvals, err = sidecar.NewApprovalClient(serverURL, tokenFile, ca); err != nil {
+			return err
+		}
 		if sendEvents {
 			var err error
 			sink, err = sidecar.NewServerSink(sidecar.ServerSinkOptions{URL: serverURL, TokenFile: tokenFile, CA: ca, Logger: log})

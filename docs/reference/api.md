@@ -33,6 +33,8 @@ configured with ordinary RBAC rules on the resources of the
 | Export an audit chain | `get` on `agents/audit` for the agent | `edit`, `admin` |
 | List or read agent summaries | `list` or `get` on `agentsummaries` | `view`, `edit`, `admin` |
 | List or read access graphs | `list` or `get` on `agentaccesses` | `edit`, `admin` |
+| List or read approvals | `list` or `get` on `approvals` | `view`, `edit`, `admin`, `kap-approval-reviewer` |
+| Approve or deny a held tool call | `update` on `approvals/approval` | `admin`, `kap-approval-reviewer` |
 
 To grant access to the runs of one agent only:
 
@@ -307,6 +309,53 @@ time are the agent's.
 Grants are an upper bound: guardrail policies may deny requests that grants
 allow. RBAC permissions apply only when the pods mount a service account token.
 
+### Approval
+
+A tool call held by a `RequireApproval` rule. Its name is the approval ID.
+
+```yaml
+apiVersion: records.kap.dev/v1alpha1
+kind: Approval
+metadata:
+  name: 3f9c2a7b1e0d4c5a
+  namespace: shop
+  labels:
+    kap.dev/agent: support-assistant
+  creationTimestamp: "2026-12-26T09:14:02Z"
+spec:
+  agent: support-assistant
+  run: 7c1e9a0b52d34f61a8e0c3b2
+  pod: support-assistant-6d9f7-x2k4p
+  toolServer: payments
+  tool: refund
+  arguments: {"order": "A-1042", "amount": 250}
+  rules:
+    - policy: finance-guardrails
+      rule: large-refunds
+      message: Refunds over $100 need the approval of the finance team.
+      reviewers:
+        - kind: Group
+          name: finance
+  timeout: 30m0s
+status:
+  state: Approved          # Pending, Approved, Denied, Expired or Canceled
+  expiresAt: "2026-12-26T09:46:40Z"
+  reviewer: alice@example.com
+  reason: Verified with the customer.
+  decidedAt: "2026-12-26T09:16:40Z"
+  usedAt: "2026-12-26T09:16:41Z"
+```
+
+| Field | Description |
+|---|---|
+| `spec.arguments` | The tool call's arguments, recorded regardless of the agent's payload capture mode. Arguments larger than 64 KiB are omitted and `spec.argumentsOmitted` is `true`. |
+| `spec.rules` | The `RequireApproval` rules that matched, with their messages and reviewer restrictions. |
+| `spec.timeout` | The shortest timeout of the rules. |
+| `status.expiresAt` | When a pending approval expires, or when an approved call can no longer be executed. |
+| `status.usedAt` | When the approved call was executed. An approval is used at most once. |
+
+Approvals are removed with the recorded runs after the retention period.
+
 ## Endpoints
 
 Paths are relative to `/apis/records.kap.dev/v1alpha1`.
@@ -490,6 +539,47 @@ kubectl get agentaccesses -A --field-selector reaches.tool=github/delete_reposit
 `labelSelector`, `limit` and `continue` work as for agent summaries; pages
 count the access graphs that match the field selector.
 
+### List, read and decide approvals
+
+```text
+GET /namespaces/{namespace}/approvals
+GET /approvals
+GET /namespaces/{namespace}/approvals/{name}
+PUT /namespaces/{namespace}/approvals/{name}/approval
+```
+
+Lists return an `ApprovalList`, most recently requested first. kubectl lists
+approvals as a table:
+
+```text
+$ kubectl get approvals.records.kap.dev -n shop
+NAME               AGENT               TOOL             STATE      REVIEWER            EXPIRES   AGE
+3f9c2a7b1e0d4c5a   support-assistant   payments/refund  Pending    -                   27m       3m
+91be04d27a6f3c18   support-assistant   payments/refund  Approved   alice@example.com   -         2h
+```
+
+| Query parameter | Description |
+|---|---|
+| `labelSelector` | `kap.dev/agent=<agent>` selects the approvals of one agent. |
+| `fieldSelector` | `status.state=<state>` selects approvals in one state. |
+| `limit`, `continue` | Page through the list, as for runs. |
+
+A reviewer decides a pending approval with a `PUT` to its `approval`
+subresource, whose body is the approval with `status.state` set to `Approved`
+or `Denied` and an optional `status.reason` of up to 1024 bytes; other fields
+are ignored. The response is the decided approval:
+
+```sh
+kubectl replace --raw /apis/records.kap.dev/v1alpha1/namespaces/shop/approvals/3f9c2a7b1e0d4c5a/approval -f - <<'JSON'
+{"apiVersion": "records.kap.dev/v1alpha1", "kind": "Approval",
+ "status": {"state": "Approved", "reason": "Verified with the customer."}}
+JSON
+```
+
+The reviewer must also be listed by every matching rule that lists reviewers,
+and may not be the service account of the agent's pod. An approval that is no
+longer pending cannot be decided; the response is `409 Conflict`.
+
 ### Errors
 
 Errors are returned as Kubernetes `Status` objects:
@@ -498,10 +588,12 @@ Errors are returned as Kubernetes `Status` objects:
 |---|---|---|
 | `400` | `BadRequest` | Invalid namespace, agent name or query parameter. |
 | `401` | `Unauthorized` | The request did not come through the Kubernetes API server. |
-| `403` | `Forbidden` | The user lacks the required permission. |
-| `404` | `NotFound` | The run is not recorded, or the agent does not exist. |
-| `405` | `MethodNotAllowed` | The API is read-only and does not support watches. |
+| `403` | `Forbidden` | The user lacks the required permission, or may not decide the approval. |
+| `404` | `NotFound` | The run or approval is not recorded, or the agent does not exist. |
+| `405` | `MethodNotAllowed` | The method is not supported: the API serves reads and approval decisions only, and no watches. |
+| `409` | `Conflict` | The approval is no longer pending. |
 | `410` | `Expired` | The `continue` token is invalid; restart the list. |
+| `422` | `Invalid` | The decision's state is not `Approved` or `Denied`, or its reason is too long. |
 | `503` | `ServiceUnavailable` | Recording is not configured, or the database or the Kubernetes API is unavailable. |
 
 ## Recording runs

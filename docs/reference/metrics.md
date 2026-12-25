@@ -61,6 +61,22 @@ per-agent budgets.
 
 Every server replica exposes the same values, so aggregate them with `max`.
 
+## Approval metrics
+
+When the server is connected to a database, it reports the tool calls held for
+[approval](policy.md#approvals):
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `kap_approval_requests_total` | Counter | `namespace`, `agent` | Tool calls held for approval; retries that join a request are not counted. |
+| `kap_approval_decisions_total` | Counter | `namespace`, `agent`, `state` | Outcomes of approval requests: `Approved`, `Denied`, `Expired` or `Canceled`. |
+| `kap_approval_wait_seconds` | Histogram | `state` | Time from the request of an approval to its outcome. |
+| `kap_approvals_pending` | Gauge | `namespace`, `agent` | Tool calls awaiting a decision. |
+
+Counters and the histogram are counted by the replica that recorded each
+event, so aggregate them with `sum`; every replica exposes the same pending
+counts, so aggregate those with `max`.
+
 ## Isolation metrics
 
 The server counts reports of sidecars that detected a container of their pod
@@ -148,6 +164,7 @@ kubectl apply -k config/prometheus
 | `KapAgentRunLimitsExceeded` | More than five requests of an agent are denied by run limits within 15 minutes. |
 | `KapBudgetNearlyExhausted` | A budget's usage exceeds 90% of its limit in the current period. |
 | `KapSidecarBypassDetected` | A sidecar reported traffic around it within the last ten minutes. |
+| `KapApprovalsExpiring` | An approval request of an agent expired without a decision within the last hour. |
 | `KapServerDown` | No server instance has been scraped successfully for five minutes. |
 
 Adjust the thresholds to your agents by copying the rule file, or declare
