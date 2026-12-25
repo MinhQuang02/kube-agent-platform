@@ -209,7 +209,7 @@ func (a *RecordsAPI) decideApproval(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "the decision could not be recorded")
 		return
 	}
-	a.log().Info("approval decided", "namespace", ns, "approval", name, "agent", decided.Agent, "state", decided.State, "reviewer", user.Name)
+	a.log().Info("approval decided", "namespace", ns, "approval", name, "agent", decided.Agent, "state", decided.State)
 	a.Approvals.changed(ctx, decided)
 	writeJSON(w, http.StatusOK, toApproval(decided))
 }
