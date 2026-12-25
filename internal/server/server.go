@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
@@ -64,6 +65,9 @@ type Options struct {
 	QuarantineOnBypass bool
 	// Audit exports audit chains; nil if recording is not configured.
 	Audit AuditStore
+	// Approvals records approvals of held tool calls; nil if the server has
+	// no database, in which case held tool calls are denied.
+	Approvals ApprovalStore
 	// Fleet reads the recent activity of agents, and AccessUse their use of
 	// models, tools and hosts; nil if recording is not configured.
 	Fleet     FleetStore
@@ -162,6 +166,25 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 			Issuer: o.Issuer, Logger: o.Logger})
 		(&IssuerHandler{Keys: keys, Issuer: o.Issuer}).Register(mux)
 	}
+	var approvals *Approvals
+	if o.Approvals != nil {
+		approvals = &Approvals{Store: o.Approvals, Reader: mgr.GetClient(), Recorder: mgr.GetEventRecorder(FieldManager), Logger: o.Logger}
+		if o.Metrics != nil {
+			approvals.RegisterMetrics(o.Metrics)
+		}
+		if err := mgr.Add(approvals); err != nil {
+			return nil, err
+		}
+		handler := approvals.SidecarHandler(auth, pods)
+		mux.Handle(approval.Path, handler)
+		mux.Handle(approval.Path+"/", handler)
+	} else {
+		unavailable := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "approvals are not available: the server has no database", http.StatusServiceUnavailable)
+		})
+		mux.Handle(approval.Path, unavailable)
+		mux.Handle(approval.Path+"/", unavailable)
+	}
 	if o.Ledger != nil {
 		status := &BudgetStatus{Client: mgr.GetClient(), Ledger: o.Ledger, Recorder: mgr.GetEventRecorder(FieldManager), Logger: o.Logger}
 		if o.Metrics != nil {
@@ -188,6 +211,7 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 			Fleet:        o.Fleet,
 			AccessUse:    o.AccessUse,
 			AccessPeriod: o.AccessPeriod,
+			Approvals:    approvals,
 			Logger:       o.Logger,
 		}).Register(mux)
 	}

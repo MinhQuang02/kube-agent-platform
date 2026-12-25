@@ -71,6 +71,10 @@ type UserAuthenticator interface {
 //	GET /agentaccesses                                     list agentaccesses
 //	GET /namespaces/{namespace}/agentaccesses              list agentaccesses
 //	GET /namespaces/{namespace}/agentaccesses/{name}       get agentaccesses
+//	GET /approvals                                         list approvals (all namespaces)
+//	GET /namespaces/{namespace}/approvals                  list approvals
+//	GET /namespaces/{namespace}/approvals/{name}           get approvals
+//	PUT /namespaces/{namespace}/approvals/{name}/approval  update approvals/approval
 type RecordsAPI struct {
 	Users  UserAuthenticator
 	Access *AccessAuthorizer
@@ -86,8 +90,10 @@ type RecordsAPI struct {
 	// AccessPeriod is the observation period of access graphs;
 	// DefaultAccessPeriod if zero.
 	AccessPeriod time.Duration
-	Logger       *slog.Logger
-	Now          func() time.Time
+	// Approvals serves approvals; nil if recording is not configured.
+	Approvals *Approvals
+	Logger    *slog.Logger
+	Now       func() time.Time
 }
 
 // Register adds the API's routes to mux.
@@ -110,9 +116,11 @@ func (a *RecordsAPI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+p+"/"+resourceAccesses, a.listAccesses)
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceAccesses, a.listAccesses)
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceAccesses+"/{name}", a.getAccess)
+	a.registerApprovals(mux)
 	mux.HandleFunc(p+"/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			writeStatus(w, http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed, "the records API is read-only")
+			writeStatus(w, http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed,
+				"the records API supports only reads and the decisions of approvals")
 			return
 		}
 		writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound, "the server could not find the requested resource")
@@ -148,6 +156,8 @@ func (a *RecordsAPI) resources(w http.ResponseWriter, _ *http.Request) {
 			{Name: resourceAccesses, SingularName: "agentaccess", Namespaced: true, Kind: "AgentAccess", Verbs: []string{"get", "list"}},
 			{Name: resourceSteps, SingularName: "step", Namespaced: true, Kind: "Step", Verbs: []string{"list"}},
 			{Name: resourceAgents + "/" + subresourceSteps, Namespaced: true, Kind: "StepList", Verbs: []string{"get"}},
+			{Name: resourceApprovals, SingularName: "approval", Namespaced: true, Kind: "Approval", Verbs: []string{"get", "list"}},
+			{Name: resourceApprovals + "/" + subresourceApproval, Namespaced: true, Kind: "Approval", Verbs: []string{"update"}},
 		},
 	})
 }
@@ -170,16 +180,22 @@ func (a *RecordsAPI) now() time.Time {
 // the action described by attrs. It writes the error response and returns
 // false if not.
 func (a *RecordsAPI) authorize(w http.ResponseWriter, r *http.Request, attrs authorizationv1.ResourceAttributes) bool {
+	_, ok := a.authorizeUser(w, r, attrs)
+	return ok
+}
+
+// authorizeUser is authorize that also returns the authenticated user.
+func (a *RecordsAPI) authorizeUser(w http.ResponseWriter, r *http.Request, attrs authorizationv1.ResourceAttributes) (*User, bool) {
 	if attrs.Namespace != "" {
 		if msgs := validation.IsDNS1123Label(attrs.Namespace); len(msgs) > 0 {
 			writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, "invalid namespace: "+strings.Join(msgs, "; "))
-			return false
+			return nil, false
 		}
 	}
 	if attrs.Resource == resourceAgents || ((attrs.Resource == resourceSummaries || attrs.Resource == resourceAccesses) && attrs.Name != "") {
 		if msgs := validation.IsDNS1123Subdomain(attrs.Name); len(msgs) > 0 {
 			writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, "invalid agent name: "+strings.Join(msgs, "; "))
-			return false
+			return nil, false
 		}
 	}
 	user, err := a.Users.Authenticate(r)
@@ -190,20 +206,20 @@ func (a *RecordsAPI) authorize(w http.ResponseWriter, r *http.Request, attrs aut
 			a.log().Error("authenticating API request failed", "error", err)
 			writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "the request could not be authenticated")
 		}
-		return false
+		return nil, false
 	}
 	attrs.Group, attrs.Version = recordsv1alpha1.GroupVersion.Group, recordsv1alpha1.GroupVersion.Version
 	allowed, err := a.Access.Allowed(r.Context(), user, attrs)
 	if err != nil {
 		a.log().Error("authorizing API request failed", "error", err)
 		writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "the request could not be authorized")
-		return false
+		return nil, false
 	}
 	if !allowed {
 		writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden, forbiddenMessage(user, attrs))
-		return false
+		return nil, false
 	}
-	return true
+	return user, true
 }
 
 // forbiddenMessage describes a denied request like the Kubernetes API server.

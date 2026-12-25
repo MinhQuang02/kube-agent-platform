@@ -156,6 +156,7 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		o.Steps = st
 		o.Ledger = st
 		o.Audit = st
+		o.Approvals = st
 		o.Fleet = st
 		o.AccessUse = st
 		o.Checkpoints = st

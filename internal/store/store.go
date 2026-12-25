@@ -305,6 +305,9 @@ func (s *Store) Maintain(ctx context.Context, retention time.Duration) error {
 		if err := pruneAudit(ctx, tx, cutoff); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM kap_approvals WHERE expires_at < $1`, cutoff); err != nil {
+			return err
+		}
 		// Ledgers are kept for a month beyond the retention period, so that
 		// the ledger of a period in progress is never removed.
 		_, err = tx.Exec(ctx, `DELETE FROM kap_budget_ledgers WHERE period_start < $1`, cutoff.AddDate(0, 0, -31))
