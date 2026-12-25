@@ -1,6 +1,7 @@
 import type { RouteObject } from "react-router";
 import { AccessPage } from "@/pages/AccessPage";
 import { AgentPage } from "@/pages/AgentPage";
+import { ApprovalsPage } from "@/pages/ApprovalsPage";
 import { AuditPage } from "@/pages/AuditPage";
 import { BudgetsPage } from "@/pages/BudgetsPage";
 import { FleetPage } from "@/pages/FleetPage";
@@ -20,6 +21,7 @@ export const routes: RouteObject[] = [
       { path: "runs", element: <RunsPage /> },
       { path: "runs/:namespace/:agent/:run", element: <RunPage /> },
       { path: "steps", element: <StepsPage /> },
+      { path: "approvals", element: <ApprovalsPage /> },
       { path: "access", element: <AccessPage /> },
       { path: "policies", element: <PoliciesPage /> },
       { path: "policies/:namespace/:name", element: <PolicyPage /> },

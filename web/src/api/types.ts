@@ -83,12 +83,18 @@ export interface Agent {
   };
 }
 
+export interface Reviewer {
+  kind: "User" | "Group";
+  name: string;
+}
+
 export interface PolicyRule {
   name: string;
-  action: "Deny" | "Audit";
+  action: "Deny" | "Audit" | "RequireApproval";
   match?: { operations?: string[]; models?: string[]; tools?: string[]; hosts?: string[] };
   when?: string;
   message?: string;
+  approval?: { timeout?: string; reviewers?: Reviewer[] };
 }
 
 export interface AgentPolicy {
@@ -170,7 +176,7 @@ export interface RuleMatch {
 
 export interface Decision {
   allowed: boolean;
-  source?: "Capability" | "Policy" | "Limit" | "AgentState" | "Budget";
+  source?: "Capability" | "Policy" | "Limit" | "AgentState" | "Budget" | "Approval";
   reason?: string;
   policy?: string;
   rule?: string;
@@ -202,6 +208,7 @@ export interface Step {
   server?: string;
   tool?: string;
   toolResultError?: boolean;
+  approval?: StepApproval;
   host?: string;
   port?: number;
   process?: {
@@ -221,6 +228,42 @@ export interface Step {
   error?: string;
   request?: unknown;
   response?: unknown;
+}
+
+/** The approval of a tool call that a RequireApproval rule held. */
+export interface StepApproval {
+  id: string;
+  state: ApprovalState;
+  reviewer?: string;
+  reason?: string;
+  waitMs: number;
+}
+
+export type ApprovalState = "Pending" | "Approved" | "Denied" | "Expired" | "Canceled";
+
+export interface Approval {
+  apiVersion?: string;
+  kind?: string;
+  metadata: ObjectMeta;
+  spec: {
+    agent: string;
+    run?: string;
+    pod?: string;
+    toolServer: string;
+    tool: string;
+    arguments?: unknown;
+    argumentsOmitted?: boolean;
+    rules: { policy: string; rule: string; message?: string; reviewers?: Reviewer[] }[];
+    timeout: string;
+  };
+  status: {
+    state: ApprovalState;
+    expiresAt: string;
+    reviewer?: string;
+    reason?: string;
+    decidedAt?: string;
+    usedAt?: string;
+  };
 }
 
 export interface RunSummary {

@@ -10,6 +10,7 @@ import {
   ShieldAlert,
   Sparkles,
   SquareTerminal,
+  UserCheck,
   Wrench,
   XCircle,
 } from "lucide-react";
@@ -49,6 +50,12 @@ export function OutcomeBadge({ step }: { step: Step }) {
       return (
         <Pill icon={CheckCircle2} tone="text-good">
           allowed
+        </Pill>
+      );
+    case "approved":
+      return (
+        <Pill icon={UserCheck} tone="text-good">
+          approved
         </Pill>
       );
     case "denied":

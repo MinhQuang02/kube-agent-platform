@@ -32,7 +32,8 @@ const name = `[a-z0-9]([-a-z0-9.]*[a-z0-9])?`
 
 // routes are the requests the console forwards. They cover the console's own
 // operations only, so a session cannot be used to read secrets, execute
-// commands in pods or change resources other than agents.
+// commands in pods or change resources other than agents and the decisions of
+// approvals.
 var routes = []route{
 	{method: http.MethodGet, path: regexp.MustCompile(`^/api/v1/namespaces(/` + name + `)?$`)},
 	{method: http.MethodGet, path: regexp.MustCompile(`^/api/v1(/namespaces/` + name + `)?/(pods|events)(/` + name + `)?$`)},
@@ -42,6 +43,11 @@ var routes = []route{
 		method:       http.MethodPatch,
 		path:         regexp.MustCompile(`^/apis/kap\.dev/v1alpha1/namespaces/` + name + `/agents/` + name + `$`),
 		contentTypes: []string{"application/merge-patch+json"},
+	},
+	{
+		method:       http.MethodPut,
+		path:         regexp.MustCompile(`^/apis/records\.kap\.dev/v1alpha1/namespaces/` + name + `/approvals/` + name + `/approval$`),
+		contentTypes: []string{"application/json"},
 	},
 	{
 		method:       http.MethodPost,

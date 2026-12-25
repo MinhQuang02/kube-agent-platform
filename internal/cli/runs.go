@@ -319,6 +319,9 @@ func stepDetails(st *event.Step) string {
 	if st.DurationMS > 0 {
 		parts = append(parts, formatOffset(time.Duration(st.DurationMS)*time.Millisecond))
 	}
+	if a := st.Approval; a != nil {
+		parts = append(parts, approvalDetails(a))
+	}
 	if st.ToolResultErr {
 		parts = append(parts, "tool returned an error")
 	}
@@ -326,6 +329,15 @@ func stepDetails(st *event.Step) string {
 		parts = append(parts, st.Error)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// approvalDetails describes the approval of a held tool call.
+func approvalDetails(a *event.Approval) string {
+	d := "approval " + a.ID + " " + strings.ToLower(a.State)
+	if a.Reviewer != "" {
+		d += " by " + a.Reviewer
+	}
+	return d + " after " + formatOffset(time.Duration(a.WaitMS)*time.Millisecond)
 }
 
 func runtimeDetails(st *event.Step) string {
