@@ -1,8 +1,10 @@
 package policy
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -277,5 +279,115 @@ func TestPolicySelector(t *testing.T) {
 	}
 	if p.Selects(map[string]string{"tier": "dev"}) {
 		t.Error("policy should not select dev agent")
+	}
+}
+
+func approvalRule(name string, tools ...string) kapv1alpha1.PolicyRule {
+	return kapv1alpha1.PolicyRule{Name: name, Action: kapv1alpha1.RuleActionRequireApproval,
+		Match: kapv1alpha1.RuleMatch{Tools: tools}}
+}
+
+func TestAuthorizeRequireApproval(t *testing.T) {
+	caps := NewCapabilities(testSpec())
+	refunds := approvalRule("large-issues", "jira/create_issue")
+	refunds.When = `request.tool.arguments.priority == "P1"`
+	refunds.Message = "P1 issues page the on-call engineer."
+	approvals := compile(t, "approvals", kapv1alpha1.PolicyModeEnforce, nil, refunds, approvalRule("repos", "github/*_repo"))
+	second := compile(t, "second", kapv1alpha1.PolicyModeEnforce, nil, approvalRule("deletes", "*/delete_*"))
+	deny := compile(t, "deny", kapv1alpha1.PolicyModeEnforce, nil, kapv1alpha1.PolicyRule{
+		Name: "no-archive", Action: kapv1alpha1.RuleActionDeny, Match: kapv1alpha1.RuleMatch{Tools: []string{"github/archive_repo"}},
+	})
+	dry := compile(t, "dry", kapv1alpha1.PolicyModeDryRun, nil, approvalRule("would-hold", "github/get_*"))
+	policies := []*CompiledPolicy{approvals, second, deny, dry}
+
+	tests := []struct {
+		name       string
+		req        Request
+		wantAllow  bool
+		wantSource Source
+		wantRules  []RuleRef
+		wantReason string
+	}{
+		{"condition false allows", toolReq("jira", "create_issue", map[string]any{"priority": "P3"}), true, "", nil, ""},
+		{"condition true holds with message", toolReq("jira", "create_issue", map[string]any{"priority": "P1"}),
+			false, SourceApproval, []RuleRef{{"team-a/approvals", "large-issues"}}, "on-call"},
+		{"missing argument holds", toolReq("jira", "create_issue", map[string]any{}),
+			false, SourceApproval, []RuleRef{{"team-a/approvals", "large-issues"}}, "on-call"},
+		{"every matching rule is listed", toolReq("github", "delete_repo", nil), false, SourceApproval,
+			[]RuleRef{{"team-a/approvals", "repos"}, {"team-a/second", "deletes"}}, `rule "repos" requires approval`},
+		{"deny wins over approval", toolReq("github", "archive_repo", nil), false, SourcePolicy, nil, "no-archive"},
+		{"dry-run approval does not hold", toolReq("github", "get_issue", nil), true, "", nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := Authorize(caps, policies, input(tt.req))
+			if d.Allowed != tt.wantAllow || d.Source != tt.wantSource {
+				t.Fatalf("decision = %+v, want allowed %v and source %q", d, tt.wantAllow, tt.wantSource)
+			}
+			if !slices.Equal(d.Approval, tt.wantRules) {
+				t.Errorf("Approval = %v, want %v", d.Approval, tt.wantRules)
+			}
+			if !strings.Contains(d.Reason, tt.wantReason) {
+				t.Errorf("Reason = %q, want it to contain %q", d.Reason, tt.wantReason)
+			}
+		})
+	}
+}
+
+// A RequireApproval rule that reaches a request other than a tool call, which
+// the API server's validation prevents, denies it.
+func TestRequireApprovalDeniesOtherOperations(t *testing.T) {
+	p := &CompiledPolicy{Key: "team-a/broken", Rules: []CompiledRule{{Name: "hold-all", Action: kapv1alpha1.RuleActionRequireApproval}}}
+	d := Authorize(NewCapabilities(testSpec()), []*CompiledPolicy{p}, input(egressReq("pypi.org")))
+	if d.Allowed || d.Source != SourcePolicy || d.Approval != nil || !strings.Contains(d.Reason, "tool calls only") {
+		t.Fatalf("decision = %+v, want a policy denial", d)
+	}
+}
+
+func TestCompileApprovalErrors(t *testing.T) {
+	c, err := NewCompiler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	timeout := func(d time.Duration) *kapv1alpha1.ApprovalSettings {
+		return &kapv1alpha1.ApprovalSettings{Timeout: &metav1.Duration{Duration: d}}
+	}
+	tests := []struct {
+		name string
+		rule kapv1alpha1.PolicyRule
+		want string
+	}{
+		{"approval on deny rule", kapv1alpha1.PolicyRule{Name: "r", Action: kapv1alpha1.RuleActionDeny,
+			Approval: &kapv1alpha1.ApprovalSettings{}}, "only valid with the RequireApproval action"},
+		{"no tool match", kapv1alpha1.PolicyRule{Name: "r", Action: kapv1alpha1.RuleActionRequireApproval}, "tool calls only"},
+		{"mixed operations", kapv1alpha1.PolicyRule{Name: "r", Action: kapv1alpha1.RuleActionRequireApproval,
+			Match: kapv1alpha1.RuleMatch{Operations: []kapv1alpha1.Operation{kapv1alpha1.OperationToolCall, kapv1alpha1.OperationEgress}}}, "tool calls only"},
+		{"timeout too short", kapv1alpha1.PolicyRule{Name: "r", Action: kapv1alpha1.RuleActionRequireApproval,
+			Match: kapv1alpha1.RuleMatch{Tools: []string{"*"}}, Approval: timeout(time.Second)}, "between 10s and 24h0m0s"},
+		{"timeout too long", kapv1alpha1.PolicyRule{Name: "r", Action: kapv1alpha1.RuleActionRequireApproval,
+			Match: kapv1alpha1.RuleMatch{Tools: []string{"*"}}, Approval: timeout(48 * time.Hour)}, "between 10s and 24h0m0s"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := c.Compile(&kapv1alpha1.AgentPolicy{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "p"},
+				Spec:       kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{tt.rule}},
+			})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Compile() error = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+
+	ok := kapv1alpha1.PolicyRule{Name: "r", Action: kapv1alpha1.RuleActionRequireApproval,
+		Match: kapv1alpha1.RuleMatch{Operations: []kapv1alpha1.Operation{kapv1alpha1.OperationToolCall}}, Approval: timeout(time.Hour)}
+	if _, err := c.Compile(&kapv1alpha1.AgentPolicy{Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{ok}}}); err != nil {
+		t.Fatalf("Compile() error = %v for a valid rule", err)
+	}
+	if got := ApprovalTimeout(&ok); got != time.Hour {
+		t.Errorf("ApprovalTimeout() = %s, want 1h", got)
+	}
+	if got := ApprovalTimeout(&kapv1alpha1.PolicyRule{}); got != kapv1alpha1.DefaultApprovalTimeout {
+		t.Errorf("ApprovalTimeout() = %s, want the default", got)
 	}
 }

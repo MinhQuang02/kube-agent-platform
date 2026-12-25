@@ -3,6 +3,8 @@ package policy
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"time"
 
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/ext"
@@ -75,6 +77,37 @@ type CompiledRule struct {
 	Message   string
 }
 
+// ApprovalTimeout returns how long a tool call held by a RequireApproval rule
+// waits for a decision.
+func ApprovalTimeout(r *kapv1alpha1.PolicyRule) time.Duration {
+	if r.Approval == nil || r.Approval.Timeout == nil {
+		return kapv1alpha1.DefaultApprovalTimeout
+	}
+	return r.Approval.Timeout.Duration
+}
+
+// validateApproval checks the constraints of RequireApproval rules that the
+// API server validates, for policies that do not come from it.
+func validateApproval(r *kapv1alpha1.PolicyRule) error {
+	if r.Action != kapv1alpha1.RuleActionRequireApproval {
+		if r.Approval != nil {
+			return errors.New("approval is only valid with the RequireApproval action")
+		}
+		return nil
+	}
+	toolsOnly := len(r.Match.Tools) > 0 ||
+		(len(r.Match.Operations) > 0 && !slices.ContainsFunc(r.Match.Operations, func(o kapv1alpha1.Operation) bool {
+			return o != kapv1alpha1.OperationToolCall
+		}))
+	if !toolsOnly {
+		return errors.New("RequireApproval rules apply to tool calls only: set match.tools, or match.operations to [ToolCall]")
+	}
+	if t := ApprovalTimeout(r); t < kapv1alpha1.MinApprovalTimeout || t > kapv1alpha1.MaxApprovalTimeout {
+		return fmt.Errorf("approval.timeout must be between %s and %s", kapv1alpha1.MinApprovalTimeout, kapv1alpha1.MaxApprovalTimeout)
+	}
+	return nil
+}
+
 // Selects reports whether the policy applies to an agent with the given labels.
 func (p *CompiledPolicy) Selects(agentLabels map[string]string) bool {
 	return p.Selector.Matches(labels.Set(agentLabels))
@@ -96,6 +129,10 @@ func (c *Compiler) Compile(p *kapv1alpha1.AgentPolicy) (*CompiledPolicy, error) 
 	var errs []error
 	for i := range p.Spec.Rules {
 		r := &p.Spec.Rules[i]
+		if err := validateApproval(r); err != nil {
+			errs = append(errs, fmt.Errorf("spec.rules[%d] (%s): %w", i, r.Name, err))
+			continue
+		}
 		rule := CompiledRule{Name: r.Name, Action: r.Action, Match: r.Match, Message: r.Message}
 		if r.When != "" {
 			prg, err := c.CompileCondition(r.When)

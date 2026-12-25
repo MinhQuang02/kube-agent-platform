@@ -117,7 +117,8 @@ spec:
               rules:
                 description: |-
                   Rules are evaluated for every request of a selected agent. A request is
-                  denied if any enforced rule with the Deny action matches it.
+                  denied if any enforced rule with the Deny action matches it, and held
+                  for approval if an enforced rule with the RequireApproval action does.
                 items:
                   description: PolicyRule matches requests and applies an action to
                     them.
@@ -127,7 +128,54 @@ spec:
                       enum:
                       - Deny
                       - Audit
+                      - RequireApproval
                       type: string
+                    approval:
+                      description: |-
+                        Approval configures the review of the tool calls that a RequireApproval
+                        rule holds.
+                      properties:
+                        reviewers:
+                          description: |-
+                            Reviewers restricts who may decide. A reviewer must match one of the
+                            entries, in addition to being authorized to update approvals/approval
+                            in the namespace. Empty allows every authorized user.
+                          items:
+                            description: |-
+                              Reviewer names a user or group, as authenticated by the Kubernetes API
+                              server, that may decide held tool calls.
+                            properties:
+                              kind:
+                                description: Kind is User or Group.
+                                enum:
+                                - User
+                                - Group
+                                type: string
+                              name:
+                                description: |-
+                                  Name is the user name or group name. Service accounts are users named
+                                  system:serviceaccount:<namespace>:<name>.
+                                maxLength: 253
+                                minLength: 1
+                                type: string
+                            required:
+                            - kind
+                            - name
+                            type: object
+                          maxItems: 32
+                          type: array
+                        timeout:
+                          description: |-
+                            Timeout is how long a held tool call waits for a decision. A call that
+                            is not decided in time expires and is denied. An approved call must be
+                            executed within the same duration after the approval. Defaults to 10m;
+                            must be between 10s and 24h.
+                          type: string
+                          x-kubernetes-validations:
+                          - message: timeout must be between 10s and 24h
+                            rule: duration(self) >= duration('10s') && duration(self)
+                              <= duration('24h')
+                      type: object
                     match:
                       description: Match selects the requests the rule applies to.
                       properties:
@@ -166,8 +214,9 @@ spec:
                           type: array
                       type: object
                     message:
-                      description: Message is returned to the agent when the rule
-                        denies a request.
+                      description: |-
+                        Message is returned to the agent when the rule denies a request. For
+                        RequireApproval rules, it is shown to reviewers.
                       maxLength: 1024
                       type: string
                     name:
@@ -185,6 +234,15 @@ spec:
                   - action
                   - name
                   type: object
+                  x-kubernetes-validations:
+                  - message: approval is only valid with the RequireApproval action
+                    rule: self.action == 'RequireApproval' || !has(self.approval)
+                  - message: 'RequireApproval rules apply to tool calls only: set
+                      match.tools, or match.operations to [ToolCall]'
+                    rule: self.action != 'RequireApproval' || (has(self.match) &&
+                      ((has(self.match.tools) && size(self.match.tools) > 0) || (has(self.match.operations)
+                      && size(self.match.operations) > 0 && self.match.operations.all(o,
+                      o == 'ToolCall'))))
                 maxItems: 128
                 minItems: 1
                 type: array

@@ -1,6 +1,8 @@
 package v1alpha1
 
 import (
+	"time"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -18,7 +20,7 @@ const (
 )
 
 // RuleAction is the action taken when a rule matches.
-// +kubebuilder:validation:Enum=Deny;Audit
+// +kubebuilder:validation:Enum=Deny;Audit;RequireApproval
 type RuleAction string
 
 const (
@@ -27,6 +29,10 @@ const (
 
 	// RuleActionAudit allows the request and records the match.
 	RuleActionAudit RuleAction = "Audit"
+
+	// RuleActionRequireApproval holds a tool call until a reviewer approves
+	// it, and denies it if a reviewer denies it or no decision is made in time.
+	RuleActionRequireApproval RuleAction = "RequireApproval"
 )
 
 // Operation is a kind of request issued by an agent.
@@ -64,7 +70,8 @@ type AgentPolicySpec struct {
 	Mode PolicyMode `json:"mode,omitempty"`
 
 	// Rules are evaluated for every request of a selected agent. A request is
-	// denied if any enforced rule with the Deny action matches it.
+	// denied if any enforced rule with the Deny action matches it, and held
+	// for approval if an enforced rule with the RequireApproval action does.
 	// +listType=map
 	// +listMapKey=name
 	// +kubebuilder:validation:MinItems=1
@@ -73,6 +80,8 @@ type AgentPolicySpec struct {
 }
 
 // PolicyRule matches requests and applies an action to them.
+// +kubebuilder:validation:XValidation:rule="self.action == 'RequireApproval' || !has(self.approval)",message="approval is only valid with the RequireApproval action"
+// +kubebuilder:validation:XValidation:rule="self.action != 'RequireApproval' || (has(self.match) && ((has(self.match.tools) && size(self.match.tools) > 0) || (has(self.match.operations) && size(self.match.operations) > 0 && self.match.operations.all(o, o == 'ToolCall'))))",message="RequireApproval rules apply to tool calls only: set match.tools, or match.operations to [ToolCall]"
 type PolicyRule struct {
 	// Name identifies the rule within the policy.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
@@ -92,10 +101,64 @@ type PolicyRule struct {
 	// +optional
 	When string `json:"when,omitempty"`
 
-	// Message is returned to the agent when the rule denies a request.
+	// Message is returned to the agent when the rule denies a request. For
+	// RequireApproval rules, it is shown to reviewers.
 	// +kubebuilder:validation:MaxLength=1024
 	// +optional
 	Message string `json:"message,omitempty"`
+
+	// Approval configures the review of the tool calls that a RequireApproval
+	// rule holds.
+	// +optional
+	Approval *ApprovalSettings `json:"approval,omitempty"`
+}
+
+// Bounds and default of ApprovalSettings.Timeout.
+const (
+	DefaultApprovalTimeout = 10 * time.Minute
+	MinApprovalTimeout     = 10 * time.Second
+	MaxApprovalTimeout     = 24 * time.Hour
+)
+
+// ApprovalSettings configures the review of held tool calls.
+type ApprovalSettings struct {
+	// Timeout is how long a held tool call waits for a decision. A call that
+	// is not decided in time expires and is denied. An approved call must be
+	// executed within the same duration after the approval. Defaults to 10m;
+	// must be between 10s and 24h.
+	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('10s') && duration(self) <= duration('24h')",message="timeout must be between 10s and 24h"
+	// +optional
+	Timeout *metav1.Duration `json:"timeout,omitempty"`
+
+	// Reviewers restricts who may decide. A reviewer must match one of the
+	// entries, in addition to being authorized to update approvals/approval
+	// in the namespace. Empty allows every authorized user.
+	// +kubebuilder:validation:MaxItems=32
+	// +optional
+	Reviewers []Reviewer `json:"reviewers,omitempty"`
+}
+
+// ReviewerKind is the kind of subject a Reviewer names.
+// +kubebuilder:validation:Enum=User;Group
+type ReviewerKind string
+
+// Reviewer kinds.
+const (
+	ReviewerKindUser  ReviewerKind = "User"
+	ReviewerKindGroup ReviewerKind = "Group"
+)
+
+// Reviewer names a user or group, as authenticated by the Kubernetes API
+// server, that may decide held tool calls.
+type Reviewer struct {
+	// Kind is User or Group.
+	Kind ReviewerKind `json:"kind"`
+
+	// Name is the user name or group name. Service accounts are users named
+	// system:serviceaccount:<namespace>:<name>.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
 }
 
 // RuleMatch selects requests by operation and target. Empty fields match any
