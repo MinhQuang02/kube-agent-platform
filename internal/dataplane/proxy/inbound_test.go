@@ -267,28 +267,3 @@ func TestInboundAgentUnreachable(t *testing.T) {
 		t.Errorf("status = %d", w.Code)
 	}
 }
-
-func TestActiveRunAttributesConcurrentCalls(t *testing.T) {
-	var f inflight
-	if f.single() != "" {
-		t.Error("empty inflight set returned a run")
-	}
-	f.add("a")
-	f.add("a")
-	if f.single() != "a" {
-		t.Error("single run not returned")
-	}
-	f.add("b")
-	if f.single() != "" {
-		t.Error("ambiguous runs returned a run")
-	}
-	f.done("b")
-	f.done("a")
-	if f.single() != "a" {
-		t.Error("remaining request of run a not attributed")
-	}
-	f.done("a")
-	if f.single() != "" {
-		t.Error("finished run still active")
-	}
-}

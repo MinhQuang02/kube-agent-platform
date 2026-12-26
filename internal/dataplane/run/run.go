@@ -23,11 +23,14 @@ type Limits struct {
 	MaxCost               money.Micros
 	MaxDuration           time.Duration
 	MaxIdenticalToolCalls int64
+	// MaxDelegationDepth is the depth of the deepest run that an agent call may
+	// start.
+	MaxDelegationDepth int
 }
 
 // LimitsFrom converts the run limits of an Agent spec.
 func LimitsFrom(spec *kapv1alpha1.RunLimits) (Limits, error) {
-	var l Limits
+	l := Limits{MaxDelegationDepth: kapv1alpha1.DefaultMaxDelegationDepth}
 	if spec == nil {
 		return l, nil
 	}
@@ -50,6 +53,9 @@ func LimitsFrom(spec *kapv1alpha1.RunLimits) (Limits, error) {
 	if spec.MaxDuration != nil {
 		l.MaxDuration = spec.MaxDuration.Duration
 	}
+	if spec.MaxDelegationDepth != nil {
+		l.MaxDelegationDepth = int(*spec.MaxDelegationDepth)
+	}
 	if spec.LoopDetection != nil {
 		l.MaxIdenticalToolCalls = int64(spec.LoopDetection.MaxIdenticalToolCalls)
 	}
@@ -67,6 +73,7 @@ const (
 	LimitCost               Limit = "maxCost"
 	LimitDuration           Limit = "maxDuration"
 	LimitIdenticalToolCalls Limit = "loopDetection"
+	LimitDelegationDepth    Limit = "maxDelegationDepth"
 )
 
 // LimitError reports that a request was rejected because of a run limit.
@@ -109,6 +116,9 @@ type Usage struct {
 	// TraceParent is the W3C trace context of the request that started the
 	// run, if it carried one.
 	TraceParent string
+	// Kept reports whether the run is reported even if it made no governed
+	// request.
+	Kept bool
 }
 
 // Run is the state of one run.
@@ -122,6 +132,7 @@ type Run struct {
 	identicalCalls map[[sha256.Size]byte]int64
 	stopReason     string
 	traceParent    string
+	kept           bool
 }
 
 // ID returns the run ID.
@@ -230,6 +241,48 @@ func (t *Tracker) AdmitToolCall(r *Run, server, tool string, args map[string]any
 	return nil
 }
 
+// AdmitAgentCall checks the limits of the run, including loop detection, and
+// counts a new call to another agent, which would start a run of the given
+// depth. Content identifies the message among repetitions.
+func (t *Tracker) AdmitAgentCall(r *Run, peer string, content map[string]any, depth int) error {
+	limits := t.currentLimits()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := t.checkCommon(r, limits); err != nil {
+		return err
+	}
+	if limits.MaxDelegationDepth > 0 && depth > limits.MaxDelegationDepth {
+		return r.limitError(LimitDelegationDepth, "run reached its limit of %d agent calls in a chain of delegation", limits.MaxDelegationDepth)
+	}
+	key := callKey("a2a", peer, content)
+	if limits.MaxIdenticalToolCalls > 0 && r.identicalCalls[key] >= limits.MaxIdenticalToolCalls {
+		return r.limitError(LimitIdenticalToolCalls,
+			"run sent the same message to agent %s %d times; loop detected", peer, r.identicalCalls[key])
+	}
+	r.identicalCalls[key]++
+	r.usage.Steps++
+	r.lastActive = t.now()
+	return nil
+}
+
+// Keep starts the run if it is not active, and reports it when it ends even if
+// it makes no governed request.
+func (t *Tracker) Keep(id string) {
+	r := t.Run(id)
+	r.mu.Lock()
+	r.kept = true
+	r.mu.Unlock()
+}
+
+// Touch starts the run if it is not active, and defers its expiry.
+func (t *Tracker) Touch(id string) {
+	r := t.Run(id)
+	now := t.now()
+	r.mu.Lock()
+	r.lastActive = now
+	r.mu.Unlock()
+}
+
 // RecordUsage adds the tokens and cost of a completed model call to the run.
 func (t *Tracker) RecordUsage(r *Run, tokens int64, cost money.Micros) {
 	r.mu.Lock()
@@ -295,7 +348,7 @@ func (t *Tracker) Usage(r *Run) Usage {
 
 func (r *Run) usageLocked() Usage {
 	u := r.usage
-	u.Started, u.TraceParent = r.started, r.traceParent
+	u.Started, u.TraceParent, u.Kept = r.started, r.traceParent, r.kept
 	return u
 }
 
@@ -379,7 +432,7 @@ func (t *Tracker) Len() int {
 	return len(t.runs)
 }
 
-// callKey identifies a tool call by tool and arguments. encoding/json sorts map
+// callKey identifies a call by what it is addressed to and its arguments. encoding/json sorts map
 // keys, so equal arguments produce equal keys.
 func callKey(server, tool string, args map[string]any) [sha256.Size]byte {
 	encoded, err := json.Marshal(args)

@@ -1,5 +1,6 @@
 // Package proxy implements the HTTP handlers of the sidecar that govern model
-// calls and tool calls of an agent.
+// calls, tool calls and calls to other agents, and that attribute inbound
+// requests to runs.
 package proxy
 
 import (
@@ -21,6 +22,7 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/run"
+	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
@@ -30,6 +32,11 @@ const (
 	HeaderRunID = "X-Kap-Run-Id"
 	// BaggageRunID is the W3C baggage member that carries the run ID.
 	BaggageRunID = "kap.run.id"
+	// HeaderIdentity carries the identity token of a calling agent from its
+	// sidecar to the sidecar of the called agent.
+	HeaderIdentity = "X-Kap-Identity"
+	// HeaderCaller tells an agent which agent calls it, as <namespace>/<name>.
+	HeaderCaller = "X-Kap-Caller"
 
 	defaultMaxRequestBody = 32 << 20
 	maxCapturedPayload    = 64 << 10
@@ -62,20 +69,40 @@ type Options struct {
 	// agents with enforced budgets are denied.
 	Budgets Budgets
 	// IdentityTokens obtains the tokens that identify the agent to tool
-	// servers. Without it, requests to tool servers that receive identity
-	// tokens fail.
+	// servers and other agents. Without it, calls to other agents and requests
+	// to tool servers that receive identity tokens fail.
 	IdentityTokens IdentityTokens
+	// Callers verifies the identity tokens of calling agents. Without it,
+	// inbound requests that carry one are rejected.
+	Callers CallerVerifier
+	// Probes are the HTTP probes of the pod's containers, which are relayed to
+	// the agent without attribution or authentication.
+	Probes []Probe
 	// Approvals obtains the approval of tool calls that RequireApproval
 	// rules hold. Without it, such calls are denied.
 	Approvals Approvals
 }
 
-// IdentityTokens obtains identity tokens for tool servers.
+// IdentityTokens obtains identity tokens for tool servers and other agents.
 type IdentityTokens interface {
 	// Token returns a token for a tool server and a run, which is empty for
 	// requests outside any run.
 	Token(ctx context.Context, server, run string) (string, error)
+	// AgentToken returns a token for a call to another agent. The run is empty
+	// for requests outside any run.
+	AgentToken(ctx context.Context, peer policy.AgentRef, run string, d identity.Delegation) (string, error)
 }
+
+// CallerVerifier verifies the identity tokens of calling agents.
+type CallerVerifier interface {
+	// Verify returns the claims of a token issued for the audience. The error
+	// wraps ErrVerification if the token was not checked.
+	Verify(ctx context.Context, token, audience string) (*identity.Claims, error)
+}
+
+// ErrVerification reports that a token could not be checked, as opposed to an
+// invalid token.
+var ErrVerification = errors.New("identity tokens cannot be verified")
 
 // Budgets enforces AgentBudgets on model calls.
 type Budgets interface {
@@ -94,13 +121,15 @@ type Proxy struct {
 	activeRun func() string
 	budgets   Budgets
 	tokens    IdentityTokens
+	callers   CallerVerifier
+	probes    map[Probe]bool
 	approvals Approvals
 	now       func() time.Time
 
 	cfg              atomic.Pointer[config.Snapshot]
 	lockdown         atomic.Pointer[string]
 	tracker          *run.Tracker
-	inflight         inflight
+	inbound          inboundRuns
 	inboundTransport http.RoundTripper
 }
 
@@ -115,6 +144,8 @@ func New(o Options) *Proxy {
 		activeRun: o.ActiveRun,
 		budgets:   o.Budgets,
 		tokens:    o.IdentityTokens,
+		callers:   o.Callers,
+		probes:    make(map[Probe]bool, len(o.Probes)),
 		approvals: o.Approvals,
 		now:       time.Now,
 		tracker:   run.NewTracker(run.Limits{}),
@@ -132,7 +163,10 @@ func New(o Options) *Proxy {
 		p.maxBody = defaultMaxRequestBody
 	}
 	if p.activeRun == nil {
-		p.activeRun = p.inflight.single
+		p.activeRun = p.inbound.single
+	}
+	for _, probe := range o.Probes {
+		p.probes[probe] = true
 	}
 	inbound := http.DefaultTransport.(*http.Transport).Clone()
 	inbound.Proxy = nil
@@ -183,11 +217,14 @@ func (p *Proxy) Tracker() *run.Tracker { return p.tracker }
 //
 //	/llm/{provider}/{path...}  model API of a ModelProvider
 //	/mcp/{server}[/{path...}]  MCP endpoint of a ToolServer
+//	/a2a/{agent}[/{path...}]   A2A server of another agent
 func (p *Proxy) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/llm/{provider}/{path...}", p.serveModel)
 	mux.HandleFunc("/mcp/{server}", p.serveTool)
 	mux.HandleFunc("/mcp/{server}/{path...}", p.serveTool)
+	mux.HandleFunc("/a2a/{agent}", p.serveAgent)
+	mux.HandleFunc("/a2a/{agent}/{path...}", p.serveAgent)
 	return mux
 }
 
@@ -219,6 +256,34 @@ func (p *Proxy) resolveRun(h http.Header, s *config.Snapshot) runRef {
 	return runRef{id: "req-" + randomID(), ephemeral: true}
 }
 
+// delegation returns the chain of agent calls that policies and limits assume
+// for a run, or a zero origin if no agent call led to it. A run that no
+// inbound request is known to have started may continue any of the runs in
+// progress, so the longest of their chains applies to it.
+func (p *Proxy) delegation(run string) event.Origin {
+	origin, known := p.inbound.origin(run)
+	if !known {
+		origin = p.inbound.deepest()
+	}
+	if origin == nil {
+		return event.Origin{}
+	}
+	return *origin
+}
+
+// runState returns the state of a run for policy evaluation. The run is nil
+// for requests outside any run.
+func (p *Proxy) runState(rn *run.Run) policy.Run {
+	var state policy.Run
+	if rn != nil {
+		state = p.tracker.Snapshot(rn)
+	}
+	d := p.delegation(state.ID)
+	state.Depth = d.Depth
+	state.Caller = policy.AgentRef{Namespace: d.Parent.Namespace, Name: d.Parent.Agent}
+	return state
+}
+
 func (p *Proxy) newStep(s *config.Snapshot, kind event.Kind, start time.Time) *event.Step {
 	return &event.Step{
 		ID:        randomID(),
@@ -237,6 +302,7 @@ func (p *Proxy) emit(step *event.Step, start time.Time) {
 		if step.TraceParent == "" {
 			step.TraceParent = p.tracker.TraceParent(step.RunID)
 		}
+		step.Origin, _ = p.inbound.origin(step.RunID)
 		if step.Kind != event.KindRunEnded {
 			p.tracker.Observe(step.RunID)
 		}
@@ -303,10 +369,40 @@ func readBody(r *http.Request, limit int64) ([]byte, error) {
 // would turn the connection into a tunnel for requests that the sidecar does
 // not see.
 func prepareOutbound(h http.Header) {
-	for _, k := range []string{"Authorization", "X-Api-Key", "Api-Key", "Cookie", "Proxy-Authorization", HeaderRunID, "Accept-Encoding",
-		"Content-Encoding", "X-Http-Method-Override", "X-Http-Method", "X-Method-Override",
-		"Connection", "Upgrade", "Http2-Settings"} {
-		h.Del(k)
+	dropHeaders(h, agentCredentials)
+	prepareRelay(h)
+}
+
+// prepareRelay is prepareOutbound for servers that receive the credentials of
+// the agent.
+func prepareRelay(h http.Header) {
+	dropHeaders(h, unrelayedHeaders)
+	dropBaggage(h, BaggageRunID)
+}
+
+var (
+	agentCredentials = headerSet("Authorization", "X-Api-Key", "Api-Key", "Cookie", "Proxy-Authorization")
+	platformHeaders  = headerSet(HeaderIdentity, HeaderCaller)
+	unrelayedHeaders = headerSet(HeaderRunID, HeaderIdentity, HeaderCaller, "Accept-Encoding", "Content-Encoding",
+		"X-Http-Method-Override", "X-Http-Method", "X-Method-Override", "Connection", "Upgrade", "Http2-Settings")
+)
+
+func headerSet(names ...string) map[string]bool {
+	set := make(map[string]bool, len(names))
+	for _, n := range names {
+		set[http.CanonicalHeaderKey(n)] = true
+	}
+	return set
+}
+
+// dropHeaders removes headers, including their spellings with underscores,
+// which servers that pass headers in environment variables do not tell from
+// those with dashes.
+func dropHeaders(h http.Header, names map[string]bool) {
+	for k := range h {
+		if names[http.CanonicalHeaderKey(strings.ReplaceAll(k, "_", "-"))] {
+			delete(h, k)
+		}
 	}
 }
 
@@ -362,6 +458,26 @@ func randomID() string {
 	var b [12]byte
 	_, _ = rand.Read(b[:])
 	return hex.EncodeToString(b[:])
+}
+
+// dropBaggage removes a member from W3C baggage headers.
+func dropBaggage(h http.Header, key string) {
+	headers := h.Values("Baggage")
+	if baggageValue(headers, key) == "" {
+		return
+	}
+	var kept []string
+	for _, header := range headers {
+		for member := range strings.SplitSeq(header, ",") {
+			if k, _, _ := strings.Cut(member, "="); strings.TrimSpace(k) != key && strings.TrimSpace(member) != "" {
+				kept = append(kept, strings.TrimSpace(member))
+			}
+		}
+	}
+	h.Del("Baggage")
+	if len(kept) > 0 {
+		h.Set("Baggage", strings.Join(kept, ","))
+	}
 }
 
 // baggageValue returns the value of a member of W3C baggage headers.

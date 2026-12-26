@@ -3,12 +3,15 @@ package proxy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
+	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
 // fakeTokens issues tokens named after their tool server and run.
@@ -26,6 +29,20 @@ func (f *fakeTokens) Token(_ context.Context, server, run string) (string, error
 		return "", f.err
 	}
 	return "token-" + server + "-" + run, nil
+}
+
+func (f *fakeTokens) AgentToken(_ context.Context, peer policy.AgentRef, run string, d identity.Delegation) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return "", f.err
+	}
+	root := ""
+	if d.Root != nil {
+		root = d.Root.Namespace + "/" + d.Root.Agent + "/" + d.Root.Run
+	}
+	f.requests = append(f.requests, fmt.Sprintf("%s run=%s depth=%d root=%s", peer, run, d.Depth, root))
+	return "token-" + peer.String(), nil
 }
 
 func withTokens(tokens IdentityTokens) func(*Options) {

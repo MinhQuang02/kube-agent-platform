@@ -43,7 +43,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	version, changed := f.version, f.changed
 	f.mu.Unlock()
 	// The server hardens the policies of sidecars that do not hold calls.
-	if r.URL.Query().Get("features") != config.FeatureApprovals {
+	if r.URL.Query().Get("features") != config.FeatureApprovals+","+config.FeatureA2A {
 		http.Error(w, "no features", http.StatusBadRequest)
 		return
 	}

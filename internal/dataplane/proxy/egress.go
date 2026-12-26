@@ -6,6 +6,7 @@ import (
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/run"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
@@ -29,12 +30,13 @@ func (p *Proxy) AuthorizeEgress(h http.Header, host string, port int) event.Deci
 	}
 	ref := p.resolveRun(h, s)
 	stopReason := ""
+	var rn *run.Run
 	if !ref.ephemeral {
-		rn := p.tracker.Run(ref.id)
+		rn = p.tracker.Run(ref.id)
 		step.RunID = ref.id
-		in.Run = p.tracker.Snapshot(rn)
 		stopReason = p.tracker.StopReason(rn)
 	}
+	in.Run = p.runState(rn)
 
 	switch d, denied := p.stateDenial(s); {
 	case denied:

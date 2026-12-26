@@ -1,16 +1,16 @@
 # Sidecar reference
 
 The sidecar (`kap-sidecar`) is the data plane of a governed pod. It authorizes
-the agent's model calls, tool calls and outbound connections, enforces run
-limits, accounts tokens and cost, and emits a step event for every governed
-request. This page describes its listeners, endpoints, configuration and the
+the agent's model calls, tool calls, calls to other agents and outbound
+connections, enforces run limits, accounts tokens and cost, and emits a step
+event for every governed request. This page describes its listeners, endpoints, configuration and the
 responses agents receive when a request is denied.
 
 ## Listeners
 
 | Default address | Purpose |
 |---|---|
-| `127.0.0.1:15000` | Explicit proxy for model providers and tool servers. Agents reach it through `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` and MCP server URLs. |
+| `127.0.0.1:15000` | Explicit proxy for model providers, tool servers and other agents. Agents reach it through `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` and the URLs of MCP servers and A2A agents. |
 | `127.0.0.1:15001` | Receives the pod's redirected outbound TCP connections. |
 | `:15006` | Receives the pod's redirected inbound TCP connections and relays them to the agent. |
 | `:15020` | Health and status endpoints. |
@@ -56,6 +56,32 @@ expire. When no token can be obtained, the sidecar answers with status `503`,
 a JSON-RPC error and `X-Kap-Error: kap_identity_unavailable`, without
 contacting the tool server.
 
+### `/a2a/<agent>[/<path>]`
+
+Relays the Agent2Agent (A2A) protocol, in its JSON-RPC and HTTP+JSON bindings
+and versions 0.2 to 1.0, to the agent named `<agent>` in `spec.agents`. The path
+is appended to the `spec.a2a.url` of the called agent and must stay below it.
+A2A clients can use the URL as the base URL of the agent, from which they read
+its card.
+
+| Request | Handling |
+|---|---|
+| Sending a message, and methods that the sidecar does not know | An `AgentCall`: authorized by grants and guardrails, counted against the run's limits, and recorded as a step |
+| Agent cards | Relayed with the URLs of the interfaces pointing at the sidecar. Interfaces of other bindings, such as gRPC, and signatures, which no longer match, are removed |
+| Reading, listing, subscribing to and canceling tasks, and their push notification settings | Relayed unchanged if the agent may call the other agent |
+| JSON-RPC batches and paths that are not part of the protocol | Rejected |
+
+Credentials that the agent sends to the other agent are relayed, unlike those
+sent to model providers and tool servers. The sidecar adds an identity token in
+the `X-Kap-Identity` header, which names the agent, its run and the
+[chain of delegation](../concepts.md#delegation-between-agents), and which the
+sidecar of the called agent verifies and removes. If the agent sends no
+`traceparent` header, the sidecar adds one, so that the spans of the called agent
+join the trace of the run.
+
+The step of a call records the task, its last state in the response and the run
+of the called agent that handled the message.
+
 ### Held tool calls
 
 A `tools/call` request that an enforced `RequireApproval` rule matches is held
@@ -87,13 +113,13 @@ approval if the agent should wait for the decision in one call.
 
 ## Run attribution
 
-Each model call, tool call and egress connection belongs to a run:
+Each model call, tool call, agent call and egress connection belongs to a run:
 
 1. the run named by the `X-Kap-Run-Id` request header;
 2. otherwise the run named by the `kap.run.id` member of the W3C `baggage`
    header;
-3. otherwise, for service agents, the run of the inbound requests in flight, if
-   they all belong to one run;
+3. otherwise, for service agents, the run of the inbound requests in flight and
+   of the A2A tasks in progress, if they all belong to one run;
 4. otherwise, for task and scheduled agents, the run of the pod, identified by
    the pod UID;
 5. otherwise a run of its own, which ends with the call; egress connections
@@ -109,11 +135,16 @@ agent named end when the sidecar stops.
 
 When a run ends, the sidecar emits a `RunEnded` step with the run's usage if
 the run made any governed request, allowed or denied, so that runs whose every
-request was denied are recorded as ended too.
+request was denied are recorded as ended too. Runs that a message of another
+agent started are recorded even if they made no request.
 
 `kubectl port-forward` connects to the pod's loopback interface, which bypasses
 the inbound listener: requests sent through it are not runs, and each model or
-tool call they cause is a run of its own.
+tool call they cause is a run of its own. `spec.a2a.agentsOnly` does not apply to
+them.
+
+The requests of the HTTP probes and lifecycle hooks that the pod's containers
+declare are relayed without a run.
 
 When the inbound request that starts a run carries a valid W3C `traceparent`
 header, the sidecar records it in the `traceParent` field of every step of the
@@ -121,26 +152,65 @@ run, so that the run's spans join the caller's trace; see the
 [tracing reference](tracing.md). The `RunEnded` step reports the time the run
 started in `runUsage.startedAt`.
 
+### Calls from other agents
+
+A request of another agent carries the identity token that the sidecar of that
+agent added. The inbound listener verifies the token with the public keys of the
+server, checks that `spec.a2a` admits the calling agent, and removes the token.
+
+- The request starts a run of its own, regardless of the run ID it names. The run
+  is linked to the run that made the call, the run at the root of the chain, and
+  has the depth of the chain.
+- The agent receives the calling agent in the `X-Kap-Caller` header, in the form
+  `<namespace>/<name>`. The sidecar removes this header from every other request,
+  so the agent can rely on it.
+- Requests with a token that is not valid, or of an agent that is not admitted,
+  are answered with `403`, and with `503` if the token cannot be verified because
+  the server's keys were never received.
+
+With `spec.a2a.agentsOnly`, requests without a token are answered with `403` as
+well, and inbound connections of other protocols than HTTP/1.x, including TLS,
+are closed. The HTTP requests of the pod's probes and lifecycle hooks remain
+available. Ports listed in `kap.dev/exclude-inbound-ports` bypass the sidecar and
+hence this protection.
+
+If an agent answers a message with an A2A task that is not finished, the run
+stays open until a response reports a final state of the task, or until
+`--run-idle-timeout` passes without activity. Requests that refer to the task
+belong to the same run if they come from the same calling run, or both from
+users; a message of another run starts a new run, which continues the task.
+While the task waits for input or authentication, other work of the agent is not
+attributed to the run.
+
+An agent that serves several requests at a time and does not propagate the run
+ID makes requests that could belong to any of its runs. Limits on the depth of
+delegation, and the conditions `run.depth` and `run.caller`, then use the longest
+chain among the runs in progress, so that such an agent cannot escape them.
+
 ## Denials
 
-| Cause | Model calls | Tool calls | Plain HTTP egress | Other egress |
-|---|---|---|---|---|
-| Capability, guardrail or agent state | `403` in the provider's error format | Tool result with `isError: true` | `403` | Connection closed |
-| Run limit or stopped run | `403` in the provider's error format | Tool result with `isError: true` | `403` | Connection closed |
-| Approval denied, expired, canceled or unavailable | — | Tool result with `isError: true` | — | — |
-| Budget exhausted or not verifiable | `429` in the provider's error format | — | — | — |
-| Malformed request | `400` | JSON-RPC error | — | — |
-| Upstream unreachable | `502` | JSON-RPC error | `502` | Connection closed |
-| Identity token unavailable | — | `503` with a JSON-RPC error | — | — |
+| Cause | Model calls | Tool calls | Agent calls | Plain HTTP egress | Other egress |
+|---|---|---|---|---|---|
+| Capability, guardrail or agent state | `403` in the provider's error format | Tool result with `isError: true` | A2A error | `403` | Connection closed |
+| Run limit or stopped run | `403` in the provider's error format | Tool result with `isError: true` | A2A error | `403` | Connection closed |
+| Approval denied, expired, canceled or unavailable | — | Tool result with `isError: true` | — | — | — |
+| Budget exhausted or not verifiable | `429` in the provider's error format | — | — | — | — |
+| Malformed request | `400` | JSON-RPC error | `400`, or an A2A error | — | — |
+| Upstream unreachable | `502` | JSON-RPC error | A2A error | `502` | Connection closed |
+| Identity token unavailable | — | `503` with a JSON-RPC error | A2A error | — | — |
 
-The bodies of model and tool requests must have a single meaning for every JSON
+An A2A error is a JSON-RPC error with status `200` and the code `-32050` for
+denials, sent as an event if the agent requested a stream; in the HTTP+JSON
+binding, it is an error object with status `403`, `502` or `503`.
+
+The bodies of model, tool and A2A requests must have a single meaning for every JSON
 parser, since the sidecar authorizes what it reads and forwards what it
 received. Malformed requests therefore include bodies in which an object repeats
 a name, several names of a message differ only by case, dashes or underscores
 from the same known field, or two arguments of a tool call differ only by case.
 
-Upgrades to other protocols, such as WebSocket, are not available on the model
-and tool endpoints: the sidecar relays such requests without the upgrade.
+Upgrades to other protocols, such as WebSocket, are not available on the model,
+tool and agent endpoints: the sidecar relays such requests without the upgrade.
 
 The `X-Kap-Error` response header identifies the cause:
 
@@ -151,7 +221,7 @@ The `X-Kap-Error` response header identifies the cause:
 | `kap_budget_exhausted` | An enforced AgentBudget of the agent is exhausted, or its lease could not be obtained from the server. |
 | `kap_bad_request` | The request could not be parsed or targets an unsupported endpoint. |
 | `kap_upstream_error` | The upstream server could not be reached. |
-| `kap_identity_unavailable` | No identity token could be obtained for a tool server that receives identity tokens. |
+| `kap_identity_unavailable` | No identity token could be obtained for a call to another agent or a tool server that receives identity tokens, or the token of a calling agent could not be verified. |
 | `kap_not_approved` | A tool call that requires approval was denied by a reviewer, expired, was canceled, or could not be submitted for approval. Held calls answered with an event stream carry no header. |
 
 ## Egress authorization
@@ -180,8 +250,8 @@ speaks first, is then authorized by its destination address.
 ## Configuration bundle
 
 The sidecar enforces a configuration bundle: the Agent and the AgentPolicies,
-ModelProviders and ToolServers that apply to it, the referenced credentials and
-the IDs of stopped runs. It obtains the bundle from one of two sources:
+ModelProviders and ToolServers that apply to it, the endpoints of the agents it
+may call, the referenced credentials and the IDs of stopped runs. It obtains the bundle from one of two sources:
 
 - **Server** (`--server-url`): the sidecar long-polls the platform server and
   authenticates with the projected service account token in `--token-file`,
@@ -208,6 +278,8 @@ agent:
 policies: []        # AgentPolicy objects
 providers: []       # ModelProvider objects
 toolServers: []     # ToolServer objects
+peers:              # granted agents that admit the agent
+  - {namespace: team-b, name: researcher, url: "http://researcher.team-b.svc:8080"}
 credentials:
   openai/api-key: "..."   # "<secret>/<key>" to value
 stoppedRuns:
@@ -233,7 +305,9 @@ stoppedRuns:
 | `--version` | | Print the version and exit. |
 
 The pod identity is read from the `POD_NAMESPACE`, `POD_NAME` and `POD_UID`
-environment variables.
+environment variables, and the HTTP requests of the pod's probes and lifecycle
+hooks from `KAP_PROBES`, a JSON array of objects with `port` and `path`. Calls to
+and from other agents require `--server-url`.
 
 Step events are written to standard error as structured JSON log records with
 the message `step`. With `--server-url`, they are also sent to the server's

@@ -38,6 +38,9 @@ type Inbound struct {
 	// are refused, so that clients outside the pod cannot reach the explicit
 	// proxy, which acts with the agent's credentials, through the relay.
 	ReservedPorts []uint16
+	// RelayOpaque reports whether connections of protocols other than HTTP are
+	// relayed. Defaults to relaying them.
+	RelayOpaque func() bool
 }
 
 func (in *Inbound) defaults() {
@@ -107,6 +110,10 @@ func (in *Inbound) handle(ctx context.Context, raw net.Conn, httpConns *connList
 		return
 	}
 	defer func() { _ = raw.Close() }()
+	if in.RelayOpaque != nil && !in.RelayOpaque() {
+		in.Logger.Debug("refused an inbound connection of a protocol other than HTTP", "port", dst.Port())
+		return
+	}
 	upstream, err := in.Dial(ctx, "tcp", in.agentAddress(dst))
 	if err != nil {
 		in.Logger.Debug("connecting to the agent failed", "port", dst.Port(), "error", err)

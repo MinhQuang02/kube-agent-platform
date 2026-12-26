@@ -57,10 +57,15 @@ type Options struct {
 	// Budgets enforces AgentBudgets with leases from the server. Without it,
 	// model calls of agents with enforced budgets are denied.
 	Budgets *budget.Manager
-	// IdentityTokens obtains identity tokens for tool servers from the
-	// server. Without it, requests to tool servers that receive identity
-	// tokens fail.
+	// IdentityTokens obtains identity tokens for tool servers and other agents
+	// from the server. Without it, calls to other agents and requests to tool
+	// servers that receive identity tokens fail.
 	IdentityTokens proxy.IdentityTokens
+	// Callers verifies the identity tokens of calling agents. Without it, their
+	// calls are rejected.
+	Callers proxy.CallerVerifier
+	// Probes are the HTTP probes of the pod's containers.
+	Probes []proxy.Probe
 	// Approvals obtains approvals of held tool calls from the server.
 	// Without it, tool calls that require approval are denied.
 	Approvals proxy.Approvals
@@ -108,7 +113,8 @@ func New(o Options) (*Sidecar, error) {
 		compiler: compiler,
 		log:      o.Logger,
 		proxy: proxy.New(proxy.Options{Identity: o.Identity, Sink: o.Sink, Logger: o.Logger,
-			Budgets: budgetsOrNil(o.Budgets), IdentityTokens: o.IdentityTokens, Approvals: o.Approvals}),
+			Budgets: budgetsOrNil(o.Budgets), IdentityTokens: o.IdentityTokens, Approvals: o.Approvals,
+			Callers: o.Callers, Probes: o.Probes}),
 	}, nil
 }
 
@@ -205,7 +211,8 @@ func (s *Sidecar) Listen() error {
 		if a, ok := l.Addr().(*net.TCPAddr); ok {
 			reserved = append(reserved, uint16(a.Port))
 		}
-		in := &intercept.Inbound{Handler: s.proxy.Inbound, Logger: s.log, ReservedPorts: reserved}
+		in := &intercept.Inbound{Handler: s.proxy.Inbound, Logger: s.log, ReservedPorts: reserved,
+			RelayOpaque: s.proxy.AcceptsUnauthenticated}
 		return func(ctx context.Context) error { return in.Serve(ctx, l) }
 	}); err != nil {
 		return fail(err)

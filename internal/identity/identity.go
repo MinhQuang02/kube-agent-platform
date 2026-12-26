@@ -1,5 +1,5 @@
 // Package identity issues and verifies the tokens that identify agents to the
-// tool servers they call. Tokens are JWTs signed with ES256, and the public
+// tool servers and agents they call. Tokens are JWTs signed with ES256, and the public
 // keys are published as a JSON Web Key Set.
 package identity
 
@@ -46,6 +46,26 @@ type AgentClaims struct {
 	Pod            Pod    `json:"pod"`
 	// Run is the run of the request, if it belongs to one.
 	Run string `json:"run,omitempty"`
+	// Delegation is present in the tokens of calls to other agents, and in no
+	// other token.
+	Delegation *Delegation `json:"delegation,omitempty"`
+}
+
+// Delegation describes the chain of agent calls that a call to another agent
+// belongs to.
+type Delegation struct {
+	// Depth is the number of calls in the chain, including this one.
+	Depth int `json:"depth"`
+	// Root is the run at the start of the chain. It is omitted if the calling
+	// run is.
+	Root *RunRef `json:"root,omitempty"`
+}
+
+// RunRef identifies a run of an agent.
+type RunRef struct {
+	Namespace string `json:"namespace"`
+	Agent     string `json:"agent"`
+	Run       string `json:"run"`
 }
 
 // Pod identifies a pod.

@@ -109,10 +109,10 @@ func TestTokenClientBoundsItsCache(t *testing.T) {
 	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
 	c := &TokenClient{now: func() time.Time { return now }, cache: map[tokenKey]cachedToken{}}
 	for i := range maxCachedTokens {
-		c.store(tokenKey{"s", fmt.Sprint(i)}, cachedToken{token: "t", expires: now.Add(time.Duration(i%2) * 5 * time.Minute)})
+		c.store(tokenKey{recipient: "s", run: fmt.Sprint(i)}, cachedToken{token: "t", expires: now.Add(time.Duration(i%2) * 5 * time.Minute)})
 	}
 	// Expiring tokens are dropped first.
-	c.store(tokenKey{"s", "new"}, cachedToken{token: "t", expires: now.Add(5 * time.Minute)})
+	c.store(tokenKey{recipient: "s", run: "new"}, cachedToken{token: "t", expires: now.Add(5 * time.Minute)})
 	if len(c.cache) != maxCachedTokens/2+1 {
 		t.Errorf("cached tokens = %d", len(c.cache))
 	}

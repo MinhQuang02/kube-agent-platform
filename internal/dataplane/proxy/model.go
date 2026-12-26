@@ -78,7 +78,7 @@ func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request) {
 	} else {
 		d := policy.Authorize(s.Capabilities, s.Policies, policy.Input{
 			Agent:   s.Agent,
-			Run:     p.tracker.Snapshot(rn),
+			Run:     p.runState(rn),
 			Request: policy.Request{Operation: kapv1alpha1.OperationModelCall, Provider: prov.Name, Model: req.Model},
 		})
 		if !d.Allowed {

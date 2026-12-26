@@ -13,6 +13,9 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
+
+	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
+	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
 // TokensPath is the path of the server's identity token endpoint.
@@ -29,7 +32,8 @@ const (
 )
 
 // TokenClient obtains the identity tokens that the sidecar presents to tool
-// servers, and caches them per tool server and run.
+// servers and to the sidecars of other agents, and caches them per recipient
+// and run.
 type TokenClient struct {
 	url       string
 	tokenFile string
@@ -41,7 +45,24 @@ type TokenClient struct {
 	cache map[tokenKey]cachedToken
 }
 
-type tokenKey struct{ server, run string }
+// tokenKey identifies a token. The depth is 0 for tool servers.
+type tokenKey struct {
+	recipient, run string
+	depth          int
+	root           identity.RunRef
+}
+
+type tokenRequest struct {
+	ToolServer string               `json:"toolServer,omitempty"`
+	Agent      *agentName           `json:"agent,omitempty"`
+	Run        string               `json:"run,omitempty"`
+	Delegation *identity.Delegation `json:"delegation,omitempty"`
+}
+
+type agentName struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+}
 
 type cachedToken struct {
 	token   string
@@ -61,15 +82,28 @@ func NewTokenClient(serverURL, tokenFile string, ca []byte) (*TokenClient, error
 // Token returns an identity token for a tool server and a run, which is empty
 // for requests outside any run.
 func (c *TokenClient) Token(ctx context.Context, server, run string) (string, error) {
-	key := tokenKey{server, run}
+	return c.token(ctx, tokenKey{recipient: server, run: run}, tokenRequest{ToolServer: server, Run: run})
+}
+
+// AgentToken returns an identity token for a call to another agent. The run is
+// empty for requests outside any run.
+func (c *TokenClient) AgentToken(ctx context.Context, peer policy.AgentRef, run string, d identity.Delegation) (string, error) {
+	key := tokenKey{recipient: peer.String(), run: run, depth: d.Depth}
+	if d.Root != nil {
+		key.root = *d.Root
+	}
+	return c.token(ctx, key, tokenRequest{Agent: &agentName{peer.Namespace, peer.Name}, Run: run, Delegation: &d})
+}
+
+func (c *TokenClient) token(ctx context.Context, key tokenKey, request tokenRequest) (string, error) {
 	c.mu.Lock()
 	t, ok := c.cache[key]
 	c.mu.Unlock()
 	if ok && t.expires.Sub(c.now()) > tokenRefreshMargin {
 		return t.token, nil
 	}
-	v, err, _ := c.group.Do(server+"\x00"+run, func() (any, error) {
-		t, err := c.fetch(ctx, server, run)
+	v, err, _ := c.group.Do(fmt.Sprintf("%q", []any{key}), func() (any, error) {
+		t, err := c.fetch(ctx, request)
 		if err != nil {
 			return nil, err
 		}
@@ -101,8 +135,8 @@ func (c *TokenClient) store(key tokenKey, t cachedToken) {
 	c.cache[key] = t
 }
 
-func (c *TokenClient) fetch(ctx context.Context, server, run string) (cachedToken, error) {
-	body, err := json.Marshal(map[string]string{"toolServer": server, "run": run})
+func (c *TokenClient) fetch(ctx context.Context, request tokenRequest) (cachedToken, error) {
+	body, err := json.Marshal(request)
 	if err != nil {
 		return cachedToken{}, err
 	}
