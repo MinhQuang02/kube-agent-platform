@@ -308,6 +308,9 @@ func (s *Store) Maintain(ctx context.Context, retention time.Duration) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM kap_approvals WHERE expires_at < $1`, cutoff); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM kap_anomalies WHERE time < $1`, cutoff); err != nil {
+			return err
+		}
 		// Ledgers are kept for a month beyond the retention period, so that
 		// the ledger of a period in progress is never removed.
 		_, err = tx.Exec(ctx, `DELETE FROM kap_budget_ledgers WHERE period_start < $1`, cutoff.AddDate(0, 0, -31))
@@ -317,8 +320,14 @@ func (s *Store) Maintain(ctx context.Context, retention time.Duration) error {
 
 // Record stores steps and updates the runs they belong to.
 func (s *Store) Record(ctx context.Context, steps []event.Step) error {
+	_, err := s.record(ctx, steps, nil)
+	return err
+}
+
+// record stores steps and, with anomaly options, the anomalies they reveal.
+func (s *Store) record(ctx context.Context, steps []event.Step, detect *AnomalyOptions) (anomalies []Anomaly, err error) {
 	if len(steps) == 0 {
-		return nil
+		return nil, nil
 	}
 	now := s.now()
 	rows := make([][]any, 0, len(steps))
@@ -329,7 +338,7 @@ func (s *Store) Record(ctx context.Context, steps []event.Step) error {
 		}
 		data, err := json.Marshal(st)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		recorded := st.Time
 		if recorded.IsZero() || recorded.Before(now.Add(-maxStepAge)) || recorded.After(now.Add(maxStepSkew)) {
@@ -337,7 +346,7 @@ func (s *Store) Record(ctx context.Context, steps []event.Step) error {
 		}
 		rows = append(rows, []any{recorded, st.ID, st.Namespace, st.Agent, st.RunID, string(st.Kind), st.Decision.Allowed, data})
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TEMPORARY TABLE kap_incoming_steps (
 			time timestamptz, id text, namespace text, agent text, run_id text, kind text, allowed boolean, data jsonb
 		) ON COMMIT DROP;
@@ -365,11 +374,28 @@ func (s *Store) Record(ctx context.Context, steps []event.Step) error {
 		if _, err := tx.Exec(ctx, updateHourlySQL); err != nil {
 			return err
 		}
+		if detect != nil {
+			access, err := detectNewAccess(ctx, tx, now, detect)
+			if err != nil {
+				return fmt.Errorf("detecting new access: %w", err)
+			}
+			outliers, err := detectRunOutliers(ctx, tx, now, detect)
+			if err != nil {
+				return fmt.Errorf("comparing runs: %w", err)
+			}
+			if anomalies, err = insertAnomalies(ctx, tx, append(access, outliers...)); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, updateAccessSQL); err != nil {
 			return err
 		}
 		return appendToChains(ctx, tx, heads)
 	})
+	if err != nil {
+		return nil, err
+	}
+	return anomalies, nil
 }
 
 // insertStepsSQL inserts the incoming steps that are not recorded yet and

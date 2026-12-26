@@ -13,7 +13,17 @@ tests:
         values: '_x10 1x120'
       - series: 'kap_approval_decisions_total{namespace="shop", agent="support", state="Approved", pod="kap-server-0"}'
         values: '_x10 1x120'
+      - series: 'kap_anomalies_total{namespace="shop", agent="billing", type="NewAccess", pod="kap-server-0"}'
+        values: '_x10 1x120'
     promql_expr_test:
+      - expr: ALERTS{alertname="KapAgentAnomaly"}
+        eval_time: 12m
+        exp_samples:
+          - labels: ALERTS{alertname="KapAgentAnomaly", alertstate="firing", namespace="shop", agent="billing", type="NewAccess", severity="info"}
+            value: 1
+      - expr: ALERTS{alertname="KapAgentAnomaly"}
+        eval_time: 40m
+        exp_samples: []
       - expr: ALERTS{alertname="KapSidecarBypassDetected"}
         eval_time: 12m
         exp_samples:

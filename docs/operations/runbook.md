@@ -145,6 +145,21 @@ causes are a Secret or key that does not exist, an expired webhook URL, a
 NetworkPolicy, and URLs that resolve to loopback or link-local addresses, which
 the server refuses.
 
+### KapAgentAnomaly
+
+An agent used a model, tool or host for the first time in its recent history,
+or a run was far above the agent's usual totals. The alert has the severity
+`info`; route it to where changes of agents are discussed rather than to a
+pager.
+
+1. List the anomalies: `kubectl kap anomalies --agent AGENT -n NAMESPACE`.
+2. Compare them with recent changes of the agent, its prompts and its tools. A
+   new grant that is used for the first time is expected.
+3. Read the run's timeline, `kubectl kap runs show RUN -n NAMESPACE`, for what
+   led to the deviation, such as a tool result with instructions for the model.
+4. If the behavior is not intended, stop the run or quarantine the agent, and
+   narrow its grants or add a guardrail before releasing it.
+
 ### KapAgentErrorBudgetBurn
 
 An agent consumes the error budget of one of its SLOs too fast; the `slo` and

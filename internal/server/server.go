@@ -68,6 +68,9 @@ type Options struct {
 	// Approvals records approvals of held tool calls; nil if the server has
 	// no database, in which case held tool calls are denied.
 	Approvals ApprovalStore
+	// Anomalies reads the detected anomalies; nil if recording is not
+	// configured.
+	Anomalies AnomalyStore
 	// Fleet reads the recent activity of agents, and AccessUse their use of
 	// models, tools and hosts; nil if recording is not configured.
 	Fleet     FleetStore
@@ -218,6 +221,7 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 			AccessUse:    o.AccessUse,
 			AccessPeriod: o.AccessPeriod,
 			Approvals:    approvals,
+			Anomalies:    o.Anomalies,
 			Logger:       o.Logger,
 		}).Register(mux)
 	}

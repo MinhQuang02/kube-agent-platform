@@ -4,5 +4,9 @@ postgres:
 server:
   # Signs audit checkpoints often enough for the tests.
   auditCheckpointInterval: 10s
+  # Compares agents with minutes instead of days of history.
+  anomalyDetection:
+    learningPeriod: 0s
+    minRuns: 3
   tracing:
     endpoint: http://otlp-receiver.kap-e2e-otlp.svc:8080

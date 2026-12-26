@@ -38,6 +38,13 @@ spec:
             - --log-level={{ $values.logLevel }}
             - --retention={{ $values.retention }}
             - --audit-checkpoint-interval={{ $values.auditCheckpointInterval }}
+            - --anomaly-detection={{ $values.anomalyDetection.enabled }}
+            {{- if $values.anomalyDetection.enabled }}
+            - --anomaly-window={{ $values.anomalyDetection.window }}
+            - --anomaly-learning-period={{ $values.anomalyDetection.learningPeriod }}
+            - --anomaly-min-runs={{ $values.anomalyDetection.minRuns }}
+            - --anomaly-factor={{ $values.anomalyDetection.factor }}
+            {{- end }}
             - --quarantine-on-bypass={{ $values.quarantineOnBypass }}
             {{- if .Values.nodeAgent.enabled }}
             - --node-agent-service-account={{ .Values.nodeAgent.namespace }}/kap-node-agent

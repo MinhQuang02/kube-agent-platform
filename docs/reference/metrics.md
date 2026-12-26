@@ -78,6 +78,15 @@ Counters and the histogram are counted by the replica that recorded each
 event, so aggregate them with `sum`; every replica exposes the same pending
 counts, so aggregate those with `max`.
 
+## Anomaly metrics
+
+When the server is connected to a database and
+[anomaly detection](../concepts.md#anomalies) is enabled:
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `kap_anomalies_total` | Counter | `namespace`, `agent`, `type` | Behavior that deviates from the agent's recent history: `NewAccess` or `RunOutlier`. |
+
 ## Isolation metrics
 
 The server counts reports of sidecars that detected a container of their pod
@@ -165,6 +174,7 @@ kubectl apply -k config/prometheus
 | `KapAgentRunLimitsExceeded` | More than five requests of an agent are denied by run limits within 15 minutes. |
 | `KapBudgetNearlyExhausted` | A budget's usage exceeds 90% of its limit in the current period. |
 | `KapSidecarBypassDetected` | A sidecar reported traffic around it within the last ten minutes. |
+| `KapAgentAnomaly` | An anomaly of an agent was detected within the last 15 minutes. |
 | `KapApprovalsExpiring` | An approval request of an agent expired without a decision within the last hour. |
 | `KapApprovalNotificationsFailing` | A notification of an approval to a webhook failed or was dropped within the last 15 minutes. |
 | `KapServerDown` | No server instance has been scraped successfully for five minutes. |
@@ -185,7 +195,7 @@ chart, as deployed by kube-prometheus-stack, loads into the folder named by the
 
 | Dashboard | Content |
 |---|---|
-| KAP / Fleet | Active agents, requests, denials and cost of all agents; top agents by cost, denials and runtime events; token use and cost by model; budget usage; remaining SLO error budgets; pending approvals, approval decisions and the time to decision. Series link to the agent dashboard. |
+| KAP / Fleet | Active agents, requests, denials and cost of all agents; top agents by cost, denials and runtime events; token use and cost by model; budget usage; remaining SLO error budgets; pending approvals, approval decisions and the time to decision; anomalies by type and agent. Series link to the agent dashboard. |
 | KAP / Agent | One agent: requests by kind and decision, denials by layer, latency, upstream and tool errors, tokens and cost by model, run cost and steps per run, SLO error budgets and burn rates, runtime events. |
 | KAP / Platform | Health of the platform: controller and server availability, reconciliations, admission webhook requests and latency, trace export, rejected runtime events, memory and CPU. |
 

@@ -134,6 +134,11 @@ cluster with JSON export to `nodeAgent.exportFile`; see the
 | `server.database.secretKey` | `url` | Key of the connection string. |
 | `server.retention` | `720h` | How long runs and steps are kept. |
 | `server.auditCheckpointInterval` | `5m` | How often the heads of audit chains are signed. |
+| `server.anomalyDetection.enabled` | `true` | Report [anomalies](../concepts.md#anomalies) of agents. |
+| `server.anomalyDetection.window` | `336h` | Period of recent history that agents are compared with. |
+| `server.anomalyDetection.learningPeriod` | `72h` | How long an agent must have been active before a new access is reported. |
+| `server.anomalyDetection.minRuns` | `20` | Recent runs an agent needs before its runs are compared. |
+| `server.anomalyDetection.factor` | `3` | Multiple of the 95th percentile of recent runs from which on a run is reported. |
 | `server.quarantineOnBypass` | `true` | Quarantine agents whose sidecar detects traffic around it. |
 | `server.tracing.endpoint` | `""` | OTLP/HTTP endpoint for traces of runs. |
 | `server.tracing.existingSecret` | `""` | Secret with further `OTEL_*` variables. |

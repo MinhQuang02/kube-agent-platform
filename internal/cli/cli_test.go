@@ -129,6 +129,11 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			TypeMeta: metav1.TypeMeta{Kind: "ApprovalList", APIVersion: "records.kap.dev/v1alpha1"},
 			Items:    []recordsv1alpha1.Approval{testApproval(recordsv1alpha1.ApprovalPending)},
 		})
+	case "GET " + records + "/namespaces/team-a/anomalies", "GET " + records + "/anomalies":
+		writeTestJSON(w, http.StatusOK, recordsv1alpha1.AnomalyList{Items: []recordsv1alpha1.Anomaly{{
+			ObjectMeta: metav1.ObjectMeta{Name: "an-1", Namespace: "team-a", CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Hour))},
+			Agent:      "triage", Run: "run-1", Type: recordsv1alpha1.AnomalyNewAccess, Message: "First use of tool tickets/close_all in the agent's recent history",
+		}}})
 	case "GET " + records + "/namespaces/team-a/approvals/ap-1":
 		writeTestJSON(w, http.StatusOK, testApproval(recordsv1alpha1.ApprovalPending))
 	case "PUT " + records + "/namespaces/team-a/approvals/ap-1/approval":
@@ -492,5 +497,29 @@ func TestApprovalCommands(t *testing.T) {
 	}
 	if code, _, errOut := kap("approve", "ap-2"); code != 1 || !strings.Contains(errOut, "can no longer be decided") {
 		t.Errorf("conflict: exit %d: %s", code, errOut)
+	}
+}
+
+func TestAnomaliesCommand(t *testing.T) {
+	api, kap := setup(t)
+	code, out, errOut := kap("anomalies", "--agent", "triage", "--type", "NewAccess", "--run", "run-1", "--since", "24h")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{"AGE", "MESSAGE", "triage", "NewAccess", "run-1", "First use of tool tickets/close_all"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, want := range []string{"fieldSelector=type%3DNewAccess%2Crun%3Drun-1", "labelSelector=kap.dev%2Fagent%3Dtriage", "since=24h", "limit=50"} {
+		if q := api.queries[0]; !strings.Contains(q, want) {
+			t.Errorf("query %s lacks %s", q, want)
+		}
+	}
+	if _, out, _ = kap("anomalies", "-A"); !strings.Contains(out, "NAMESPACE") || !strings.Contains(out, "team-a") {
+		t.Errorf("output of all namespaces:\n%s", out)
+	}
+	if code, _, errOut := kap("anomalies", "--type", "Other"); code != 1 || !strings.Contains(errOut, "unknown type") {
+		t.Errorf("unknown type: exit %d: %s", code, errOut)
 	}
 }

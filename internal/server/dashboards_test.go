@@ -49,6 +49,7 @@ func platformSeries(t *testing.T) map[string]bool {
 	(&BudgetStatus{}).RegisterMetrics(reg)
 	(&RuntimeEventsHandler{}).RegisterMetrics(reg)
 	(&Approvals{}).RegisterMetrics(reg)
+	(&AnomalyDetector{}).RegisterMetrics(reg)
 	traces.New(nil, traces.Options{Metrics: reg})
 	record := regexp.MustCompile(`record: (\S+)`)
 	for _, f := range []string{"../../config/prometheus/rules.yaml", "../controller/testdata/slo-rules.yaml"} {

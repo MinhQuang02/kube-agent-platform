@@ -83,7 +83,7 @@ chains.`,
 	f.StringVarP(&g.namespace, "namespace", "n", "", "The namespace of the agents.")
 	f.StringVar(&g.platformNamespace, "platform-namespace", "kap-system", "The namespace in which the platform is installed.")
 
-	root.AddCommand(newRunsCommand(g), newStepsCommand(g), newAuditCommand(g), newApprovalsCommand(g),
+	root.AddCommand(newRunsCommand(g), newStepsCommand(g), newAuditCommand(g), newAnomaliesCommand(g), newApprovalsCommand(g),
 		newDecideCommand(g, recordsv1alpha1.ApprovalApproved), newDecideCommand(g, recordsv1alpha1.ApprovalDenied))
 	root.AddCommand(newAgentCommands(g)...)
 	root.AddCommand(&cobra.Command{

@@ -97,6 +97,20 @@ server:
   retention: 720h
   # -- How often the heads of audit chains are signed.
   auditCheckpointInterval: 5m
+  anomalyDetection:
+    # -- Report behavior of agents that deviates from their recent history.
+    # Requires a database.
+    enabled: true
+    # -- Period of recent history that agents are compared with.
+    window: 336h
+    # -- How long an agent must have been active before the first use of a
+    # model, tool or host is reported.
+    learningPeriod: 72h
+    # -- Number of recent runs an agent needs before its runs are compared.
+    minRuns: 20
+    # -- Multiple of the 95th percentile of an agent's recent runs from which
+    # on a run is reported.
+    factor: 3
   # -- Quarantine agents whose sidecar detects a container that reaches the
   # network around it.
   quarantineOnBypass: true

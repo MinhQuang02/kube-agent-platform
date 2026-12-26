@@ -121,6 +121,29 @@ pod:
 kubectl kap steps --agent support-assistant --pod support-assistant-6f7c9-2xkqp --kind ProcessExec
 ```
 
+## Anomalies
+
+### `kubectl kap anomalies`
+
+Lists behavior that deviates from the agents' recent history, most recent
+first; see [Anomalies](../concepts.md#anomalies).
+
+| Flag | Description |
+|---|---|
+| `-A`, `--all-namespaces` | List the anomalies of all namespaces. |
+| `--agent`, `--run` | List the anomalies of one agent or one run. |
+| `--type` | `NewAccess` or `RunOutlier`. |
+| `--since` | A duration such as `24h`, or an RFC 3339 time. |
+| `--limit` | Maximum number of anomalies; `0` lists all. Defaults to 50. |
+| `-o` | `json` or `yaml` instead of a table. |
+
+```text
+$ kubectl kap anomalies -n shop --since 24h
+AGE   AGENT               TYPE         RUN      MESSAGE
+12m   support-assistant   NewAccess    7d2e41   First use of tool payments/refund in the agent's recent history
+3h    support-assistant   RunOutlier   51c09a   Tool calls: 60, 6.7 times the 95th percentile of the agent's last 214 runs (9)
+```
+
 ## Approvals
 
 ### `kubectl kap approvals`
@@ -207,6 +230,7 @@ kubectl kap audit verify -f triage-audit.json --keys audit-keys.pem
 | `runs show` | `get` on `agents/runs` in `records.kap.dev` for the agent |
 | `steps` | `list` on `steps.records.kap.dev` in the namespace, or cluster-wide with `-A`; with `--agent` alone, `get` on `agents/steps` for the agent |
 | `runs stop`, `suspend`, `resume`, `quarantine`, `release` | `patch` on `agents.kap.dev` |
+| `anomalies` | `list` on `anomalies.records.kap.dev` in the namespace, or cluster-wide with `-A` |
 | `approvals`, `approvals show` | `list` or `get` on `approvals.records.kap.dev` |
 | `approve`, `deny` | `update` on `approvals/approval` in `records.kap.dev`, and membership in the reviewers of the rules that list reviewers |
 | `audit export`, `audit verify` | `get` on `agents/audit` in `records.kap.dev`; `get` on the `kap-audit-public-keys` ConfigMap without `--keys` |
