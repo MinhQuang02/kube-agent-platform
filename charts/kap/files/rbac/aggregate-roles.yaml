@@ -21,6 +21,13 @@ rules:
   - apiGroups: ["records.kap.dev"]
     resources: ["agentaccesses"]
     verbs: ["get", "list"]
+  # Tool calls held for approval; admins may decide them.
+  - apiGroups: ["records.kap.dev"]
+    resources: ["approvals"]
+    verbs: ["get", "list"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["approvals/approval"]
+    verbs: ["update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -46,6 +53,9 @@ rules:
   - apiGroups: ["records.kap.dev"]
     resources: ["agentaccesses"]
     verbs: ["get", "list"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["approvals"]
+    verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -63,3 +73,20 @@ rules:
   - apiGroups: ["records.kap.dev"]
     resources: ["agents/runs", "agents/steps"]
     verbs: ["get"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["approvals"]
+    verbs: ["get", "list"]
+---
+# Binds reviewers who decide held tool calls without other permissions, for
+# example with a RoleBinding of a group in the namespaces they review.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kap-approval-reviewer
+rules:
+  - apiGroups: ["records.kap.dev"]
+    resources: ["approvals"]
+    verbs: ["get", "list"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["approvals/approval"]
+    verbs: ["update"]
