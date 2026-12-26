@@ -6,6 +6,8 @@ import type {
   AgentBudget,
   AgentPolicy,
   AgentSummary,
+  Anomaly,
+  AnomalyType,
   Approval,
   ApprovalState,
   AuditReport,
@@ -190,6 +192,29 @@ export function useApprovals(namespace: string | undefined, state: ApprovalState
       kubeGet<List<Approval>>(scoped(RECORDS, namespace, "approvals"), {
         fieldSelector: state ? `status.state=${state}` : undefined,
         labelSelector: agent ? `kap.dev/agent=${agent}` : undefined,
+        limit: 200,
+      }),
+    ...live,
+  });
+}
+
+export interface AnomalyFilter {
+  namespace?: string;
+  agent?: string;
+  run?: string;
+  type?: AnomalyType;
+  since?: string;
+}
+
+export function useAnomalies(f: AnomalyFilter) {
+  const fields = [f.type && `type=${f.type}`, f.run && `run=${f.run}`].filter(Boolean).join(",");
+  return useQuery({
+    queryKey: ["anomalies", f],
+    queryFn: () =>
+      kubeGet<List<Anomaly>>(scoped(RECORDS, f.namespace, "anomalies"), {
+        labelSelector: f.agent ? `kap.dev/agent=${f.agent}` : undefined,
+        fieldSelector: fields || undefined,
+        since: f.since,
         limit: 200,
       }),
     ...live,

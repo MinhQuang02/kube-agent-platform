@@ -16,6 +16,7 @@ installed with the platform as the `kap-console` Deployment and Service in the
 | Run | The run's totals and its timeline: every step with its offset, target, decision and duration, and the recorded data of each step. Action: stop the run. |
 | Steps | Steps across runs, agents and pods, filtered by kind, run, pod, time and decision. |
 | Approvals | Tool calls held for approval with their arguments, run and rules; decided approvals with the reviewer and reason. The navigation shows the number of pending approvals. Actions: approve, deny. |
+| Anomalies | Behavior that deviates from the agents' recent history, filtered by agent, type and time. The pages of agents and runs show their own anomalies. |
 | Access | The access of every agent with its findings, and reverse queries: the agents that can reach a host, a model, a model provider, a tool, a tool server or a secret, or that were observed to use a host, a model or a tool. |
 | Policies | Guardrail policies with their rules, the agents they select and the recent steps their rules matched. |
 | Budgets | Budgets with their consumption in the current period against their limits. |
@@ -87,6 +88,7 @@ namespace except where noted:
 | Pods and events | `list` on `pods` and `events` |
 | Audit | `get` on `agents/audit` in `records.kap.dev`: the `edit` and `admin` roles |
 | Agent and run actions | `patch` on `agents.kap.dev`: the `edit` and `admin` roles |
+| Anomalies | `list` on `anomalies.records.kap.dev` |
 | Approvals | `list` on `approvals.records.kap.dev`; to decide, `update` on `approvals/approval`: the `admin` role and the `kap-approval-reviewer` ClusterRole |
 | Namespace selector | `list` on `namespaces`, optional |
 

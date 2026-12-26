@@ -266,6 +266,19 @@ export interface Approval {
   };
 }
 
+export type AnomalyType = "NewAccess" | "RunOutlier";
+
+/** Behavior of an agent that deviates from its own recent history. */
+export interface Anomaly {
+  metadata: ObjectMeta;
+  agent: string;
+  run?: string;
+  type: AnomalyType;
+  message: string;
+  access?: { kind: "Model" | "Tool" | "Host" | "Program" | "File"; target: string };
+  metric?: { name: string; value: number; threshold: number; percentile95: number; runs: number };
+}
+
 export interface RunSummary {
   steps: number;
   modelCalls: number;

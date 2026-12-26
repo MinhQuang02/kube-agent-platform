@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
   FileCheck2,
   LayoutGrid,
   ListChecks,
@@ -24,6 +25,7 @@ const nav: { to: string; label: string; icon: ComponentType<{ className?: string
   { to: "/runs", label: "Runs", icon: PlayCircle },
   { to: "/steps", label: "Steps", icon: ListChecks },
   { to: "/approvals", label: "Approvals", icon: UserCheck },
+  { to: "/anomalies", label: "Anomalies", icon: Activity },
   { to: "/access", label: "Access", icon: Share2 },
   { to: "/policies", label: "Policies", icon: Shield },
   { to: "/budgets", label: "Budgets", icon: Wallet },

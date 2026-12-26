@@ -343,3 +343,42 @@ describe("approvals", () => {
     expect(screen.getByText(/approval 3f9c2a7b1e0d4c5a approved by alice after 95s/)).toBeInTheDocument();
   });
 });
+
+const anomaly = {
+  metadata: { name: "an-1", namespace: "team-a", creationTimestamp: new Date(Date.now() - 300_000).toISOString() },
+  agent: "triage",
+  run: "run-1",
+  type: "NewAccess",
+  message: "First use of tool tickets/close_all in the agent's recent history",
+  access: { kind: "Tool", target: "tickets/close_all" },
+};
+
+describe("anomalies", () => {
+  it("lists anomalies and filters them by type", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/anomalies`]: { metadata: {}, items: [anomaly] },
+    });
+    renderApp("/anomalies", "team-a");
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText(/First use of tool tickets\/close_all/)).toBeInTheDocument();
+    expect(within(table).getByRole("link", { name: "run-1" })).toHaveAttribute("href", "/runs/team-a/triage/run-1");
+    await userEvent.selectOptions(screen.getByLabelText("Type"), "Run outlier");
+    await waitFor(() => expect(calls.some((c) => c.query.get("fieldSelector") === "type=RunOutlier")).toBe(true));
+  });
+
+  it("shows the anomalies of an agent and of a run", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: agent,
+      [`GET ${RECORDS}/namespaces/team-a/agents/triage/runs/run-1`]: run,
+      [`GET ${RECORDS}/namespaces/team-a/anomalies`]: { metadata: {}, items: [anomaly] },
+    });
+    const { unmount } = renderApp("/agents/team-a/triage?tab=anomalies");
+    expect(await screen.findByText(/First use of tool/)).toBeInTheDocument();
+    expect(calls.some((c) => c.query.get("labelSelector") === "kap.dev/agent=triage")).toBe(true);
+    unmount();
+    renderApp("/runs/team-a/triage/run-1");
+    expect(within(await screen.findByRole("list", { name: "Anomalies of the run" })).getByText(/First use of tool/)).toBeInTheDocument();
+    expect(calls.some((c) => c.query.get("fieldSelector") === "run=run-1")).toBe(true);
+  });
+});

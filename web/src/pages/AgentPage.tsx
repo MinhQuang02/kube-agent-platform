@@ -8,6 +8,7 @@ import {
   useAgentEvents,
   useAgentPods,
   useAgentSummary,
+  useAnomalies,
   useCan,
   useRuns,
   useSteps,
@@ -16,6 +17,7 @@ import {
 } from "@/api/queries";
 import type { Activity, Agent, AgentSummary, Condition } from "@/api/types";
 import { AccessDetails } from "@/components/AccessDetails";
+import { AnomaliesTable } from "@/components/AnomaliesTable";
 import { StateBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PageHeader } from "@/components/PageHeader";
@@ -31,7 +33,7 @@ import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { age, count, dollars } from "@/lib/format";
 import { useDebounced } from "@/lib/useDebounced";
 
-const tabs = ["overview", "runs", "steps", "access", "pods"] as const;
+const tabs = ["overview", "runs", "steps", "anomalies", "access", "pods"] as const;
 type Tab = (typeof tabs)[number];
 
 export function AgentPage() {
@@ -70,6 +72,11 @@ export function AgentPage() {
           },
           { value: "runs", label: "Runs", content: tab === "runs" && <AgentRuns namespace={namespace} name={name} /> },
           { value: "steps", label: "Steps", content: tab === "steps" && <AgentSteps namespace={namespace} name={name} /> },
+          {
+            value: "anomalies",
+            label: "Anomalies",
+            content: tab === "anomalies" && <AgentAnomalies namespace={namespace} name={name} />,
+          },
           { value: "access", label: "Access", content: tab === "access" && <AgentAccessTab namespace={namespace} name={name} /> },
           {
             value: "pods",
@@ -323,6 +330,16 @@ function AgentRuns({ namespace, name }: { namespace: string; name: string }) {
   return (
     <Card>
       <QueryState query={runs}>{(list) => <RunsTable runs={list.items} showAgent={false} />}</QueryState>
+    </Card>
+  );
+}
+
+function AgentAnomalies({ namespace, name }: { namespace: string; name: string }) {
+  const anomalies = useAnomalies({ namespace, agent: name });
+  return (
+    <Card>
+      <CardHeader title="Anomalies" description="Behavior that deviates from the agent's own recent history." />
+      <QueryState query={anomalies}>{(list) => <AnomaliesTable anomalies={list.items} showAgent={false} />}</QueryState>
     </Card>
   );
 }
