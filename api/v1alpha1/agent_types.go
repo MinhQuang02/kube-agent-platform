@@ -68,6 +68,7 @@ const (
 // AgentSpec defines the desired state of an Agent.
 // +kubebuilder:validation:XValidation:rule="self.mode != 'Scheduled' || !has(self.workload.template) || has(self.schedule)",message="schedule is required for managed Scheduled agents"
 // +kubebuilder:validation:XValidation:rule="!has(self.replicas) || self.mode == 'Service'",message="replicas is only supported for Service agents"
+// +kubebuilder:validation:XValidation:rule="!has(self.a2a) || self.mode == 'Service'",message="a2a is only supported for Service agents"
 type AgentSpec struct {
 	// Mode determines which workload the platform manages and how runs are delimited.
 	// +kubebuilder:default=Service
@@ -116,6 +117,19 @@ type AgentSpec struct {
 	// +kubebuilder:validation:MaxItems=64
 	// +optional
 	Tools []ToolAccess `json:"tools,omitempty"`
+
+	// Agents lists the agents that the agent may call over the Agent2Agent (A2A)
+	// protocol. Calls to agents that are not granted here are denied.
+	// +listType=map
+	// +listMapKey=agent
+	// +kubebuilder:validation:MaxItems=64
+	// +optional
+	Agents []AgentAccess `json:"agents,omitempty"`
+
+	// A2A declares that the agent serves the Agent2Agent (A2A) protocol and which
+	// agents may call it. Agents without it cannot be called through the platform.
+	// +optional
+	A2A *A2ASpec `json:"a2a,omitempty"`
 
 	// Egress lists the external hosts the agent may connect to directly. All other
 	// outbound connections are denied.
@@ -296,6 +310,89 @@ type ToolAccess struct {
 	Allow []string `json:"allow,omitempty"`
 }
 
+// AgentAccess grants calls to another agent.
+type AgentAccess struct {
+	// Agent is the name of the Agent that may be called.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Agent string `json:"agent"`
+
+	// Namespace of the called agent. Defaults to the namespace of the calling
+	// agent. An agent in another namespace must admit the caller in
+	// spec.a2a.callers.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+}
+
+// NamespaceOr returns the namespace of the called agent, or own, the namespace
+// of the calling agent, if none is set.
+func (a *AgentAccess) NamespaceOr(own string) string {
+	if a.Namespace != "" {
+		return a.Namespace
+	}
+	return own
+}
+
+// A2ASpec describes how other agents reach the agent over the A2A protocol.
+type A2ASpec struct {
+	// URL is the base URL of the agent's A2A server within the cluster, usually
+	// that of a Service. The agent card is read from
+	// .well-known/agent-card.json below it, and the paths of the JSON-RPC and
+	// HTTP+JSON interfaces in the card are relative to its host.
+	// +kubebuilder:validation:Pattern=`^https?://[^/?#]+(/[^?#]*)?$`
+	// +kubebuilder:validation:MaxLength=2048
+	URL string `json:"url"`
+
+	// Callers lists the agents that may call the agent. Empty admits every agent
+	// of the agent's own namespace, and no agent of other namespaces.
+	// +kubebuilder:validation:MaxItems=64
+	// +optional
+	Callers []A2ACaller `json:"callers,omitempty"`
+
+	// AgentsOnly rejects every inbound request that does not carry the identity
+	// of an admitted calling agent, including requests of users and of workloads
+	// that the platform does not govern. The HTTP probes declared by the pod's
+	// containers remain available.
+	// +optional
+	AgentsOnly bool `json:"agentsOnly,omitempty"`
+}
+
+// A2ACaller admits calling agents.
+type A2ACaller struct {
+	// Namespace of the calling agents. Defaults to the agent's own namespace.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+
+	// Agent is the name of a calling agent. Empty admits every agent of the
+	// namespace.
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	Agent string `json:"agent,omitempty"`
+}
+
+// Admits reports whether an agent may call the agent with this spec, whose
+// namespace is own.
+func (s *A2ASpec) Admits(own, callerNamespace, callerAgent string) bool {
+	if s == nil {
+		return false
+	}
+	if len(s.Callers) == 0 {
+		return callerNamespace == own
+	}
+	for _, c := range s.Callers {
+		namespace := c.Namespace
+		if namespace == "" {
+			namespace = own
+		}
+		if namespace == callerNamespace && (c.Agent == "" || c.Agent == callerAgent) {
+			return true
+		}
+	}
+	return false
+}
+
 // EgressSpec defines direct outbound access for an agent.
 type EgressSpec struct {
 	// AllowedHosts lists host names the agent may connect to. Entries are exact
@@ -307,9 +404,9 @@ type EgressSpec struct {
 }
 
 // RunLimits bounds the resources a single run may consume. When a limit is
-// reached, further model and tool calls of the run are rejected.
+// reached, further model, tool and agent calls of the run are rejected.
 type RunLimits struct {
-	// MaxSteps is the maximum number of model and tool calls in a run.
+	// MaxSteps is the maximum number of model, tool and agent calls in a run.
 	// +kubebuilder:validation:Minimum=1
 	// +optional
 	MaxSteps *int32 `json:"maxSteps,omitempty"`
@@ -332,15 +429,30 @@ type RunLimits struct {
 	// +optional
 	MaxDuration *metav1.Duration `json:"maxDuration,omitempty"`
 
-	// LoopDetection stops runs that repeat the same tool call.
+	// MaxDelegationDepth is the maximum number of agent calls in a chain of
+	// delegation that a call of this agent may extend. A run started by a user, a
+	// task or a schedule has depth 0, and the run that an agent call starts is one
+	// deeper than the caller's. Defaults to 8.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=64
+	// +optional
+	MaxDelegationDepth *int32 `json:"maxDelegationDepth,omitempty"`
+
+	// LoopDetection stops runs that repeat the same tool call or send the same
+	// message to an agent.
 	// +optional
 	LoopDetection *LoopDetection `json:"loopDetection,omitempty"`
 }
 
-// LoopDetection configures detection of repetitive tool calls.
+// DefaultMaxDelegationDepth is the maximum depth of delegation between agents
+// that do not declare spec.limits.maxDelegationDepth.
+const DefaultMaxDelegationDepth = 8
+
+// LoopDetection configures detection of repetitive calls.
 type LoopDetection struct {
 	// MaxIdenticalToolCalls is the number of calls with the same tool and the same
-	// arguments allowed in a run. The next identical call is rejected.
+	// arguments, or to the same agent with the same message content, allowed in a
+	// run. The next identical call is rejected.
 	// +kubebuilder:validation:Minimum=2
 	MaxIdenticalToolCalls int32 `json:"maxIdenticalToolCalls"`
 }

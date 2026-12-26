@@ -1,7 +1,7 @@
 // Package policy decides whether an agent request is allowed.
 //
 // A decision combines two layers. Capabilities, declared in the Agent spec,
-// grant access to models, tools and egress hosts; anything not granted is
+// grant access to models, tools, agents and egress hosts; anything not granted is
 // denied. Guardrails, declared in AgentPolicy objects, further restrict granted
 // requests with rules that may include CEL conditions.
 package policy
@@ -30,7 +30,22 @@ type Run struct {
 	Tokens    int64
 	Cost      money.Micros
 	Elapsed   time.Duration
+
+	// Depth is the number of agent calls that led to the run: 0 unless another
+	// agent's call started it.
+	Depth int
+	// Caller is the agent whose call started the run, if any.
+	Caller AgentRef
 }
+
+// AgentRef identifies an agent.
+type AgentRef struct {
+	Namespace string
+	Name      string
+}
+
+// String returns "<namespace>/<name>".
+func (r AgentRef) String() string { return r.Namespace + "/" + r.Name }
 
 // Request describes a single operation issued by an agent. Only the fields
 // relevant to the operation are set.
@@ -45,6 +60,14 @@ type Request struct {
 	Server    string
 	Tool      string
 	Arguments map[string]any
+
+	// Peer identifies the agent called by an AgentCall. Method is the A2A
+	// method, Message the sent message as decoded JSON, and Text the text of
+	// its parts.
+	Peer    AgentRef
+	Method  string
+	Message map[string]any
+	Text    string
 
 	// Host and Port identify the target of an Egress connection.
 	Host string

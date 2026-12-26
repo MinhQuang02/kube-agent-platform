@@ -22,6 +22,7 @@ func testSpec() *kapv1alpha1.AgentSpec {
 			{Server: "jira", Allow: []string{"search_*", "create_issue"}},
 			{Server: "github"},
 		},
+		Agents: []kapv1alpha1.AgentAccess{{Agent: "researcher"}, {Agent: "billing", Namespace: "finance"}},
 		Egress: &kapv1alpha1.EgressSpec{AllowedHosts: []string{"pypi.org", "*.githubusercontent.com"}},
 	}
 }
@@ -34,12 +35,16 @@ func toolReq(server, tool string, args map[string]any) Request {
 	return Request{Operation: kapv1alpha1.OperationToolCall, Server: server, Tool: tool, Arguments: args}
 }
 
+func agentReq(namespace, name string) Request {
+	return Request{Operation: kapv1alpha1.OperationAgentCall, Peer: AgentRef{Namespace: namespace, Name: name}, Method: "message/send"}
+}
+
 func egressReq(host string) Request {
 	return Request{Operation: kapv1alpha1.OperationEgress, Host: host, Port: 443}
 }
 
 func TestCapabilities(t *testing.T) {
-	caps := NewCapabilities(testSpec())
+	caps := NewCapabilities("team-a", testSpec())
 	tests := []struct {
 		name string
 		req  Request
@@ -53,6 +58,10 @@ func TestCapabilities(t *testing.T) {
 		{"tool outside allow list", toolReq("jira", "delete_project", nil), false},
 		{"server without allow list", toolReq("github", "delete_repo", nil), true},
 		{"server not granted", toolReq("slack", "post", nil), false},
+		{"agent of the own namespace", agentReq("team-a", "researcher"), true},
+		{"agent of another namespace", agentReq("finance", "billing"), true},
+		{"namesake in another namespace", agentReq("finance", "researcher"), false},
+		{"agent not granted", agentReq("team-a", "billing"), false},
 		{"exact egress host", egressReq("pypi.org"), true},
 		{"wildcard egress host", egressReq("raw.githubusercontent.com"), true},
 		{"egress host not granted", egressReq("example.com"), false},
@@ -72,8 +81,8 @@ func TestCapabilities(t *testing.T) {
 }
 
 func TestZeroCapabilitiesDenyEverything(t *testing.T) {
-	caps := NewCapabilities(&kapv1alpha1.AgentSpec{})
-	for _, req := range []Request{modelReq("openai", "gpt-5"), toolReq("jira", "x", nil), egressReq("pypi.org")} {
+	caps := NewCapabilities("team-a", &kapv1alpha1.AgentSpec{})
+	for _, req := range []Request{modelReq("openai", "gpt-5"), toolReq("jira", "x", nil), agentReq("team-a", "x"), egressReq("pypi.org")} {
 		if ok, _ := caps.Check(req); ok {
 			t.Errorf("request %+v allowed by empty capabilities", req)
 		}
@@ -81,7 +90,7 @@ func TestZeroCapabilitiesDenyEverything(t *testing.T) {
 }
 
 func TestGrantHelpers(t *testing.T) {
-	caps := NewCapabilities(testSpec())
+	caps := NewCapabilities("team-a", testSpec())
 	checks := []struct {
 		name string
 		got  bool
@@ -134,7 +143,7 @@ func input(req Request) Input {
 }
 
 func TestAuthorizeGuardrails(t *testing.T) {
-	caps := NewCapabilities(testSpec())
+	caps := NewCapabilities("team-a", testSpec())
 	jiraProject := compile(t, "jira", kapv1alpha1.PolicyModeEnforce, nil, kapv1alpha1.PolicyRule{
 		Name:    "ops-project-only",
 		Action:  kapv1alpha1.RuleActionDeny,
@@ -192,7 +201,7 @@ func TestAuthorizeGuardrails(t *testing.T) {
 }
 
 func TestAuthorizeDryRunAndAudit(t *testing.T) {
-	caps := NewCapabilities(testSpec())
+	caps := NewCapabilities("team-a", testSpec())
 	dry := compile(t, "dry", kapv1alpha1.PolicyModeDryRun, nil, kapv1alpha1.PolicyRule{
 		Name:   "would-deny",
 		Action: kapv1alpha1.RuleActionDeny,
@@ -219,7 +228,7 @@ func TestAuthorizeDryRunAndAudit(t *testing.T) {
 }
 
 func TestTargetMatchingAcrossOperations(t *testing.T) {
-	caps := NewCapabilities(testSpec())
+	caps := NewCapabilities("team-a", testSpec())
 	hostsOnly := compile(t, "hosts", kapv1alpha1.PolicyModeEnforce, nil, kapv1alpha1.PolicyRule{
 		Name:   "deny-pypi",
 		Action: kapv1alpha1.RuleActionDeny,
@@ -239,6 +248,65 @@ func TestTargetMatchingAcrossOperations(t *testing.T) {
 	})
 	if d := Authorize(caps, []*CompiledPolicy{catchAll}, input(modelReq("openai", "gpt-5"))); !d.Allowed {
 		t.Errorf("label condition denied a prod agent: %+v", d)
+	}
+}
+
+func TestAuthorizeAgentCalls(t *testing.T) {
+	caps := NewCapabilities("team-a", testSpec())
+	policies := []*CompiledPolicy{compile(t, "agents", kapv1alpha1.PolicyModeEnforce, nil,
+		kapv1alpha1.PolicyRule{
+			Name:   "no-card-numbers",
+			Action: kapv1alpha1.RuleActionDeny,
+			Match:  kapv1alpha1.RuleMatch{Agents: []string{"finance/*"}},
+			When:   `request.agent.text.contains("4111")`,
+		},
+		kapv1alpha1.PolicyRule{
+			Name:   "metadata",
+			Action: kapv1alpha1.RuleActionDeny,
+			Match:  kapv1alpha1.RuleMatch{Operations: []kapv1alpha1.Operation{kapv1alpha1.OperationAgentCall}},
+			When:   `has(request.agent.message.metadata) && has(request.agent.message.metadata.internal)`,
+		},
+		kapv1alpha1.PolicyRule{
+			Name:   "delegated-runs-read-only",
+			Action: kapv1alpha1.RuleActionDeny,
+			Match:  kapv1alpha1.RuleMatch{Tools: []string{"*/delete_*"}},
+			When:   `run.depth > 0 && run.caller.agent != "supervisor"`,
+		},
+	)}
+	send := func(namespace, name, text string, metadata map[string]any) Request {
+		r := agentReq(namespace, name)
+		r.Text = text
+		r.Message = map[string]any{"messageId": "m1"}
+		if metadata != nil {
+			r.Message["metadata"] = metadata
+		}
+		return r
+	}
+	startedBy := func(caller string) Run {
+		return Run{ID: "run-1", Depth: 1, Caller: AgentRef{Namespace: "team-a", Name: caller}}
+	}
+	for _, tt := range []struct {
+		name     string
+		run      Run
+		req      Request
+		wantRule string
+	}{
+		{"unmatched text", Run{}, send("finance", "billing", "refund order 7", nil), ""},
+		{"matched text", Run{}, send("finance", "billing", "card 4111 1111", nil), "no-card-numbers"},
+		{"other agents", Run{}, send("team-a", "researcher", "card 4111 1111", nil), ""},
+		{"message field", Run{}, send("team-a", "researcher", "", map[string]any{"internal": true}), "metadata"},
+		{"tool of a run without a caller", Run{}, toolReq("github", "delete_repo", nil), ""},
+		{"tool of a delegated run", startedBy("researcher"), toolReq("github", "delete_repo", nil), "delegated-runs-read-only"},
+		{"tool of a trusted caller's run", startedBy("supervisor"), toolReq("github", "delete_repo", nil), ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			in := input(tt.req)
+			in.Run = tt.run
+			d := Authorize(caps, policies, in)
+			if d.Allowed != (tt.wantRule == "") || d.Rule != tt.wantRule {
+				t.Errorf("decision = %+v, want rule %q", d, tt.wantRule)
+			}
+		})
 	}
 }
 
@@ -288,7 +356,7 @@ func approvalRule(name string, tools ...string) kapv1alpha1.PolicyRule {
 }
 
 func TestAuthorizeRequireApproval(t *testing.T) {
-	caps := NewCapabilities(testSpec())
+	caps := NewCapabilities("team-a", testSpec())
 	refunds := approvalRule("large-issues", "jira/create_issue")
 	refunds.When = `request.tool.arguments.priority == "P1"`
 	refunds.Message = "P1 issues page the on-call engineer."
@@ -338,7 +406,7 @@ func TestAuthorizeRequireApproval(t *testing.T) {
 // the API server's validation prevents, denies it.
 func TestRequireApprovalDeniesOtherOperations(t *testing.T) {
 	p := &CompiledPolicy{Key: "team-a/broken", Rules: []CompiledRule{{Name: "hold-all", Action: kapv1alpha1.RuleActionRequireApproval}}}
-	d := Authorize(NewCapabilities(testSpec()), []*CompiledPolicy{p}, input(egressReq("pypi.org")))
+	d := Authorize(NewCapabilities("team-a", testSpec()), []*CompiledPolicy{p}, input(egressReq("pypi.org")))
 	if d.Allowed || d.Source != SourcePolicy || d.Approval != nil || !strings.Contains(d.Reason, "tool calls only") {
 		t.Fatalf("decision = %+v, want a policy denial", d)
 	}

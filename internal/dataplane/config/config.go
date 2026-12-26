@@ -113,7 +113,7 @@ func Build(compiler *policy.Compiler, b *Bundle) (*Snapshot, error) {
 			Mode:      agent.Spec.Mode,
 			Labels:    agent.Labels,
 		},
-		Capabilities:   policy.NewCapabilities(&agent.Spec),
+		Capabilities:   policy.NewCapabilities(agent.Namespace, &agent.Spec),
 		Limits:         limits,
 		Providers:      map[string]*Provider{},
 		ToolServers:    map[string]*ToolServer{},

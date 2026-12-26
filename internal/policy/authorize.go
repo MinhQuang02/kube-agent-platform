@@ -111,24 +111,26 @@ func matchesTarget(m *kapv1alpha1.RuleMatch, req *Request) bool {
 	if len(m.Operations) > 0 && !slices.Contains(m.Operations, req.Operation) {
 		return false
 	}
+	var patterns []string
+	matches := match.AnyGlob
+	var target string
 	switch req.Operation {
 	case kapv1alpha1.OperationModelCall:
-		if len(m.Tools) > 0 || len(m.Hosts) > 0 {
-			return false
-		}
-		return len(m.Models) == 0 || match.AnyGlob(m.Models, req.Provider+"/"+req.Model)
+		patterns, target = m.Models, req.Provider+"/"+req.Model
 	case kapv1alpha1.OperationToolCall:
-		if len(m.Models) > 0 || len(m.Hosts) > 0 {
-			return false
-		}
-		return len(m.Tools) == 0 || match.AnyGlob(m.Tools, req.Server+"/"+req.Tool)
+		patterns, target = m.Tools, req.Server+"/"+req.Tool
+	case kapv1alpha1.OperationAgentCall:
+		patterns, target = m.Agents, req.Peer.String()
 	case kapv1alpha1.OperationEgress:
-		if len(m.Models) > 0 || len(m.Tools) > 0 {
-			return false
-		}
-		return len(m.Hosts) == 0 || match.AnyHost(m.Hosts, req.Host)
+		patterns, target, matches = m.Hosts, req.Host, match.AnyHost
+	default:
+		return false
 	}
-	return false
+	if len(m.Models)+len(m.Tools)+len(m.Agents)+len(m.Hosts) > len(patterns) {
+		// The rule names targets of other operations.
+		return false
+	}
+	return len(patterns) == 0 || matches(patterns, target)
 }
 
 // activation builds the CEL variables for an input. Sub-objects of operations
@@ -142,6 +144,10 @@ func activation(in *Input) map[string]any {
 	args := in.Request.Arguments
 	if args == nil {
 		args = map[string]any{}
+	}
+	message := in.Request.Message
+	if message == nil {
+		message = map[string]any{}
 	}
 	return map[string]any{
 		"agent": map[string]any{
@@ -157,6 +163,11 @@ func activation(in *Input) map[string]any {
 			"tokens":         in.Run.Tokens,
 			"cost":           in.Run.Cost.Dollars(),
 			"elapsedSeconds": in.Run.Elapsed.Seconds(),
+			"depth":          int64(in.Run.Depth),
+			"caller": map[string]any{
+				"namespace": in.Run.Caller.Namespace,
+				"agent":     in.Run.Caller.Name,
+			},
 		},
 		"request": map[string]any{
 			"operation": string(in.Request.Operation),
@@ -168,6 +179,13 @@ func activation(in *Input) map[string]any {
 				"server":    in.Request.Server,
 				"name":      in.Request.Tool,
 				"arguments": args,
+			},
+			"agent": map[string]any{
+				"namespace": in.Request.Peer.Namespace,
+				"name":      in.Request.Peer.Name,
+				"method":    in.Request.Method,
+				"message":   message,
+				"text":      in.Request.Text,
 			},
 			"egress": map[string]any{
 				"host": in.Request.Host,

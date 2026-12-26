@@ -36,7 +36,7 @@ const (
 )
 
 // Operation is a kind of request issued by an agent.
-// +kubebuilder:validation:Enum=ModelCall;ToolCall;Egress
+// +kubebuilder:validation:Enum=ModelCall;ToolCall;AgentCall;Egress
 type Operation string
 
 const (
@@ -45,6 +45,10 @@ const (
 
 	// OperationToolCall is a call to a tool on a tool server.
 	OperationToolCall Operation = "ToolCall"
+
+	// OperationAgentCall is a message sent to another agent over the A2A
+	// protocol.
+	OperationAgentCall Operation = "AgentCall"
 
 	// OperationEgress is a direct outbound connection to an external host.
 	OperationEgress Operation = "Egress"
@@ -190,7 +194,7 @@ type Reviewer struct {
 // value; non-empty fields must all match.
 type RuleMatch struct {
 	// Operations restricts the rule to the given request kinds.
-	// +kubebuilder:validation:MaxItems=3
+	// +kubebuilder:validation:MaxItems=4
 	// +optional
 	Operations []Operation `json:"operations,omitempty"`
 
@@ -203,6 +207,12 @@ type RuleMatch struct {
 	// +kubebuilder:validation:MaxItems=128
 	// +optional
 	Tools []string `json:"tools,omitempty"`
+
+	// Agents are glob patterns matched against "<namespace>/<agent>" of the
+	// called agent.
+	// +kubebuilder:validation:MaxItems=64
+	// +optional
+	Agents []string `json:"agents,omitempty"`
 
 	// Hosts are host name patterns for egress requests. A leading "*." matches
 	// any subdomain.
@@ -236,8 +246,8 @@ type AgentPolicyStatus struct {
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
-// AgentPolicy defines guardrails evaluated for every model call, tool call and
-// egress connection of the selected agents.
+// AgentPolicy defines guardrails evaluated for every model call, tool call,
+// agent call and egress connection of the selected agents.
 type AgentPolicy struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

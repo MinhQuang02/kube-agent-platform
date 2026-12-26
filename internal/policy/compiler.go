@@ -28,9 +28,10 @@ type Compiler struct {
 // conditions. Conditions can reference three variables:
 //
 //   - agent:   name, namespace, mode, labels
-//   - run:     id, steps, toolCalls, tokens, cost (US dollars), elapsedSeconds
+//   - run:     id, steps, toolCalls, tokens, cost (US dollars), elapsedSeconds,
+//     depth, caller.{namespace,agent}
 //   - request: operation, model.{provider,name}, tool.{server,name,arguments},
-//     egress.{host,port}
+//     agent.{namespace,name,method,message,text}, egress.{host,port}
 func NewCompiler() (*Compiler, error) {
 	dynMap := cel.MapType(cel.StringType, cel.DynType)
 	env, err := cel.NewEnv(

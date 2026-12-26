@@ -33,8 +33,8 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          AgentPolicy defines guardrails evaluated for every model call, tool call and
-          egress connection of the selected agents.
+          AgentPolicy defines guardrails evaluated for every model call, tool call,
+          agent call and egress connection of the selected agents.
         properties:
           apiVersion:
             description: |-
@@ -237,6 +237,14 @@ spec:
                     match:
                       description: Match selects the requests the rule applies to.
                       properties:
+                        agents:
+                          description: |-
+                            Agents are glob patterns matched against "<namespace>/<agent>" of the
+                            called agent.
+                          items:
+                            type: string
+                          maxItems: 64
+                          type: array
                         hosts:
                           description: |-
                             Hosts are host name patterns for egress requests. A leading "*." matches
@@ -260,9 +268,10 @@ spec:
                             enum:
                             - ModelCall
                             - ToolCall
+                            - AgentCall
                             - Egress
                             type: string
-                          maxItems: 3
+                          maxItems: 4
                           type: array
                         tools:
                           description: Tools are glob patterns matched against "<server>/<tool>".

@@ -8,6 +8,7 @@ This page specifies how Kube Agent Platform authorizes the requests of an agent.
 |---|---|---|
 | `ModelCall` | calls a model through a ModelProvider | `<provider>/<model>` |
 | `ToolCall` | calls a tool on a ToolServer | `<server>/<tool>` |
+| `AgentCall` | sends a message to another agent over A2A | `<namespace>/<agent>` |
 | `Egress` | opens a direct outbound connection | host name |
 
 ## Evaluation order
@@ -15,8 +16,8 @@ This page specifies how Kube Agent Platform authorizes the requests of an agent.
 For every request:
 
 1. **Capabilities.** The request must be granted by the Agent spec
-   (`spec.models`, `spec.tools`, `spec.egress`). Otherwise it is denied and no
-   policy is evaluated.
+   (`spec.models`, `spec.tools`, `spec.agents`, `spec.egress`). Otherwise it is
+   denied and no policy is evaluated.
 2. **Guardrails.** Every rule of every AgentPolicy that selects the agent is
    evaluated. A rule matches when its `match` criteria and its `when` condition
    both match the request.
@@ -70,6 +71,7 @@ Empty fields match any value; all non-empty fields must match.
 | `operations` | the request kind |
 | `models` | glob patterns against `<provider>/<model>`; only model calls can match |
 | `tools` | glob patterns against `<server>/<tool>`; only tool calls can match |
+| `agents` | glob patterns against `<namespace>/<agent>` of the called agent; only agent calls can match |
 | `hosts` | host patterns for egress; only egress requests can match |
 
 In glob patterns, `*` matches any sequence of characters, including `/`, and `?`
@@ -84,12 +86,18 @@ evaluate to a boolean. It can reference these variables:
 | Variable | Fields |
 |---|---|
 | `agent` | `name`, `namespace`, `mode`, `labels` |
-| `run` | `id`, `steps`, `toolCalls`, `tokens`, `cost` (US dollars), `elapsedSeconds` |
-| `request` | `operation`, `model.provider`, `model.name`, `tool.server`, `tool.name`, `tool.arguments`, `egress.host`, `egress.port` |
+| `run` | `id`, `steps`, `toolCalls`, `tokens`, `cost` (US dollars), `elapsedSeconds`, `depth`, `caller.namespace`, `caller.agent` |
+| `request` | `operation`, `model.provider`, `model.name`, `tool.server`, `tool.name`, `tool.arguments`, `agent.namespace`, `agent.name`, `agent.method`, `agent.message`, `agent.text`, `egress.host`, `egress.port` |
 
 `run` describes the run *before* the request is executed. Fields of request
 kinds other than the current one are present with empty values. CEL string,
 list and set extensions are available.
+
+`run.depth` is the number of agent calls that led to the run: 0 for a run that a
+user, a task or a schedule started, and one more than the caller's for a run
+that another agent's call started. `run.caller` names that agent, and its fields
+are empty otherwise. `request.agent.message` is the A2A message as decoded JSON,
+and `request.agent.text` the text of its parts, separated by newlines.
 
 Examples:
 
@@ -102,6 +110,12 @@ run.cost > 0.25
 
 // Apply a rule to non-production agents only.
 agent.labels["tier"] != "production"
+
+// Do not delete anything on behalf of another agent.
+run.depth > 0 && request.tool.name.startsWith("delete_")
+
+// Keep internal ticket numbers from an agent of another team.
+request.agent.namespace == "partners" && request.agent.text.matches("INT-[0-9]+")
 
 // Guard against missing arguments explicitly.
 has(request.tool.arguments.priority) && request.tool.arguments.priority == "P1"
