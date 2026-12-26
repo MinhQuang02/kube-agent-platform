@@ -11,6 +11,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -129,8 +130,8 @@ func (r *AgentReconciler) applyOwned(ctx context.Context, agent *kapv1alpha1.Age
 	return apply(ctx, r.Client, obj)
 }
 
-// missingReferences returns the ModelProviders and ToolServers referenced by the
-// agent that do not exist.
+// missingReferences returns the ModelProviders, ToolServers and callable Agents
+// referenced by the agent that do not exist.
 func (r *AgentReconciler) missingReferences(ctx context.Context, agent *kapv1alpha1.Agent) ([]string, error) {
 	var missing []string
 	for _, m := range agent.Spec.Models {
@@ -149,6 +150,19 @@ func (r *AgentReconciler) missingReferences(ctx context.Context, agent *kapv1alp
 				return nil, err
 			}
 			missing = append(missing, "ToolServer/"+t.Server)
+		}
+	}
+	for i := range agent.Spec.Agents {
+		a := &agent.Spec.Agents[i]
+		key := types.NamespacedName{Namespace: a.NamespaceOr(agent.Namespace), Name: a.Agent}
+		callee := &kapv1alpha1.Agent{}
+		if err := r.Get(ctx, key, callee); err != nil && !apierrors.IsNotFound(err) {
+			return nil, err
+		}
+		// Whether an agent of another namespace exists is not disclosed to
+		// callers that it does not admit.
+		if !callee.Spec.A2A.Admits(key.Namespace, agent.Namespace, agent.Name) {
+			missing = append(missing, "Agent/"+key.String()+" that serves A2A and admits the agent")
 		}
 	}
 	return missing, nil
@@ -227,6 +241,13 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	serverToAgents := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
 		return requestsForIndex(ctx, r.Client, &kapv1alpha1.AgentList{}, indexAgentToolServers, obj)
 	})
+	calleeToAgents := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
+		list := &kapv1alpha1.AgentList{}
+		if err := r.List(ctx, list, client.MatchingFields{indexAgentCallees: client.ObjectKeyFromObject(obj).String()}); err != nil {
+			return nil
+		}
+		return requestsForList(list)
+	})
 	createOrDelete := predicate.Funcs{
 		CreateFunc:  func(_ event.CreateEvent) bool { return true },
 		DeleteFunc:  func(_ event.DeleteEvent) bool { return true },
@@ -243,8 +264,21 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.Pod{}, podToAgent, builder.WithPredicates(podPhaseChanged())).
 		Watches(&kapv1alpha1.ModelProvider{}, providerToAgents, builder.WithPredicates(createOrDelete)).
 		Watches(&kapv1alpha1.ToolServer{}, serverToAgents, builder.WithPredicates(createOrDelete)).
+		Watches(&kapv1alpha1.Agent{}, calleeToAgents, builder.WithPredicates(a2aChanged())).
 		Named("agent").
 		Complete(r)
+}
+
+// a2aChanged filters agent events to those that can change which agents may
+// call the agent.
+func a2aChanged() predicate.Predicate {
+	return predicate.Funcs{
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			oldAgent, ok1 := e.ObjectOld.(*kapv1alpha1.Agent)
+			newAgent, ok2 := e.ObjectNew.(*kapv1alpha1.Agent)
+			return !ok1 || !ok2 || !equality.Semantic.DeepEqual(oldAgent.Spec.A2A, newAgent.Spec.A2A)
+		},
+	}
 }
 
 // podPhaseChanged filters pod events to those that can change the number of

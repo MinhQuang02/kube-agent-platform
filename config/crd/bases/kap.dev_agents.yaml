@@ -60,6 +60,78 @@ spec:
           spec:
             description: AgentSpec defines the desired state of an Agent.
             properties:
+              a2a:
+                description: |-
+                  A2A declares that the agent serves the Agent2Agent (A2A) protocol and which
+                  agents may call it. Agents without it cannot be called through the platform.
+                properties:
+                  agentsOnly:
+                    description: |-
+                      AgentsOnly rejects every inbound request that does not carry the identity
+                      of an admitted calling agent, including requests of users and of workloads
+                      that the platform does not govern. The HTTP probes declared by the pod's
+                      containers remain available.
+                    type: boolean
+                  callers:
+                    description: |-
+                      Callers lists the agents that may call the agent. Empty admits every agent
+                      of the agent's own namespace, and no agent of other namespaces.
+                    items:
+                      description: A2ACaller admits calling agents.
+                      properties:
+                        agent:
+                          description: |-
+                            Agent is the name of a calling agent. Empty admits every agent of the
+                            namespace.
+                          maxLength: 253
+                          type: string
+                        namespace:
+                          description: Namespace of the calling agents. Defaults to
+                            the agent's own namespace.
+                          maxLength: 63
+                          type: string
+                      type: object
+                    maxItems: 64
+                    type: array
+                  url:
+                    description: |-
+                      URL is the base URL of the agent's A2A server within the cluster, usually
+                      that of a Service. The agent card is read from
+                      .well-known/agent-card.json below it, and the paths of the JSON-RPC and
+                      HTTP+JSON interfaces in the card are relative to its host.
+                    maxLength: 2048
+                    pattern: ^https?://[^/?#]+(/[^?#]*)?$
+                    type: string
+                required:
+                - url
+                type: object
+              agents:
+                description: |-
+                  Agents lists the agents that the agent may call over the Agent2Agent (A2A)
+                  protocol. Calls to agents that are not granted here are denied.
+                items:
+                  description: AgentAccess grants calls to another agent.
+                  properties:
+                    agent:
+                      description: Agent is the name of the Agent that may be called.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    namespace:
+                      description: |-
+                        Namespace of the called agent. Defaults to the namespace of the calling
+                        agent. An agent in another namespace must admit the caller in
+                        spec.a2a.callers.
+                      maxLength: 63
+                      type: string
+                  required:
+                  - agent
+                  type: object
+                maxItems: 64
+                type: array
+                x-kubernetes-list-map-keys:
+                - agent
+                x-kubernetes-list-type: map
               description:
                 description: Description is a human-readable summary of the agent's
                   purpose.
@@ -84,13 +156,15 @@ spec:
                 description: Limits bounds the resources a single run may consume.
                 properties:
                   loopDetection:
-                    description: LoopDetection stops runs that repeat the same tool
-                      call.
+                    description: |-
+                      LoopDetection stops runs that repeat the same tool call or send the same
+                      message to an agent.
                     properties:
                       maxIdenticalToolCalls:
                         description: |-
                           MaxIdenticalToolCalls is the number of calls with the same tool and the same
-                          arguments allowed in a run. The next identical call is rejected.
+                          arguments, or to the same agent with the same message content, allowed in a
+                          run. The next identical call is rejected.
                         format: int32
                         minimum: 2
                         type: integer
@@ -103,13 +177,23 @@ spec:
                     maxLength: 24
                     pattern: ^[0-9]+(\.[0-9]{1,6})?$
                     type: string
+                  maxDelegationDepth:
+                    description: |-
+                      MaxDelegationDepth is the maximum number of agent calls in a chain of
+                      delegation that a call of this agent may extend. A run started by a user, a
+                      task or a schedule has depth 0, and the run that an agent call starts is one
+                      deeper than the caller's. Defaults to 8.
+                    format: int32
+                    maximum: 64
+                    minimum: 1
+                    type: integer
                   maxDuration:
                     description: MaxDuration is the maximum wall-clock duration of
                       a run.
                     type: string
                   maxSteps:
-                    description: MaxSteps is the maximum number of model and tool
-                      calls in a run.
+                    description: MaxSteps is the maximum number of model, tool and
+                      agent calls in a run.
                     format: int32
                     minimum: 1
                     type: integer
@@ -420,6 +504,8 @@ spec:
               rule: self.mode != 'Scheduled' || !has(self.workload.template) || has(self.schedule)
             - message: replicas is only supported for Service agents
               rule: '!has(self.replicas) || self.mode == ''Service'''
+            - message: a2a is only supported for Service agents
+              rule: '!has(self.a2a) || self.mode == ''Service'''
           status:
             description: AgentStatus defines the observed state of an Agent.
             properties:

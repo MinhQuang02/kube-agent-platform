@@ -117,11 +117,12 @@ task of a Task agent, or one scheduled execution. Runs are the unit of
 governance:
 
 - limits (`spec.limits`) apply per run: steps, tool calls, tokens, cost,
-  wall-clock duration and repeated identical tool calls;
+  wall-clock duration, repeated identical calls and the depth of
+  [delegation](#delegation-between-agents) to other agents;
 - a run can be stopped individually without affecting other runs of the agent
   (see [Stopping a run](#stopping-a-run));
-- every model call, tool call, egress connection and policy decision of a run is
-  recorded as a **step** in the run's timeline.
+- every model call, tool call, agent call, egress connection and policy decision
+  of a run is recorded as a **step** in the run's timeline.
 
 Runs and steps are high-volume records, so they are stored by the KAP server
 rather than as Kubernetes objects. The server serves them through the
@@ -131,6 +132,49 @@ Kubernetes API, so they can be listed like other resources:
 kubectl get runs.records.kap.dev -n team-a -l kap.dev/agent=triage
 kubectl get steps.records.kap.dev -n team-a --field-selector step.decision.allowed=false
 ```
+
+### Delegation between agents
+
+Agents call each other over the Agent2Agent (A2A) protocol. Both sides declare
+the relationship: the caller is granted the agent in `spec.agents`, and the
+called agent declares its endpoint and admits its callers in `spec.a2a`.
+
+```yaml
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: planner
+  namespace: team-a
+spec:
+  agents:
+    - agent: researcher
+      namespace: team-b       # optional; defaults to the agent's namespace
+  # ...
+---
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: researcher
+  namespace: team-b
+spec:
+  a2a:
+    url: http://researcher.team-b.svc:8080
+    callers:                  # optional; defaults to every agent of the namespace
+      - namespace: team-a
+        agent: planner
+  # ...
+```
+
+A call starts a run of the called agent with its own limits and budget. The
+run records its **parent**, the **root** run at the start of the delegation and
+its **depth**, so that every action can be traced to the request that caused it,
+across agents and namespaces. Policies can use the depth and the calling agent
+in [conditions](reference/policy.md#conditions), for example to allow fewer tools
+to an agent when it acts for another agent.
+
+Chains of delegation are limited to a depth of 8 calls unless
+`spec.limits.maxDelegationDepth` declares another limit, so that agents that keep
+calling each other are stopped.
 
 ### Runtime events
 
@@ -190,6 +234,8 @@ spec:
   tools:
     - server: tickets           # a ToolServer in the namespace
       allow: ["search_*"]       # optional; empty means all tools
+  agents:
+    - agent: researcher         # an Agent that serves A2A and admits this agent
   egress:
     allowedHosts: ["status.example.com", "*.githubusercontent.com"]
 ```
