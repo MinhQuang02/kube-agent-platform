@@ -165,6 +165,9 @@ call while an approval is in effect share it: a pending approval is waited on,
 an approved one is used, and a denied one denies the retry, until the
 approval's timeout passes.
 
+Pods whose sidecar was injected by v0.1.0 cannot hold calls. The server sends
+them `RequireApproval` rules as `Deny` rules until the pods are recreated.
+
 ### Approval notifications
 
 The server posts a notification to the webhooks of the rules that hold a call

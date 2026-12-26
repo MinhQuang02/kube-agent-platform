@@ -9,11 +9,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 )
 
@@ -104,6 +107,9 @@ func (h *ConfigHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "the configuration could not be built", http.StatusInternalServerError)
 			return
 		case bundle.Version != known:
+			if !slices.Contains(strings.Split(r.URL.Query().Get("features"), ","), config.FeatureApprovals) {
+				denyApprovals(bundle)
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
 			_ = json.NewEncoder(w).Encode(bundle)
@@ -116,6 +122,28 @@ func (h *ConfigHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-ctx.Done():
 			return
+		}
+	}
+}
+
+// denyApprovals replaces the action of RequireApproval rules with Deny, for
+// sidecars started by a version of the platform that does not know the action
+// and would allow the calls.
+func denyApprovals(b *config.Bundle) {
+	for i := range b.Policies {
+		p := &b.Policies[i]
+		if !slices.ContainsFunc(p.Spec.Rules, func(r kapv1alpha1.PolicyRule) bool { return r.Action == kapv1alpha1.RuleActionRequireApproval }) {
+			continue
+		}
+		// The rules may be shared with the informer cache.
+		p.Spec.Rules = slices.Clone(p.Spec.Rules)
+		for j := range p.Spec.Rules {
+			r := &p.Spec.Rules[j]
+			if r.Action != kapv1alpha1.RuleActionRequireApproval {
+				continue
+			}
+			r.Action, r.Approval = kapv1alpha1.RuleActionDeny, nil
+			r.Message = strings.TrimSpace(r.Message + " The call requires approval, which the sidecar of this pod does not support; recreate the pod to update it.")
 		}
 	}
 }

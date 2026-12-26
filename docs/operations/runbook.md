@@ -129,6 +129,22 @@ The agent's tool servers return errors, or its model provider is slow. These
 are failures upstream of the platform. Check the ToolServer's or
 ModelProvider's status and the provider's own status page.
 
+### KapApprovalsExpiring
+
+Reviewers did not decide held tool calls in time, and the calls were denied.
+List them with `kubectl kap approvals -n NAMESPACE --state Expired`. Check that
+reviewers learn of pending approvals, for example with `approval.webhooks`, and
+that `approval.timeout` fits the time they need.
+
+### KapApprovalNotificationsFailing
+
+Notifications of approvals do not reach a webhook. The server's log names the
+policy, rule and webhook, and the reason:
+`kubectl -n kap-system logs deployment/kap-server | grep "approval"`. Common
+causes are a Secret or key that does not exist, an expired webhook URL, a
+NetworkPolicy, and URLs that resolve to loopback or link-local addresses, which
+the server refuses.
+
 ### KapAgentErrorBudgetBurn
 
 An agent consumes the error budget of one of its SLOs too fast; the `slo` and
@@ -138,12 +154,17 @@ the agent dashboard.
 ## Upgrades
 
 1. Read the release notes for changes of the API and the configuration.
-2. `helm upgrade kap oci://ghcr.io/minhquang02/charts/kap --version VERSION -n kap-system --reuse-values`.
-   The CRDs are upgraded with the chart.
+2. `helm upgrade kap oci://ghcr.io/minhquang02/charts/kap --version VERSION -n kap-system --reset-then-reuse-values`.
+   The CRDs are upgraded with the chart. The flag keeps your values and adds the
+   defaults of values that the new chart introduces, which `--reuse-values`
+   does not.
 3. Running governed pods keep their injected sidecar until they are recreated.
    Restart agent workloads to move them to the new sidecar:
    `kubectl -n NAMESPACE rollout restart deployment/AGENT`. Task and scheduled
-   agents pick it up with their next pod.
+   agents pick it up with their next pod. Until then, the server adapts the
+   policies it sends to a sidecar that does not support them: sidecars of
+   v0.1.0 cannot hold tool calls for approval, so they deny the calls that
+   `RequireApproval` rules match.
 
 ## Keys and certificates
 

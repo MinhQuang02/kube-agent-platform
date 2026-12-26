@@ -381,6 +381,49 @@ func TestConfigHandlerLongPoll(t *testing.T) {
 	}
 }
 
+// Sidecars of earlier versions ignore the RequireApproval action and would
+// allow the calls it holds.
+func TestConfigHandlerDeniesApprovalsForOldSidecars(t *testing.T) {
+	h, c := newHandler(t)
+	p := &kapv1alpha1.AgentPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "approvals", Namespace: "team-a"},
+		Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{
+			{Name: "note", Action: kapv1alpha1.RuleActionAudit},
+			{Name: "close", Action: kapv1alpha1.RuleActionRequireApproval, Match: kapv1alpha1.RuleMatch{Tools: []string{"tickets/close"}},
+				Message: "Closing tickets needs a review.", Approval: &kapv1alpha1.ApprovalSettings{}},
+		}},
+	}
+	if err := c.Create(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	rules := func(query string) []kapv1alpha1.PolicyRule {
+		t.Helper()
+		var b config.Bundle
+		if err := json.Unmarshal(get(h, "agent", query).Body.Bytes(), &b); err != nil {
+			t.Fatal(err)
+		}
+		for i := range b.Policies {
+			if b.Policies[i].Name == "approvals" {
+				return b.Policies[i].Spec.Rules
+			}
+		}
+		t.Fatal("the policy is not in the bundle")
+		return nil
+	}
+
+	for _, query := range []string{"", "?features=other"} {
+		got := rules(query)
+		if got[0].Action != kapv1alpha1.RuleActionAudit || got[1].Action != kapv1alpha1.RuleActionDeny || got[1].Approval != nil ||
+			!strings.HasPrefix(got[1].Message, "Closing tickets needs a review. The call requires approval") {
+			t.Errorf("rules for a sidecar with query %q = %+v", query, got)
+		}
+	}
+	if got := rules("?features=other," + config.FeatureApprovals); got[1].Action != kapv1alpha1.RuleActionRequireApproval ||
+		got[1].Approval == nil || got[1].Message != "Closing tickets needs a review." {
+		t.Errorf("rules for a current sidecar = %+v", got[1])
+	}
+}
+
 func TestNotifier(t *testing.T) {
 	var n Notifier
 	ch := n.Changed()
