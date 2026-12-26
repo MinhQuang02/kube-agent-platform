@@ -88,6 +88,25 @@ const approval = {
   status: { state: "Pending", expiresAt: new Date(Date.now() + 27 * 60_000).toISOString() },
 };
 
+const anomalies = [
+  {
+    metadata: { name: "an-1", namespace: "team-a", creationTimestamp: at(1500) },
+    agent: "triage",
+    run: "run-1",
+    type: "NewAccess",
+    message: "First use of tool tickets/close_all in the agent's recent history",
+    access: { kind: "Tool", target: "tickets/close_all" },
+  },
+  {
+    metadata: { name: "an-2", namespace: "team-a", creationTimestamp: at(-3_600_000) },
+    agent: "triage",
+    run: "run-0",
+    type: "RunOutlier",
+    message: "Tool calls: 60, 6.7 times the 95th percentile of the agent's last 214 runs (9)",
+    metric: { name: "toolCalls", value: 60, threshold: 27, percentile95: 9, runs: 214 },
+  },
+];
+
 async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
@@ -122,6 +141,10 @@ async function mockBackend(page: Page) {
         return json(route, access);
       case `GET ${RECORDS}/namespaces/team-a/agents/triage/runs/run-1`:
         return json(route, run);
+      case `GET ${RECORDS}/anomalies`:
+        return json(route, { metadata: {}, items: anomalies });
+      case `GET ${RECORDS}/namespaces/team-a/anomalies`:
+        return json(route, { metadata: {}, items: anomalies.slice(0, 1) });
       case `GET ${RECORDS}/approvals`:
         return json(route, { metadata: {}, items: [approval] });
       default:
@@ -183,4 +206,13 @@ test("lists held tool calls for approval", async ({ page }) => {
   await expect(page.getByRole("link", { name: /Approvals\s*1 pending/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve tickets/close_all of triage" })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("approvals.png"), fullPage: true });
+});
+
+test("lists anomalies", async ({ page }) => {
+  await page.goto("/anomalies");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("First use of tool tickets/close_all in the agent's recent history")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Run outlier" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("anomalies.png"), fullPage: true });
 });

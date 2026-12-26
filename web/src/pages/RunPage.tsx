@@ -1,8 +1,9 @@
 import { ChevronRight, OctagonX } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useParams } from "react-router";
-import { STOP_RUN_PREFIX, useAgent, useCan, useRun, useStopRun } from "@/api/queries";
+import { STOP_RUN_PREFIX, useAgent, useAnomalies, useCan, useRun, useStopRun } from "@/api/queries";
 import { RUNTIME_KINDS, type Run, type Step } from "@/api/types";
+import { AnomalyType } from "@/components/AnomaliesTable";
 import { KindLabel, OutcomeBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { AgentLink } from "@/components/links";
@@ -97,8 +98,29 @@ function RunDetails({ run }: { run: Run }) {
         <StatTile label="Tokens" value={count(s.inputTokens + s.outputTokens)} detail={`${count(s.inputTokens)} in · ${count(s.outputTokens)} out`} />
         <StatTile label="Cost" value={dollars(s.costMicros)} detail={s.runtimeEvents ? `${count(s.runtimeEvents)} runtime events` : undefined} />
       </div>
+      <RunAnomalies run={run} />
       <Timeline run={run} />
     </>
+  );
+}
+
+/** Lists the anomalies of a run, if there are any the user may read. */
+function RunAnomalies({ run }: { run: Run }) {
+  const anomalies = useAnomalies({ namespace: run.metadata.namespace, agent: run.agent, run: run.metadata.name });
+  const items = anomalies.data?.items ?? [];
+  if (items.length === 0) return null;
+  return (
+    <Card className="mb-5">
+      <CardHeader title="Anomalies" description="How the run deviates from the agent's recent history." />
+      <ul aria-label="Anomalies of the run" className="divide-y divide-line">
+        {items.map((a) => (
+          <li key={a.metadata.name} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
+            <AnomalyType type={a.type} />
+            <span>{a.message}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 
