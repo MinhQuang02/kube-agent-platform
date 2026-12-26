@@ -52,6 +52,7 @@ flowchart LR
 | Calls a model, tool or host it was not granted | Capabilities deny by default; every request passes the sidecar, which authorizes it against the Agent's grants and the guardrail policies |
 | Disguises a request so that the sidecar and the upstream server read it differently | Request bodies whose meaning depends on the JSON parser, with repeated names or names that differ only by case, are rejected |
 | Reaches other endpoints of a tool server's host with the platform's credential | Paths with dot segments, encoded or not, are rejected, and requests with methods that MCP does not use as well |
+| Turns a connection to a tool server or model provider into a tunnel | Requests to switch the protocol, such as to WebSocket or HTTP/2, are relayed without the switch, so every request passes the sidecar |
 | Reaches the network around the sidecar over TCP | `kap-init` redirects all outbound TCP of the pod to the sidecar |
 | Reaches the network over UDP, ICMP or TCP to other DNS servers | `kap-init` rejects every outbound packet that is not redirected, except DNS to the pod's nameservers |
 | Sends raw frames with packet sockets | The injector drops `NET_RAW` from agent containers; the validating webhook rejects containers that keep it |

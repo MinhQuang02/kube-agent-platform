@@ -139,6 +139,9 @@ received. Malformed requests therefore include bodies in which an object repeats
 a name, several names of a message differ only by case, dashes or underscores
 from the same known field, or two arguments of a tool call differ only by case.
 
+Upgrades to other protocols, such as WebSocket, are not available on the model
+and tool endpoints: the sidecar relays such requests without the upgrade.
+
 The `X-Kap-Error` response header identifies the cause:
 
 | Value | Meaning |

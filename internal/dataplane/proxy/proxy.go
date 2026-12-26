@@ -298,11 +298,14 @@ func readBody(r *http.Request, limit int64) ([]byte, error) {
 
 // prepareOutbound removes headers that must not reach upstream servers: the
 // agent's own credentials, which are replaced by the platform's, the
-// platform's run header, and headers with which a server would read the
-// request differently than the sidecar did.
+// platform's run header, headers with which a server would read the request
+// differently than the sidecar did, and requests to switch the protocol, which
+// would turn the connection into a tunnel for requests that the sidecar does
+// not see.
 func prepareOutbound(h http.Header) {
 	for _, k := range []string{"Authorization", "X-Api-Key", "Api-Key", "Cookie", "Proxy-Authorization", HeaderRunID, "Accept-Encoding",
-		"Content-Encoding", "X-Http-Method-Override", "X-Http-Method", "X-Method-Override"} {
+		"Content-Encoding", "X-Http-Method-Override", "X-Http-Method", "X-Method-Override",
+		"Connection", "Upgrade", "Http2-Settings"} {
 		h.Del(k)
 	}
 }
