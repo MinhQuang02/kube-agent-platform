@@ -14,6 +14,7 @@ and which risks remain. It covers the platform as installed from
 | Recorded runs, steps and the audit chain | The evidence of what agents did |
 | The identity signing key | Tool servers trust the identity tokens it signs to authorize requests per agent |
 | The platform's control: policies, quarantine, run stop | Must keep working while an agent misbehaves |
+| Approvals of held tool calls | Authorize sensitive operations case by case, and record who authorized them |
 
 ## Trust boundaries
 
@@ -58,6 +59,9 @@ flowchart LR
 | Steals provider or tool credentials | Agents never receive credentials: the sidecar adds them to forwarded requests. The token with which the sidecar authenticates to the server is mounted only into the sidecar, and the server answers only the pod's own sidecar |
 | Impersonates another agent toward the server | The server identifies sidecars by their projected service account token and the pod it names, and sets the agent of every report from that identity |
 | Impersonates another agent toward a tool server | Identity tokens are signed by the server, which sets their claims from the sidecar's verified identity and issues them only for tool servers granted to the agent; a token's audience is one tool server, and it expires after five minutes |
+| Approves its own held tool calls | Deciding requires `update` on `approvals/approval`, which the platform does not grant to agents' service accounts, and the server rejects decisions by the service account of the agent's pods |
+| Executes an approved call more than once, or with other arguments | An approval belongs to the call's agent, run, tool and canonical arguments, and allows one execution: the sidecar marks it used before forwarding the call |
+| Floods reviewers with approval requests | Retries of a pending call join its approval, and a denial answers retries of the call until it expires; run limits bound the tool calls of a run |
 | Exhausts budgets or loops | Run limits on steps, tool calls, tokens, cost and duration; loop detection; budgets enforced with leases |
 | Runs as the sidecar's user to evade redirection | The webhook rejects containers that declare the user; the sidecar detects sockets of its user outside itself, locks the pod down and has the agent quarantined |
 | Keeps acting during an incident | Run stop, suspend and quarantine; quarantine adds a NetworkPolicy that isolates the pod independently of the sidecar |
@@ -72,6 +76,8 @@ flowchart LR
 | A web page abuses a signed-in console user | Session cookies are `SameSite=Strict`; the console requires its own request header and rejects cross-site requests; a strict Content Security Policy applies |
 | Recorded steps are altered or deleted in the database | Each agent's steps form a hash chain whose head is signed every five minutes with a key the database does not hold; verification detects changed, missing and reordered records |
 | A sidecar reports false steps | Reports carry the verified agent and pod; a sidecar can report only for its own agent |
+| A sidecar requests approvals with false rules or timeouts | The server resolves the rules, reviewers and timeout of an approval from the AgentPolicies it reads, and records the verified agent and pod |
+| A user without authority decides an approval | Decisions require `update` on `approvals/approval` in the namespace and membership in the reviewers of every matching rule that lists reviewers; the reviewer's identity is recorded with the decision and in the step |
 | A tool server replays a token to another tool server | Tokens name one tool server as their audience, which verifiers check |
 | The identity signing key is stolen | The key is held in a Secret of the platform namespace that only the controller and the server read; deleting the Secret rotates it |
 | The server is unavailable | Sidecars keep enforcing the last configuration; budget leases bound the spending that proceeds without the server |
@@ -103,6 +109,13 @@ flowchart LR
 - **Unrestricted pod security.** `kap-init` needs `NET_ADMIN`, so namespaces of
   governed pods cannot enforce the `baseline` Pod Security Standard. Admission
   policies other than the platform's should still restrict agent containers.
+- **Arguments of held calls.** Approvals record the arguments of the calls
+  they hold, up to 64 KiB, regardless of the agent's payload capture mode, and
+  users who may list approvals can read them. Grant `approvals` to users who
+  may see the data agents pass to the tools that require approval.
+- **Reviewer judgment.** An approval authorizes the call that a reviewer saw,
+  not the effects of the tool. Reviewers should know what the tool does with
+  the arguments they approve.
 - **Ungoverned workloads.** Only pods of Agents are governed. Pods that run
   agents without an Agent resource are not.
 - **Sandbox escape.** Containers share the node's kernel unless the Agent uses a
