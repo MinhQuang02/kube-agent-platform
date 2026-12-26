@@ -101,7 +101,8 @@ that does not name one, and passes its ID to the agent in the `X-Kap-Run-Id`
 header and in `baggage`. The response to the caller carries the run ID in the
 `X-Kap-Run-Id` header; a value set by the agent is replaced. A run created for a request ends when the response is
 complete. Runs named by the caller end after `--run-idle-timeout` without
-requests. The run of a task or scheduled pod ends when the sidecar stops.
+requests. In a task or scheduled pod, the pod's run and every run that the
+agent named end when the sidecar stops.
 
 When a run ends, the sidecar emits a `RunEnded` step with the run's usage if
 the run made any governed request, allowed or denied, so that runs whose every

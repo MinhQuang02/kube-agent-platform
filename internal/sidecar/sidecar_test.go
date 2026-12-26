@@ -175,6 +175,17 @@ func TestSidecar(t *testing.T) {
 		t.Errorf("status = %+v", st)
 	}
 
+	// The agent names another run of its own.
+	req, _ := http.NewRequest(http.MethodPost, "http://"+proxyAddr+"/llm/openai/chat/completions",
+		strings.NewReader(`{"model":"gpt-5-mini","messages":[]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(proxy.HeaderRunID, "conversation-1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
 	// A configuration change takes effect without a restart.
 	writeBundle(t, path, "v2", "{reason: incident}", llm.URL)
 	eventually(t, "quarantine", func() bool { return call() == http.StatusForbidden })
@@ -195,9 +206,14 @@ func TestSidecar(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("sidecar did not stop")
 	}
-	kinds := rec.kinds()
-	if len(kinds) == 0 || kinds[len(kinds)-1] != event.KindRunEnded {
-		t.Errorf("the task run did not end on shutdown: %v", kinds)
+	ended := 0
+	for _, kind := range rec.kinds() {
+		if kind == event.KindRunEnded {
+			ended++
+		}
+	}
+	if ended != 2 {
+		t.Errorf("%d runs ended on shutdown, want the pod's and the one the agent named: %v", ended, rec.kinds())
 	}
 }
 

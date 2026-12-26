@@ -191,6 +191,12 @@ func TestEndAndExpire(t *testing.T) {
 	if _, ok := expired["idle"]; len(expired) != 1 || !ok || tr.Len() != 1 {
 		t.Errorf("Expire() = %v, %d runs left", expired, tr.Len())
 	}
+
+	tr.Run("other")
+	ended := tr.EndAll()
+	if len(ended) != 2 || ended["active"].Steps != 1 || tr.Len() != 0 {
+		t.Errorf("EndAll() = %v, %d runs left", ended, tr.Len())
+	}
 }
 
 func TestStopReason(t *testing.T) {
