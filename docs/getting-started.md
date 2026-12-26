@@ -23,7 +23,7 @@ web console with the Helm chart, together with a PostgreSQL instance that
 records runs:
 
 ```sh
-helm install kap oci://ghcr.io/minhquang02/charts/kap --version 0.2.0 \
+helm install kap oci://ghcr.io/minhquang02/charts/kap --version 0.3.0 \
   --namespace kap-system --create-namespace --set postgres.enabled=true --wait
 ```
 
@@ -35,7 +35,7 @@ database; add one as described in the
 [records API reference](reference/api.md#recording-runs):
 
 ```sh
-kubectl apply --server-side -f https://github.com/MinhQuang02/kube-agent-platform/releases/download/v0.2.0/install.yaml
+kubectl apply --server-side -f https://github.com/MinhQuang02/kube-agent-platform/releases/download/v0.3.0/install.yaml
 kubectl -n kap-system rollout status deployment/kap-controller
 kubectl -n kap-system rollout status deployment/kap-server
 kubectl -n kap-system rollout status deployment/kap-console

@@ -81,8 +81,8 @@ flowchart LR
 | Access graphs and blast radius: grants, credentials, readable secrets and RBAC permissions of every agent compared with its observed use, with findings and reverse queries | Available |
 | Anomaly detection: first uses of models, tools, hosts and programs, and runs far above an agent's usual totals, compared with the agent's own history | Available |
 | Runtime events: process executions, network connections and credential file accesses observed by Tetragon in agent containers, recorded in run timelines | Available |
-| `kubectl kap` plugin: run timelines, run stop, approvals, suspend, quarantine, audit export and verification | Available |
-| Web console: fleet, agent details, run timelines, steps, access graphs and reverse queries, policies, budgets, approvals, audit verification and incident actions, with each user's own Kubernetes permissions | Available |
+| `kubectl kap` plugin: run timelines, run stop, approvals, anomalies, suspend, quarantine, audit export and verification | Available |
+| Web console: fleet, agent details, run timelines, steps, access graphs and reverse queries, policies, budgets, approvals, anomalies, audit verification and incident actions, with each user's own Kubernetes permissions | Available |
 
 ## Quick start
 
@@ -92,7 +92,7 @@ Install the platform with the Helm chart, here with a PostgreSQL instance for
 evaluation:
 
 ```sh
-helm install kap oci://ghcr.io/minhquang02/charts/kap --version 0.2.0 \
+helm install kap oci://ghcr.io/minhquang02/charts/kap --version 0.3.0 \
   --namespace kap-system --create-namespace --set postgres.enabled=true --wait
 ```
 
@@ -102,7 +102,7 @@ also attaches `install.yaml`, which installs the same platform without Helm.
 Run a minimal task agent and watch its task complete:
 
 ```sh
-kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/v0.2.0/config/samples/quickstart.yaml
+kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/v0.3.0/config/samples/quickstart.yaml
 kubectl get agenttask hello-world --watch
 ```
 
