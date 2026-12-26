@@ -90,6 +90,19 @@ spec:
               the sidecar's user and is exempt from traffic redirection. The sidecar denies every further request of
               the pod and, unless the server runs with --quarantine-on-bypass=false, the agent is quarantined.
               Inspect the agent's events and the pod's images before releasing the quarantine.
+        - alert: KapAgentAnomaly
+          expr: |
+            sum by (namespace, agent, type) (
+              increase(kap_anomalies_total[15m]) > 0
+              or (kap_anomalies_total unless kap_anomalies_total offset 15m)
+            ) > 0
+          labels:
+            severity: info
+          annotations:
+            summary: "Agent {{ $labels.namespace }}/{{ $labels.agent }} deviates from its recent history ({{ $labels.type }})"
+            description: >-
+              {{ $value | humanize }} {{ $labels.type }} anomalies were detected in the last 15 minutes. List them
+              with kubectl kap anomalies --agent {{ $labels.agent }} -n {{ $labels.namespace }}, or in the console.
         - alert: KapApprovalsExpiring
           expr: |
             sum by (namespace, agent) (

@@ -60,6 +60,14 @@ func main() {
 	flag.StringVar(&db.url, "database-url", os.Getenv("KAP_DATABASE_URL"),
 		"PostgreSQL connection string for recording runs and steps. Recording is disabled if empty.")
 	flag.DurationVar(&db.retention, "retention", 30*24*time.Hour, "How long recorded runs and steps are kept.")
+	flag.BoolVar(&db.detectAnomalies, "anomaly-detection", true,
+		"Report behavior of agents that deviates from their recent history. Requires a database.")
+	flag.DurationVar(&db.anomalies.Window, "anomaly-window", 14*24*time.Hour, "Period of recent history that agents are compared with.")
+	flag.DurationVar(&db.anomalies.LearningPeriod, "anomaly-learning-period", 72*time.Hour,
+		"How long an agent must have been active before the first use of a model, tool or host is reported.")
+	flag.IntVar(&db.anomalies.MinRuns, "anomaly-min-runs", 20, "Number of recent runs an agent needs before its runs are compared with them.")
+	flag.Float64Var(&db.anomalies.Factor, "anomaly-factor", 3,
+		"Multiple of the 95th percentile of an agent's recent runs from which on a run is reported.")
 	flag.DurationVar(&o.AccessPeriod, "access-observation-period", server.DefaultAccessPeriod,
 		"Period over which access graphs report the use of grants and denied requests.")
 	flag.DurationVar(&o.CheckpointInterval, "audit-checkpoint-interval", 5*time.Minute,
@@ -107,6 +115,9 @@ func main() {
 type databaseOptions struct {
 	url       string
 	retention time.Duration
+	// detectAnomalies compares recorded steps with the history of agents.
+	detectAnomalies bool
+	anomalies       store.AnomalyOptions
 }
 
 func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, db databaseOptions) error {
@@ -151,7 +162,18 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		defer st.Close()
 		// The store comes first: if it fails, the sidecar sends the batch
 		// again, and metrics must not count it twice.
-		o.Recorder = server.Recorders{st, metrics}
+		var recorder server.Recorder = st
+		if db.detectAnomalies {
+			if err := db.anomalies.Validate(); err != nil {
+				return err
+			}
+			detector := &server.AnomalyDetector{Store: st, Options: db.anomalies, Reader: mgr.GetClient(),
+				Recorder: mgr.GetEventRecorder(server.FieldManager), Logger: o.Logger}
+			detector.RegisterMetrics(ctrlmetrics.Registry)
+			recorder = detector
+		}
+		o.Recorder = server.Recorders{recorder, metrics}
+		o.Anomalies = st
 		o.Runs = st
 		o.Steps = st
 		o.Ledger = st

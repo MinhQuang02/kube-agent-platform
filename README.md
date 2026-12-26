@@ -79,6 +79,7 @@ flowchart LR
 | OpenTelemetry traces of every run, following the generative AI semantic conventions and joining callers' traces | Available |
 | Fleet inventory: every agent's declaration, state and activity over the last 24 hours and 7 days, with `kubectl get agentsummaries` | Available |
 | Access graphs and blast radius: grants, credentials, readable secrets and RBAC permissions of every agent compared with its observed use, with findings and reverse queries | Available |
+| Anomaly detection: first uses of models, tools, hosts and programs, and runs far above an agent's usual totals, compared with the agent's own history | Available |
 | Runtime events: process executions, network connections and credential file accesses observed by Tetragon in agent containers, recorded in run timelines | Available |
 | `kubectl kap` plugin: run timelines, run stop, approvals, suspend, quarantine, audit export and verification | Available |
 | Web console: fleet, agent details, run timelines, steps, access graphs and reverse queries, policies, budgets, approvals, audit verification and incident actions, with each user's own Kubernetes permissions | Available |

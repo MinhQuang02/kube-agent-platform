@@ -7,7 +7,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Kinds of accessed targets.
+// Kinds of accessed targets. The table also counts executed programs and
+// accessed files, with the kinds Program and File, which are compared with
+// the history of agents but are not part of access graphs.
 const (
 	AccessModel = "Model"
 	AccessTool  = "Tool"
@@ -31,6 +33,32 @@ type Access struct {
 	LastDenied  *time.Time
 }
 
+// accessSteps is a SQL subquery of the inserted steps that used, or were
+// refused the use of, a model, tool or host, and of those that executed a
+// program or accessed a file.
+const accessSteps = `(
+    SELECT namespace, agent, run_id, time, allowed,
+        CASE kind WHEN 'ModelCall' THEN 'Model' WHEN 'ToolCall' THEN 'Tool' WHEN 'ProcessExec' THEN 'Program'
+            WHEN 'FileAccess' THEN 'File' ELSE 'Host' END AS access_kind,
+        CASE kind
+            WHEN 'ModelCall' THEN (data->>'provider') || '/' || coalesce(data->>'model', '')
+            WHEN 'ToolCall' THEN (data->>'server') || '/' || (data->>'tool')
+            WHEN 'ProcessExec' THEN data->'process'->>'binary'
+            WHEN 'FileAccess' THEN data->>'path'
+            ELSE data->>'host'
+        END AS target
+    FROM kap_inserted_steps
+    WHERE kind IN ('ModelCall', 'ToolCall', 'Egress', 'ProcessExec', 'FileAccess')
+      AND (allowed OR data->'decision'->>'source' IN ('Capability', 'Policy'))
+      AND CASE kind
+            WHEN 'ModelCall' THEN coalesce(data->>'provider', '') <> ''
+            WHEN 'ToolCall' THEN coalesce(data->>'server', '') <> '' AND coalesce(data->>'tool', '') <> ''
+            WHEN 'ProcessExec' THEN coalesce(data->'process'->>'binary', '') <> ''
+            WHEN 'FileAccess' THEN coalesce(data->>'path', '') <> ''
+            ELSE coalesce(data->>'host', '') <> ''
+          END
+)`
+
 // updateAccessSQL adds the inserted steps to the daily access of their
 // agents.
 const updateAccessSQL = `
@@ -40,23 +68,7 @@ SELECT namespace, agent, access_kind, target, (time AT TIME ZONE 'UTC')::date,
     count(*) FILTER (WHERE NOT allowed),
     max(time) FILTER (WHERE allowed),
     max(time) FILTER (WHERE NOT allowed)
-FROM (
-    SELECT namespace, agent, time, allowed,
-        CASE kind WHEN 'ModelCall' THEN 'Model' WHEN 'ToolCall' THEN 'Tool' ELSE 'Host' END AS access_kind,
-        CASE kind
-            WHEN 'ModelCall' THEN (data->>'provider') || '/' || coalesce(data->>'model', '')
-            WHEN 'ToolCall' THEN (data->>'server') || '/' || (data->>'tool')
-            ELSE data->>'host'
-        END AS target
-    FROM kap_inserted_steps
-    WHERE kind IN ('ModelCall', 'ToolCall', 'Egress')
-      AND (allowed OR data->'decision'->>'source' IN ('Capability', 'Policy'))
-      AND CASE kind
-            WHEN 'ModelCall' THEN coalesce(data->>'provider', '') <> ''
-            WHEN 'ToolCall' THEN coalesce(data->>'server', '') <> '' AND coalesce(data->>'tool', '') <> ''
-            ELSE coalesce(data->>'host', '') <> ''
-          END
-) steps
+FROM ` + accessSteps + ` steps
 GROUP BY namespace, agent, access_kind, target, (time AT TIME ZONE 'UTC')::date
 ORDER BY 1, 2, 3, 4, 5
 ON CONFLICT (namespace, agent, kind, target, day) DO UPDATE SET
@@ -73,7 +85,7 @@ func (s *Store) AccessSince(ctx context.Context, namespace, agent string, since 
 	rows, err := s.pool.Query(ctx, `SELECT namespace, agent, kind, target, sum(allowed), sum(denied),
 			max(last_allowed), max(last_denied)
 		FROM kap_access_daily
-		WHERE day >= $1::date AND ($2 = '' OR namespace = $2) AND ($3 = '' OR agent = $3)
+		WHERE day >= $1::date AND kind IN ('Model', 'Tool', 'Host') AND ($2 = '' OR namespace = $2) AND ($3 = '' OR agent = $3)
 		GROUP BY namespace, agent, kind, target
 		ORDER BY namespace, agent, kind, target`, since.UTC().Format(time.DateOnly), namespace, agent)
 	if err != nil {

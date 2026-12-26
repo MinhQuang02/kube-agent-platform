@@ -75,6 +75,9 @@ type UserAuthenticator interface {
 //	GET /namespaces/{namespace}/approvals                  list approvals
 //	GET /namespaces/{namespace}/approvals/{name}           get approvals
 //	PUT /namespaces/{namespace}/approvals/{name}/approval  update approvals/approval
+//	GET /anomalies                                         list anomalies (all namespaces)
+//	GET /namespaces/{namespace}/anomalies                  list anomalies
+//	GET /namespaces/{namespace}/anomalies/{name}           get anomalies
 type RecordsAPI struct {
 	Users  UserAuthenticator
 	Access *AccessAuthorizer
@@ -92,6 +95,8 @@ type RecordsAPI struct {
 	AccessPeriod time.Duration
 	// Approvals serves approvals; nil if recording is not configured.
 	Approvals *Approvals
+	// Anomalies serves anomalies; nil if recording is not configured.
+	Anomalies AnomalyStore
 	Logger    *slog.Logger
 	Now       func() time.Time
 }
@@ -117,6 +122,7 @@ func (a *RecordsAPI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceAccesses, a.listAccesses)
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceAccesses+"/{name}", a.getAccess)
 	a.registerApprovals(mux)
+	a.registerAnomalies(mux)
 	mux.HandleFunc(p+"/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeStatus(w, http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed,
@@ -158,6 +164,7 @@ func (a *RecordsAPI) resources(w http.ResponseWriter, _ *http.Request) {
 			{Name: resourceAgents + "/" + subresourceSteps, Namespaced: true, Kind: "StepList", Verbs: []string{"get"}},
 			{Name: resourceApprovals, SingularName: "approval", Namespaced: true, Kind: "Approval", Verbs: []string{"get", "list"}},
 			{Name: resourceApprovals + "/" + subresourceApproval, Namespaced: true, Kind: "Approval", Verbs: []string{"update"}},
+			{Name: resourceAnomalies, SingularName: "anomaly", Namespaced: true, Kind: "Anomaly", Verbs: []string{"get", "list"}},
 		},
 	})
 }

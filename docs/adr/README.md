@@ -25,6 +25,7 @@ decision that changes is superseded by a new record.
 | [0017](0017-web-console.md) | Serve the web console as a credential-forwarding client of the Kubernetes API | Accepted |
 | [0018](0018-agent-identity-tokens.md) | Identity tokens for tool servers | Accepted |
 | [0019](0019-human-approval-of-tool-calls.md) | Human approval of tool calls | Accepted |
+| [0020](0020-anomaly-detection.md) | Anomaly detection from agents' own history | Accepted |
 
 ## Template
 

@@ -72,10 +72,15 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Signed notifications of approvals to webhooks
 - [x] Release v0.2.0
 
+## Milestone 8: Behavioral baselines
+
+- [x] Detection of first uses of models, tools and hosts, and of runs far above an agent's usual totals
+- [x] Anomalies in the records API, `kubectl kap anomalies`, the console, events, metrics and an alert
+- [x] Baselines of runtime events: executed programs and accessed files
+
 ## Later
 
 - Delegated user identity through token exchange
 - Pre-warmed sandboxes for task agents
 - Agent revisions with progressive delivery and evaluation gates
-- Behavioral baselines and anomaly detection
 - Agent-to-agent (A2A) traffic

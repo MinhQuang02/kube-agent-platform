@@ -62,6 +62,7 @@ flowchart LR
 | Approves its own held tool calls | Deciding requires `update` on `approvals/approval`, which the platform does not grant to agents' service accounts, and the server rejects decisions by the service account of the agent's pods |
 | Executes an approved call more than once, or with other arguments | An approval belongs to the call's agent, run, tool and canonical arguments, and allows one execution: the sidecar marks it used before forwarding the call |
 | Floods reviewers with approval requests | Retries of a pending call join its approval, and a denial answers retries of the call until it expires; run limits bound the tool calls of a run |
+| Uses its grants in ways it never did, for example after a prompt injection | Anomaly detection reports first uses of models, tools and hosts, and runs far above the agent's usual totals; it does not block them, so grants should stay narrow |
 | Exhausts budgets or loops | Run limits on steps, tool calls, tokens, cost and duration; loop detection; budgets enforced with leases |
 | Runs as the sidecar's user to evade redirection | The webhook rejects containers that declare the user; the sidecar detects sockets of its user outside itself, locks the pod down and has the agent quarantined |
 | Keeps acting during an incident | Run stop, suspend and quarantine; quarantine adds a NetworkPolicy that isolates the pod independently of the sidecar |

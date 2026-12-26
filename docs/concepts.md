@@ -72,6 +72,36 @@ kubectl get agentaccesses -A --field-selector reaches.host=api.github.com
 
 See the [API reference](reference/api.md#agentaccess).
 
+### Anomalies
+
+The platform compares every agent with its own recent history, 14 days by
+default, and records an **anomaly** when its behavior deviates. No thresholds
+need to be declared per agent. There are two types:
+
+- **NewAccess**: the agent used a model, tool or host that it did not use
+  within the history, although its grants allow it. With
+  [runtime events](#runtime-events), the first execution of a program and the
+  first access to a watched file are reported as well. New access is reported
+  once the agent has been active for a learning period of three days, and not
+  for kinds of targets of which the agent uses a hundred or more, such as the
+  hosts of a browsing agent.
+- **RunOutlier**: a run ended with a cost, token count, number of model calls,
+  tool calls, egress connections or denials, or a duration, of at least three
+  times the 95th percentile of the agent's last 500 runs. The agent needs 20
+  recent runs, and small totals are never reported.
+
+An unusual tool or a run that suddenly makes ten times as many calls can be the
+first sign of a prompt injection, a faulty deployment or a changed upstream
+service. Anomalies are signals for people: they never block a request. Use
+capabilities, guardrails and run limits for what an agent must not do.
+
+```sh
+kubectl kap anomalies -A --since 24h
+```
+
+Anomalies are also shown in the console, recorded as events on the Agent,
+counted in metrics and raised as the `KapAgentAnomaly` alert.
+
 ### Service level objectives
 
 `spec.slos` declares objectives for the agent, such as the proportion of model

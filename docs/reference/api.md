@@ -34,6 +34,7 @@ configured with ordinary RBAC rules on the resources of the
 | List or read agent summaries | `list` or `get` on `agentsummaries` | `view`, `edit`, `admin` |
 | List or read access graphs | `list` or `get` on `agentaccesses` | `edit`, `admin` |
 | List or read approvals | `list` or `get` on `approvals` | `view`, `edit`, `admin`, `kap-approval-reviewer` |
+| List or read anomalies | `list` or `get` on `anomalies` | `view`, `edit`, `admin` |
 | Approve or deny a held tool call | `update` on `approvals/approval` | `admin`, `kap-approval-reviewer` |
 
 To grant access to the runs of one agent only:
@@ -356,6 +357,44 @@ status:
 
 Approvals are removed with the recorded runs after the retention period.
 
+### Anomaly
+
+Behavior of an agent that deviates from its own recent history; see
+[Anomalies](../concepts.md#anomalies). The creation timestamp is when it
+occurred.
+
+```yaml
+apiVersion: records.kap.dev/v1alpha1
+kind: Anomaly
+metadata:
+  name: 5d0f1c7e9ab24a63b8e01f42
+  namespace: shop
+  creationTimestamp: "2026-12-26T09:12:31Z"
+  labels:
+    kap.dev/agent: support-assistant
+agent: support-assistant
+run: 7d2e41
+type: RunOutlier
+message: "Tool calls: 60, 6.7 times the 95th percentile of the agent's last 214 runs (9)"
+metric:
+  name: toolCalls
+  value: 60
+  threshold: 27
+  percentile95: 9
+  runs: 214
+```
+
+| Field | Description |
+|---|---|
+| `type` | `NewAccess` or `RunOutlier`. |
+| `run` | The run in which the anomaly occurred. |
+| `access` | For `NewAccess`: `kind`, which is `Model`, `Tool`, `Host`, `Program` or `File`, and `target`, such as `openai/gpt-5-mini`, `payments/refund`, `api.github.com` or `/usr/bin/curl`. |
+| `metric.name` | For `RunOutlier`: `costMicros`, `tokens`, `modelCalls`, `toolCalls`, `egressConnections`, `denials` or `durationMs`. |
+| `metric.value`, `metric.threshold` | The run's total, and the lowest value that is reported. |
+| `metric.percentile95`, `metric.runs` | The 95th percentile of the runs compared with, and their number. |
+
+Anomalies are removed after the retention period.
+
 ## Endpoints
 
 Paths are relative to `/apis/records.kap.dev/v1alpha1`.
@@ -580,6 +619,24 @@ The reviewer must also be listed by every matching rule that lists reviewers,
 and may not be the service account of the agent's pod. An approval that is no
 longer pending cannot be decided; the response is `409 Conflict`.
 
+### List and read anomalies
+
+```text
+GET /namespaces/{namespace}/anomalies
+GET /anomalies
+GET /namespaces/{namespace}/anomalies/{name}
+```
+
+Lists return an `AnomalyList`, most recent first, which kubectl prints as a
+table.
+
+| Query parameter | Description |
+|---|---|
+| `labelSelector` | `kap.dev/agent=<agent>` selects the anomalies of one agent. |
+| `fieldSelector` | `type=<type>` and `run=<run>`, separated by a comma. |
+| `since` | An RFC 3339 time or a duration such as `24h`. |
+| `limit`, `continue` | Page through the list, as for runs. |
+
 ### Errors
 
 Errors are returned as Kubernetes `Status` objects:
@@ -589,7 +646,7 @@ Errors are returned as Kubernetes `Status` objects:
 | `400` | `BadRequest` | Invalid namespace, agent name or query parameter. |
 | `401` | `Unauthorized` | The request did not come through the Kubernetes API server. |
 | `403` | `Forbidden` | The user lacks the required permission, or may not decide the approval. |
-| `404` | `NotFound` | The run or approval is not recorded, or the agent does not exist. |
+| `404` | `NotFound` | The run, approval or anomaly is not recorded, or the agent does not exist. |
 | `405` | `MethodNotAllowed` | The method is not supported: the API serves reads and approval decisions only, and no watches. |
 | `409` | `Conflict` | The approval is no longer pending. |
 | `410` | `Expired` | The `continue` token is invalid; restart the list. |
