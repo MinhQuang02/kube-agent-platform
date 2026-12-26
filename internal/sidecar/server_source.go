@@ -143,7 +143,7 @@ func authorize(req *http.Request, tokenFile string) error {
 // fetch requests the configuration. It returns nil without an error if the
 // known version is current.
 func (s *ServerSource) fetch(ctx context.Context, known string) (*config.Bundle, error) {
-	q := url.Values{"wait": {s.Wait.String()}}
+	q := url.Values{"wait": {s.Wait.String()}, "features": {config.FeatureApprovals}}
 	if known != "" {
 		q.Set("version", known)
 	}

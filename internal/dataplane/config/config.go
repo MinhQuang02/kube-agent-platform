@@ -16,6 +16,11 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
+// FeatureApprovals names, in the features query parameter of configuration
+// requests, the ability to hold tool calls for approval. A sidecar that does
+// not send it would let the calls of RequireApproval rules through.
+const FeatureApprovals = "approvals"
+
 // Bundle carries the resources that determine an agent's configuration. It is
 // the unit distributed to sidecars and can also be loaded from a file.
 type Bundle struct {

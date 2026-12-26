@@ -42,6 +42,11 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.tokens = append(f.tokens, r.Header.Get("Authorization"))
 	version, changed := f.version, f.changed
 	f.mu.Unlock()
+	// The server hardens the policies of sidecars that do not hold calls.
+	if r.URL.Query().Get("features") != config.FeatureApprovals {
+		http.Error(w, "no features", http.StatusBadRequest)
+		return
+	}
 	if r.URL.Query().Get("version") == version {
 		wait, _ := time.ParseDuration(r.URL.Query().Get("wait"))
 		select {

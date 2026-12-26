@@ -9,11 +9,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 )
 
@@ -89,12 +92,16 @@ func (h *ConfigHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	wait = min(wait, h.MaxWait)
+	holdsApprovals := slices.Contains(strings.Split(r.URL.Query().Get("features"), ","), config.FeatureApprovals)
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 
 	for {
 		changed := h.Notifier.Changed()
 		bundle, err := h.Builder.Build(ctx, caller.Namespace, agent)
+		if err == nil && !holdsApprovals {
+			denyApprovals(bundle)
+		}
 		switch {
 		case apierrors.IsNotFound(err):
 			http.Error(w, fmt.Sprintf("agent %s/%s does not exist", caller.Namespace, agent), http.StatusNotFound)
@@ -117,6 +124,35 @@ func (h *ConfigHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		}
+	}
+}
+
+// denyApprovals replaces the action of RequireApproval rules with Deny, for
+// sidecars started by a version of the platform that does not know the action
+// and would allow the calls. The bundle gets a version of its own: during an
+// upgrade, such a sidecar may have received the unchanged rules, with the
+// original version, from a server that does not replace them.
+func denyApprovals(b *config.Bundle) {
+	replaced := false
+	for i := range b.Policies {
+		p := &b.Policies[i]
+		if !slices.ContainsFunc(p.Spec.Rules, func(r kapv1alpha1.PolicyRule) bool { return r.Action == kapv1alpha1.RuleActionRequireApproval }) {
+			continue
+		}
+		// The rules may be shared with the informer cache.
+		p.Spec.Rules = slices.Clone(p.Spec.Rules)
+		for j := range p.Spec.Rules {
+			r := &p.Spec.Rules[j]
+			if r.Action != kapv1alpha1.RuleActionRequireApproval {
+				continue
+			}
+			replaced = true
+			r.Action, r.Approval = kapv1alpha1.RuleActionDeny, nil
+			r.Message = strings.TrimSpace(r.Message + " The call requires approval, which the sidecar of this pod does not support; recreate the pod to update it.")
+		}
+	}
+	if replaced {
+		b.Version += "-denied"
 	}
 }
 
