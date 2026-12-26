@@ -1,0 +1,53 @@
+# Unit tests of the alerts in config/prometheus/rules.yaml, whose rule groups
+# `make test-rules` extracts for promtool.
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  # Counters of rare events first appear with the first event.
+  - name: first events of an agent
+    interval: 1m
+    input_series:
+      - series: 'kap_bypass_detections_total{namespace="shop", agent="billing", pod="kap-server-0"}'
+        values: '_x10 1x120'
+      - series: 'kap_approval_decisions_total{namespace="shop", agent="billing", state="Expired", pod="kap-server-0"}'
+        values: '_x10 1x120'
+      - series: 'kap_approval_decisions_total{namespace="shop", agent="support", state="Approved", pod="kap-server-0"}'
+        values: '_x10 1x120'
+    promql_expr_test:
+      - expr: ALERTS{alertname="KapSidecarBypassDetected"}
+        eval_time: 12m
+        exp_samples:
+          - labels: ALERTS{alertname="KapSidecarBypassDetected", alertstate="firing", namespace="shop", agent="billing", severity="critical"}
+            value: 1
+      - expr: ALERTS{alertname="KapSidecarBypassDetected"}
+        eval_time: 30m
+        exp_samples: []
+      - expr: ALERTS{alertname="KapApprovalsExpiring"}
+        eval_time: 12m
+        exp_samples:
+          - labels: ALERTS{alertname="KapApprovalsExpiring", alertstate="firing", namespace="shop", agent="billing", severity="warning"}
+            value: 1
+      - expr: ALERTS{alertname="KapApprovalsExpiring"}
+        eval_time: 100m
+        exp_samples: []
+
+  - name: later events of an agent
+    interval: 1m
+    input_series:
+      - series: 'kap_bypass_detections_total{namespace="shop", agent="billing", pod="kap-server-0"}'
+        values: '1x59 2x60'
+      - series: 'kap_approval_notifications_total{result="failed", pod="kap-server-0"}'
+        values: '0x59 1x60'
+      - series: 'kap_approval_notifications_total{result="delivered", pod="kap-server-0"}'
+        values: '0+1x120'
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertname=~"KapSidecarBypassDetected|KapApprovalNotificationsFailing"})
+        eval_time: 50m
+        exp_samples: []
+      - expr: count by (alertname) (ALERTS{alertname=~"KapSidecarBypassDetected|KapApprovalNotificationsFailing"})
+        eval_time: 62m
+        exp_samples:
+          - labels: '{alertname="KapApprovalNotificationsFailing"}'
+            value: 1
+          - labels: '{alertname="KapSidecarBypassDetected"}'
+            value: 1
