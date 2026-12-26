@@ -2,7 +2,7 @@
 // and an OTLP trace receiver for end-to-end tests. The model server accepts only requests that
 // carry the expected API key, so a successful call through the sidecar proves
 // that the platform injected the credential. The receiver logs every span it
-// receives as a JSON line. A sink on port 9999 logs every UDP datagram and TCP
+// receives as a JSON line, and /webhook logs every notification it receives. A sink on port 9999 logs every UDP datagram and TCP
 // connection it receives, for tests of traffic that must not leave a pod.
 package main
 
@@ -67,6 +67,7 @@ func main() {
 			req.Model, usage)
 	})
 	mux.HandleFunc("POST /v1/traces", receiveTraces)
+	mux.HandleFunc("POST /webhook", receiveWebhook)
 	mux.HandleFunc("POST /mcp", serveMCP)
 	go sink(":9999")
 	srv := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -86,6 +87,29 @@ type span struct {
 }
 
 // receiveTraces accepts OTLP/HTTP trace exports in the protobuf encoding.
+// webhook is a notification received at /webhook with its headers, logged as
+// a line "WEBHOOK <json>".
+type webhook struct {
+	ID        string          `json:"id"`
+	Timestamp string          `json:"timestamp"`
+	Signature string          `json:"signature"`
+	Body      json.RawMessage `json:"body"`
+}
+
+func receiveWebhook(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil || !json.Valid(body) {
+		http.Error(w, "invalid body", http.StatusBadRequest)
+		return
+	}
+	line, _ := json.Marshal(webhook{
+		ID: r.Header.Get("X-Kap-Webhook-Id"), Timestamp: r.Header.Get("X-Kap-Webhook-Timestamp"),
+		Signature: r.Header.Get("X-Kap-Webhook-Signature"), Body: body,
+	})
+	fmt.Printf("WEBHOOK %s\n", line)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func receiveTraces(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
 	if err != nil {

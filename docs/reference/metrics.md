@@ -72,6 +72,7 @@ When the server is connected to a database, it reports the tool calls held for
 | `kap_approval_decisions_total` | Counter | `namespace`, `agent`, `state` | Outcomes of approval requests: `Approved`, `Denied`, `Expired` or `Canceled`. |
 | `kap_approval_wait_seconds` | Histogram | `state` | Time from the request of an approval to its outcome. |
 | `kap_approvals_pending` | Gauge | `namespace`, `agent` | Tool calls awaiting a decision. |
+| `kap_approval_notifications_total` | Counter | `result` | Notifications of approvals to webhooks: `delivered`, `failed` or `dropped`. |
 
 Counters and the histogram are counted by the replica that recorded each
 event, so aggregate them with `sum`; every replica exposes the same pending
@@ -165,6 +166,7 @@ kubectl apply -k config/prometheus
 | `KapBudgetNearlyExhausted` | A budget's usage exceeds 90% of its limit in the current period. |
 | `KapSidecarBypassDetected` | A sidecar reported traffic around it within the last ten minutes. |
 | `KapApprovalsExpiring` | An approval request of an agent expired without a decision within the last hour. |
+| `KapApprovalNotificationsFailing` | A notification of an approval to a webhook failed or was dropped within the last 15 minutes. |
 | `KapServerDown` | No server instance has been scraped successfully for five minutes. |
 
 Adjust the thresholds to your agents by copying the rule file, or declare

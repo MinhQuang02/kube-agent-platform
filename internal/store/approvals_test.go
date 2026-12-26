@@ -175,9 +175,18 @@ func TestApprovalExpiry(t *testing.T) {
 	if _, err := s.DecideApproval(ctx, "team-a", a.ID, true, "alice", ""); !errors.Is(err, ErrApprovalNotPending) {
 		t.Fatalf("deciding an expired approval error = %v", err)
 	}
+	// A retry after the timeout gets a new approval; the overdue one is
+	// left to ExpireApprovals, which reports it.
+	retry, created, err := s.RequestApproval(ctx, approvalRequest("run-1", `{}`))
+	if err != nil || !created || retry.ID == a.ID {
+		t.Fatalf("RequestApproval() after the timeout = %+v, %v, %v", retry, created, err)
+	}
 	expired, err := s.ExpireApprovals(ctx)
 	if err != nil || len(expired) != 1 || expired[0].ID != a.ID {
-		t.Fatalf("ExpireApprovals() = %+v, %v; want only the pending approval", expired, err)
+		t.Fatalf("ExpireApprovals() = %+v, %v; want only the overdue approval", expired, err)
+	}
+	if _, err := s.CancelApproval(ctx, "team-a", retry.ID, "run stopped"); err != nil {
+		t.Fatal(err)
 	}
 	if expired, err := s.ExpireApprovals(ctx); err != nil || len(expired) != 0 {
 		t.Fatalf("second ExpireApprovals() = %+v, %v", expired, err)

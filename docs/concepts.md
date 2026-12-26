@@ -203,11 +203,13 @@ rules:
 ```
 
 The sidecar holds the call and creates an **approval**, which records the
-agent, the run, the tool and its arguments. Reviewers list approvals and
-decide them through the server's API:
+agent, the run, the tool and its arguments. Reviewers find pending approvals
+in the console, with `kubectl kap approvals`, or in notifications that the
+rule's `approval.webhooks` receive, such as a chat channel, and decide them:
 
 ```sh
-kubectl get approvals.records.kap.dev -n shop --field-selector status.state=Pending
+kubectl kap approvals -n shop
+kubectl kap approve 3f9c2a7b1e0d4c5a -n shop --reason "verified with the customer"
 ```
 
 An approved call proceeds to the tool server. A denied call, or one that no

@@ -77,6 +77,8 @@ flowchart LR
 | Recorded steps are altered or deleted in the database | Each agent's steps form a hash chain whose head is signed every five minutes with a key the database does not hold; verification detects changed, missing and reordered records |
 | A sidecar reports false steps | Reports carry the verified agent and pod; a sidecar can report only for its own agent |
 | A sidecar requests approvals with false rules or timeouts | The server resolves the rules, reviewers and timeout of an approval from the AgentPolicies it reads, and records the verified agent and pod |
+| A policy author makes the server reach internal endpoints through an approval webhook | The server does not follow redirects and refuses connections to loopback, link-local and multicast addresses, including instance metadata services; notifications are POST requests with a fixed body, and responses are discarded |
+| A receiver accepts forged notifications | Webhooks with a signing key get an HMAC-SHA256 signature over a timestamp and the body |
 | A user without authority decides an approval | Decisions require `update` on `approvals/approval` in the namespace and membership in the reviewers of every matching rule that lists reviewers; the reviewer's identity is recorded with the decision and in the step |
 | A tool server replays a token to another tool server | Tokens name one tool server as their audience, which verifiers check |
 | The identity signing key is stolen | The key is held in a Secret of the platform namespace that only the controller and the server read; deleting the Secret rotates it |
@@ -113,6 +115,11 @@ flowchart LR
   they hold, up to 64 KiB, regardless of the agent's payload capture mode, and
   users who may list approvals can read them. Grant `approvals` to users who
   may see the data agents pass to the tools that require approval.
+- **Notification receivers.** Notifications carry the agent, tool, rules and
+  decision of an approval, and its arguments for webhooks that include them,
+  to systems outside the cluster. Webhooks can reach services in private
+  address ranges, including services of the cluster; restrict the server's
+  egress with a NetworkPolicy if that matters.
 - **Reviewer judgment.** An approval authorizes the call that a reviewer saw,
   not the effects of the tool. Reviewers should know what the tool does with
   the arguments they approve.

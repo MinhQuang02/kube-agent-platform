@@ -65,6 +65,15 @@ the approvals its sidecars wait on, and also records expirations. Requests
 and outcomes are events on the Agent and metrics, and each held call's step
 records its approval, so the decision is part of the run's audit chain.
 
+**Notifications.** Rules may name webhooks, configured with Secrets in the
+policy's namespace, that the server notifies when it holds a call and when
+the approval is decided, expires or is canceled. The replica that records an
+event delivers its notification asynchronously, so that a slow receiver does
+not delay the agent, and retries it. The JSON body carries the Approval and a
+`text` field that chat incoming webhooks display, and is signed with
+HMAC-SHA256 when the webhook has a signing key. Arguments are sent only to
+webhooks that include them.
+
 ## Consequences
 
 - Sensitive tool calls can be delegated to agents without granting them
@@ -74,8 +83,12 @@ records its approval, so the decision is part of the run's audit chain.
 - Agents wait while a call is held. Task deadlines and run limits keep
   running, and approval timeouts should be shorter than the task's.
 - Approval needs the database; without it, held calls are denied.
-- Reviewers learn about pending approvals from the console, `kubectl kap
-  approvals`, events and the `kap_approvals_pending` metric.
+- Reviewers learn about pending approvals from webhook notifications, the
+  console, `kubectl kap approvals`, events and the `kap_approvals_pending`
+  metric.
+- The server makes outbound requests to the URLs of webhooks, which policy
+  authors choose. It refuses loopback and link-local addresses and does not
+  follow redirects.
 
 ## Alternatives considered
 

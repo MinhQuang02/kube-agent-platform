@@ -175,6 +175,64 @@ spec:
                           - message: timeout must be between 10s and 24h
                             rule: duration(self) >= duration('10s') && duration(self)
                               <= duration('24h')
+                        webhooks:
+                          description: |-
+                            Webhooks are notified when the rule holds a tool call and when its
+                            approval is decided, expires or is canceled.
+                          items:
+                            description: ApprovalWebhook is an HTTP endpoint that
+                              is notified of approvals.
+                            properties:
+                              includeArguments:
+                                description: |-
+                                  IncludeArguments adds the arguments of the held tool call to the
+                                  notifications. They are omitted by default, since receivers such as
+                                  chat channels may reach people who may not read approvals.
+                                type: boolean
+                              signingKeySecretRef:
+                                description: |-
+                                  SigningKeySecretRef names the key of a Secret in the policy's namespace
+                                  that holds the key notifications are signed with, using HMAC-SHA256.
+                                properties:
+                                  key:
+                                    description: Key within the Secret's data.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  name:
+                                    description: Name of the Secret.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - key
+                                - name
+                                type: object
+                              urlSecretRef:
+                                description: |-
+                                  URLSecretRef names the key of a Secret in the policy's namespace that
+                                  holds the HTTP or HTTPS URL notifications are posted to, such as the
+                                  URL of a chat channel's incoming webhook.
+                                properties:
+                                  key:
+                                    description: Key within the Secret's data.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  name:
+                                    description: Name of the Secret.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - key
+                                - name
+                                type: object
+                            required:
+                            - urlSecretRef
+                            type: object
+                          maxItems: 4
+                          type: array
                       type: object
                     match:
                       description: Match selects the requests the rule applies to.
