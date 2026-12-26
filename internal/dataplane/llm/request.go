@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/strictjson"
 )
 
 // Endpoint identifies a model API operation.
@@ -113,7 +114,7 @@ func PrepareRequest(provider kapv1alpha1.ProviderType, endpoint Endpoint, body [
 		return req, body, nil
 	}
 	var f requestFields
-	if err := json.Unmarshal(body, &f); err != nil {
+	if err := strictjson.Unmarshal(body, &f); err != nil {
 		return req, nil, fmt.Errorf("invalid request body: %w", err)
 	}
 	if f.Model == "" {

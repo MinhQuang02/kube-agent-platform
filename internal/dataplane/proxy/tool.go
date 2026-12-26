@@ -35,8 +35,21 @@ func (p *Proxy) serveTool(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("server")
 	srv := s.ToolServers[name]
 	access := p.serverAccess(s, name, srv)
+	if !staysBelow(r.PathValue("path")) {
+		writeRPC(w, http.StatusBadRequest, codeBadRequest,
+			mcp.ErrorResponse(nil, mcp.CodeInvalidRequest, "the path must stay below the URL of the tool server"))
+		return
+	}
 
 	if r.Method != http.MethodPost {
+		if r.Method != http.MethodGet && r.Method != http.MethodDelete {
+			// A tool server may not check the method of a request that carries a
+			// tool call.
+			w.Header().Set("Allow", "GET, POST, DELETE")
+			writeRPC(w, http.StatusMethodNotAllowed, codeBadRequest,
+				mcp.ErrorResponse(nil, mcp.CodeInvalidRequest, "the MCP transport uses GET, POST and DELETE requests only"))
+			return
+		}
 		if !access.Allowed {
 			writeRPC(w, http.StatusForbidden, codeDenied, mcp.ErrorResponse(nil, mcp.CodeInvalidRequest, access.Reason))
 			return
@@ -228,9 +241,9 @@ func (p *Proxy) forwardTool(w http.ResponseWriter, r *http.Request, s *config.Sn
 			default:
 				pr.Out.Header.Set(srv.IdentityHeader, identityToken)
 			}
-			if body != nil {
-				replaceBody(pr.Out, body)
-			}
+			// Requests other than POST carry no message, and are relayed
+			// without a body.
+			replaceBody(pr.Out, body)
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			if x.step != nil {

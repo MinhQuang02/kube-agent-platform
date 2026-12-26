@@ -317,3 +317,28 @@ func TestModelCallFullCapture(t *testing.T) {
 		t.Errorf("captured request = %s", step.Request)
 	}
 }
+
+// A provider could read these requests as a call of gpt-4o, which is not
+// granted, or stream the response of a call that is not accounted as a stream.
+func TestModelCallAmbiguousRequests(t *testing.T) {
+	llm := fakeLLM(t)
+	p, rec := newTestProxy(t, testBundle(llm.URL, "http://tools.invalid"))
+	for name, body := range map[string]string{
+		"second model":        `{"model":"gpt-4o","MODEL":"gpt-5-mini","messages":[]}`,
+		"repeated model":      `{"model":"gpt-4o","model":"gpt-5-mini","messages":[]}`,
+		"second stream field": `{"model":"gpt-5-mini","stream":true,"Stream":false,"messages":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := serve(p.Handler(), http.MethodPost, "/llm/openai/chat/completions", body, agentHeaders("run-1"))
+			if w.Code != http.StatusBadRequest || w.Header().Get("X-Kap-Error") != "kap_bad_request" {
+				t.Errorf("response = %d %s", w.Code, w.Body)
+			}
+			if step := rec.last(t); step.Decision.Allowed {
+				t.Errorf("step = %+v", step)
+			}
+		})
+	}
+	if len(llm.received()) != 0 {
+		t.Error("an ambiguous request reached the provider")
+	}
+}

@@ -5,8 +5,9 @@ vulnerabilities that let an agent bypass its controls as critical.
 
 ## Supported versions
 
-The project is in pre-release development. Security fixes are applied to the
-`main` branch and included in the next release.
+Security fixes are applied to the `main` branch and included in the next
+release. Only the latest release is supported. Release notes list fixed
+vulnerabilities under *Security*.
 
 ## Reporting a vulnerability
 
