@@ -21,8 +21,10 @@ For every request:
    evaluated. A rule matches when its `match` criteria and its `when` condition
    both match the request.
 3. **Decision.** The request is denied if at least one matching rule has the
-   `Deny` action and belongs to a policy in `Enforce` mode. Otherwise it is
-   allowed.
+   `Deny` action and belongs to a policy in `Enforce` mode. Otherwise, a tool
+   call that matching rules with the `RequireApproval` action of policies in
+   `Enforce` mode select is held until a reviewer approves it. Otherwise the
+   request is allowed.
 
 All matching rules are recorded with the decision, including `Audit` rules and
 rules of policies in `DryRun` mode, so their effect can be reviewed before they
@@ -42,12 +44,22 @@ spec:
   mode: Enforce             # or DryRun
   rules:
     - name: no-destructive-tools
-      action: Deny          # or Audit
+      action: Deny          # or Audit, or RequireApproval
       match:
         operations: ["ToolCall"]
         tools: ["*/delete_*"]
       message: Destructive operations require a human operator.
 ```
+
+### Actions
+
+| Action | Effect when the rule matches in an enforced policy |
+|---|---|
+| `Deny` | The request is denied with the rule's message. |
+| `Audit` | The request is allowed; the match is recorded with the step. |
+| `RequireApproval` | The tool call is held until a reviewer approves it; see [Approvals](#approvals). |
+
+In a `DryRun` policy, every action only records the match.
 
 ### Match criteria
 
@@ -107,3 +119,40 @@ Conditions are compiled when the policy is created or updated. A policy with a
 condition that does not compile reports `Ready=False` with reason `InvalidRule`
 and names the failing rule in the condition message. Each condition has a
 bounded evaluation cost.
+
+## Approvals
+
+A rule with the `RequireApproval` action applies to tool calls only: it must
+set `match.tools`, or `match.operations` to `[ToolCall]`. A condition that
+fails to evaluate holds the call, like it denies requests for `Deny` rules.
+
+```yaml
+- name: production-deploys
+  action: RequireApproval
+  match:
+    tools: ["deploy/*"]
+  when: request.tool.arguments.environment == "production"
+  message: Production deployments need the approval of a release manager.
+  approval:
+    timeout: 1h             # 10s to 24h; default 10m
+    reviewers:              # optional
+      - kind: Group         # or User
+        name: release-managers
+```
+
+| Field | Meaning |
+|---|---|
+| `approval.timeout` | How long the call waits for a decision before it expires and is denied. An approved call must also be executed within this duration after the approval. |
+| `approval.reviewers` | Users or groups, as authenticated by the Kubernetes API server, who may decide. Empty allows every user authorized to update `approvals/approval` in the namespace. |
+| `message` | Shown to reviewers with the approval. |
+
+When several `RequireApproval` rules match a call, one approval covers all of
+them: the shortest timeout applies, and a reviewer must be listed by every rule
+that lists reviewers. A `Deny` rule that matches the same call takes
+precedence, and the call is denied without an approval.
+
+An approval identifies the call by the agent, the run, the tool and the
+arguments. It allows exactly one execution of that call. Requests for the same
+call while an approval is in effect share it: a pending approval is waited on,
+an approved one is used, and a denied one denies the retry, until the
+approval's timeout passes.

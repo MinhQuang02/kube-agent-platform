@@ -69,6 +69,10 @@ const (
 	attrRunToolCalls   = "kap.run.tool_calls"
 	attrRunTokens      = "kap.run.tokens"
 	attrFileOperation  = "kap.file.operation"
+	attrApprovalID     = "kap.approval.id"
+	attrApprovalState  = "kap.approval.state"
+	attrApprovalBy     = "kap.approval.reviewer"
+	attrApprovalWait   = "kap.approval.wait_ms"
 )
 
 type runKey struct{ namespace, agent, run string }
@@ -291,6 +295,13 @@ func (c *converter) stepSpan(st *event.Step, tc event.TraceContext, hasParent bo
 			attribute.String(attrMCPMethod, "tools/call"),
 			attribute.String(attrToolServer, st.Server),
 		)
+		if a := st.Approval; a != nil {
+			stub.Attributes = append(stub.Attributes, attribute.String(attrApprovalID, a.ID),
+				attribute.String(attrApprovalState, a.State), attribute.Int64(attrApprovalWait, a.WaitMS))
+			if a.Reviewer != "" {
+				stub.Attributes = append(stub.Attributes, attribute.String(attrApprovalBy, a.Reviewer))
+			}
+		}
 	case event.KindEgress:
 		stub.Name = "connect " + st.Host
 		stub.SpanKind = trace.SpanKindClient

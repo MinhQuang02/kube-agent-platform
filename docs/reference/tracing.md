@@ -64,6 +64,10 @@ A denied request has the span status `ERROR` with the reason as description,
 `error.type` to the HTTP status code, and tool results that report an error
 set it to `tool_error`.
 
+Tool calls held for approval carry `kap.approval.id`, `kap.approval.state`
+(the state when the call was answered), `kap.approval.wait_ms` and, once
+decided, `kap.approval.reviewer`.
+
 Spans carry metadata only; prompts, completions, tool arguments and process
 arguments are not exported.
 

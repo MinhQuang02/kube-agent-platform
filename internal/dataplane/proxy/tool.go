@@ -90,13 +90,17 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 		step.Request = capture(s, args)
 	}
 
+	held := newHeldCall(w, r, call)
 	deny := func(d event.Decision) {
 		step.Decision = d
 		code := codeDenied
-		if d.Source == policy.SourceLimit {
+		switch d.Source {
+		case policy.SourceLimit:
 			code = codeLimitExceeded
+		case policy.SourceApproval:
+			code = codeNotApproved
 		}
-		writeRPC(w, http.StatusOK, code, mcp.DeniedResult(call.ID, "The platform denied this tool call: "+d.Reason))
+		held.respond(http.StatusOK, code, mcp.DeniedResult(call.ID, "The platform denied this tool call: "+d.Reason))
 		p.emit(step, start)
 	}
 	if !access.Allowed {
@@ -114,6 +118,15 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 			Arguments: call.Arguments,
 		},
 	})
+	approved := false
+	if !d.Allowed && d.Source == policy.SourceApproval && len(d.Approval) > 0 {
+		if denial := p.awaitApproval(r, s, ref, rn, held, d, step); denial != nil {
+			deny(*denial)
+			return
+		}
+		approved = true
+		d.Allowed, d.Source, d.Reason, d.Policy, d.Rule = true, "", "", "", ""
+	}
 	if !d.Allowed {
 		deny(event.FromPolicy(d))
 		return
@@ -123,9 +136,17 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 		deny(limitDecision(err))
 		return
 	}
+	if approved {
+		if denial := p.useApproval(r.Context(), step, d); denial != nil {
+			deny(*denial)
+			return
+		}
+	}
 
 	var observer *mcp.ResultObserver
-	p.forwardTool(w, r, s, srv, body, toolExchange{step: step, callID: call.ID, observer: &observer, run: ref.id})
+	out, finish := held.writer()
+	p.forwardTool(out, r, s, srv, body, toolExchange{step: step, callID: call.ID, observer: &observer, run: ref.id})
+	finish()
 	if observer != nil {
 		if out := observer.Outcome(); out.Found {
 			step.ToolResultErr = out.Failed()
@@ -335,6 +356,9 @@ const (
 	// codeIdentityUnavailable reports that no identity token could be
 	// obtained for a tool server that receives identity tokens.
 	codeIdentityUnavailable = "kap_identity_unavailable"
+	// codeNotApproved reports a tool call that required approval and was
+	// not approved.
+	codeNotApproved = "kap_not_approved"
 )
 
 func writeRPC(w http.ResponseWriter, status int, code string, body []byte) {

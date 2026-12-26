@@ -60,6 +60,12 @@ type ToolCall struct {
 	ID        json.RawMessage
 	Name      string
 	Arguments map[string]any
+	// RawArguments is the arguments object as sent, which keeps the exact
+	// form of numbers.
+	RawArguments json.RawMessage
+	// ProgressToken is the token with which the client accepts progress
+	// notifications for the call, if any.
+	ProgressToken json.RawMessage
 }
 
 // ToolCalls returns the tools/call requests among the messages.
@@ -73,11 +79,22 @@ func ToolCalls(msgs []Message) ([]ToolCall, error) {
 		var p struct {
 			Name      string         `json:"name"`
 			Arguments map[string]any `json:"arguments"`
+			Meta      struct {
+				ProgressToken json.RawMessage `json:"progressToken"`
+			} `json:"_meta"`
 		}
 		if err := json.Unmarshal(m.Params, &p); err != nil || p.Name == "" {
 			return nil, fmt.Errorf("invalid tools/call params")
 		}
-		calls = append(calls, ToolCall{ID: m.ID, Name: p.Name, Arguments: p.Arguments})
+		var raw struct {
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		_ = json.Unmarshal(m.Params, &raw)
+		if bytes.Equal(bytes.TrimSpace(raw.Arguments), []byte("null")) {
+			raw.Arguments = nil
+		}
+		calls = append(calls, ToolCall{ID: m.ID, Name: p.Name, Arguments: p.Arguments, RawArguments: raw.Arguments,
+			ProgressToken: p.Meta.ProgressToken})
 	}
 	return calls, nil
 }
@@ -107,6 +124,17 @@ func DeniedResult(id json.RawMessage, reason string) []byte {
 		},
 	}
 	b, _ := json.Marshal(resp)
+	return b
+}
+
+// ProgressNotification returns a notifications/progress message for the
+// request that carries the progress token.
+func ProgressNotification(token json.RawMessage, progress int, message string) []byte {
+	b, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  "notifications/progress",
+		"params":  map[string]any{"progressToken": token, "progress": progress, "message": message},
+	})
 	return b
 }
 

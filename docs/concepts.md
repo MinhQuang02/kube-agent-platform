@@ -182,6 +182,48 @@ Policies can run in `DryRun` mode to observe their effect before enforcing them,
 and rules with the `Audit` action record matches without denying. See the
 [policy reference](reference/policy.md) for the full semantics.
 
+### Approvals
+
+Rules with the `RequireApproval` action hold the tool calls they match until a
+person decides them:
+
+```yaml
+rules:
+  - name: large-refunds
+    action: RequireApproval
+    match:
+      tools: ["payments/refund"]
+    when: request.tool.arguments.amount > 100
+    message: Refunds over $100 need the approval of the finance team.
+    approval:
+      timeout: 30m
+      reviewers:
+        - kind: Group
+          name: finance
+```
+
+The sidecar holds the call and creates an **approval**, which records the
+agent, the run, the tool and its arguments. Reviewers list approvals and
+decide them through the server's API:
+
+```sh
+kubectl get approvals.records.kap.dev -n shop --field-selector status.state=Pending
+```
+
+An approved call proceeds to the tool server. A denied call, or one that no
+reviewer decides within the timeout, is answered with an error result that
+tells the agent's model why, so the agent can adapt. Each approval allows a
+single execution of exactly the call that was held: a different argument
+needs another approval. When the agent gives up waiting, the approval stays
+pending, and a retry of the same call in the same run waits on it rather than
+creating another one.
+
+Deciding requires the `update` permission on `approvals/approval` in the
+namespace, which the `admin` role and the `kap-approval-reviewer` ClusterRole
+grant, and, if the rule lists reviewers, membership in that list. The agent's
+own service account can never decide its calls. Every request and decision is
+recorded as an event on the Agent, in metrics and in the run's steps.
+
 ## Model providers and tool servers
 
 A **ModelProvider** describes a model API endpoint (OpenAI-compatible or

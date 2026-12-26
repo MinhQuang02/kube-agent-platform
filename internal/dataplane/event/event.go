@@ -105,6 +105,9 @@ type Step struct {
 	Server        string `json:"server,omitempty"`
 	Tool          string `json:"tool,omitempty"`
 	ToolResultErr bool   `json:"toolResultError,omitempty"`
+	// Approval records the approval of a tool call that a RequireApproval
+	// rule held.
+	Approval *Approval `json:"approval,omitempty"`
 
 	// Egress and network connections. Host is the destination address of
 	// network connections.
@@ -128,6 +131,19 @@ type Step struct {
 
 	// RunUsage summarizes a finished run in RunEnded steps.
 	RunUsage *RunUsage `json:"runUsage,omitempty"`
+}
+
+// Approval is the approval of a held tool call.
+type Approval struct {
+	// ID is the approval's name in the records API.
+	ID string `json:"id"`
+	// State is the state of the approval when the call was answered:
+	// Pending if the agent stopped waiting before a decision.
+	State    string `json:"state"`
+	Reviewer string `json:"reviewer,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	// WaitMS is how long the call was held.
+	WaitMS int64 `json:"waitMs"`
 }
 
 // Process is the process that caused a runtime event.
