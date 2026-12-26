@@ -264,14 +264,15 @@ func (s *Sidecar) Run(ctx context.Context) error {
 	return runErr
 }
 
-// shutdown ends the run of a task or scheduled pod, which ends with the pod.
+// shutdown ends the runs of a task or scheduled pod: the run of the pod, and
+// those that the agent named itself, which no other pod continues.
 func (s *Sidecar) shutdown() {
 	snap := s.proxy.Config()
 	if snap == nil {
 		return
 	}
 	if snap.Agent.Mode == kapv1alpha1.AgentModeTask || snap.Agent.Mode == kapv1alpha1.AgentModeScheduled {
-		s.proxy.EndRun(s.opts.Identity.PodUID)
+		s.proxy.EndRuns()
 	}
 }
 

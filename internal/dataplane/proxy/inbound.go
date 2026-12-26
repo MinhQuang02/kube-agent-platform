@@ -134,6 +134,13 @@ func (p *Proxy) ExpireRuns(idle time.Duration) {
 	}
 }
 
+// EndRuns ends every run.
+func (p *Proxy) EndRuns() {
+	for id, usage := range p.tracker.EndAll() {
+		p.emitRunEnded(id, usage)
+	}
+}
+
 func (p *Proxy) emitRunEnded(id string, usage run.Usage) {
 	s := p.cfg.Load()
 	if s == nil || usage.Requests == 0 {

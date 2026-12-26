@@ -357,6 +357,21 @@ func (t *Tracker) Expire(idle time.Duration) map[string]Usage {
 	return expired
 }
 
+// EndAll removes every run from the tracker and returns their usage by run
+// ID. It is used when the process that made the runs ends.
+func (t *Tracker) EndAll() map[string]Usage {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	ended := make(map[string]Usage, len(t.runs))
+	for id, r := range t.runs {
+		r.mu.Lock()
+		ended[id] = r.usageLocked()
+		r.mu.Unlock()
+	}
+	clear(t.runs)
+	return ended
+}
+
 // Len returns the number of tracked runs.
 func (t *Tracker) Len() int {
 	t.mu.Lock()
