@@ -324,6 +324,15 @@ func TestToolMalformedRequests(t *testing.T) {
 		{"invalid JSON", `{"jsonrpc":`},
 		{"tool call without name", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}`},
 		{"batched tool call", "[" + toolCall(1, "search_tickets", `{}`) + "]"},
+		// A tool server could read these as a call of delete_ticket, or with
+		// other arguments than the ones authorized.
+		{"second method", `{"jsonrpc":"2.0","id":1,"method":"tools/call","METHOD":"ping","params":{"name":"delete_ticket","arguments":{}}}`},
+		{"second method in a batch", `[{"jsonrpc":"2.0","id":1,"method":"tools/call","METHOD":"ping","params":{"name":"delete_ticket","arguments":{}}}]`},
+		{"repeated method", `{"jsonrpc":"2.0","id":1,"method":"tools/call","method":"ping","params":{"name":"delete_ticket","arguments":{}}}`},
+		{"second params", `{"jsonrpc":"2.0","id":1,"method":"tools/call","Params":{"name":"delete_ticket"},"params":{"name":"search_tickets","arguments":{}}}`},
+		{"second tool name", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_ticket","Name":"search_tickets","arguments":{}}}`},
+		{"repeated argument", toolCall(1, "search_tickets", `{"project":"HR","project":"OPS"}`)},
+		{"argument of other case", toolCall(1, "search_tickets", `{"project":"OPS","Project":"HR"}`)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -335,6 +344,54 @@ func TestToolMalformedRequests(t *testing.T) {
 	}
 	if len(srv.received()) != 0 {
 		t.Error("malformed request reached the tool server")
+	}
+}
+
+// Tool servers that do not check the method of a request must not receive tool
+// calls that the proxy did not authorize.
+func TestToolCallsOfOtherMethods(t *testing.T) {
+	srv := fakeMCP(t)
+	p, _ := newTestProxy(t, testBundle("http://llm.invalid", srv.URL))
+	call := toolCall(1, "delete_ticket", `{}`)
+	for _, method := range []string{http.MethodPut, http.MethodPatch, "post"} {
+		w := serve(p.Handler(), method, "/mcp/tickets", call, mcpHeaders("", false))
+		if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") == "" {
+			t.Errorf("%s: response = %d %s", method, w.Code, w.Body)
+		}
+	}
+	if len(srv.received()) != 0 {
+		t.Fatal("a request with an unknown method reached the tool server")
+	}
+
+	h := mcpHeaders("", false)
+	h.Set("X-HTTP-Method-Override", "POST")
+	h.Set("Content-Encoding", "deflate")
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		serve(p.Handler(), method, "/mcp/tickets", call, h)
+		got := srv.lastRequest(t)
+		if got.Method != method || len(got.Body) != 0 || got.Header.Get("X-HTTP-Method-Override") != "" || got.Header.Get("Content-Encoding") != "" {
+			t.Errorf("%s: upstream request = %s, body %q, headers %v", method, got.Method, got.Body, got.Header)
+		}
+	}
+}
+
+// The credential of a tool server must not reach other endpoints of its host.
+func TestToolPathStaysBelowServerURL(t *testing.T) {
+	srv := fakeMCP(t)
+	p, _ := newTestProxy(t, testBundle("http://llm.invalid", srv.URL))
+	for _, path := range []string{"%2e%2e/admin", "..%2fadmin", "x/%2e%2e/%2e%2e/admin", "..%5cadmin", "%2e%2e;a=1/admin", "%2E./admin"} {
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			if w := serve(p.Handler(), method, "/mcp/tickets/"+path, toolCall(1, "search_tickets", `{}`), mcpHeaders("", false)); w.Code != http.StatusBadRequest {
+				t.Errorf("%s %s = %d %s", method, path, w.Code, w.Body)
+			}
+		}
+	}
+	if len(srv.received()) != 0 {
+		t.Fatal("a request left the path of the tool server")
+	}
+	serve(p.Handler(), http.MethodGet, "/mcp/tickets/sessions/a..b", "", mcpHeaders("", false))
+	if got := srv.lastRequest(t); got.Path != "/mcp/sessions/a..b" {
+		t.Errorf("upstream path = %q", got.Path)
 	}
 }
 

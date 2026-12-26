@@ -43,7 +43,10 @@ granted to the agent.
 
 Relays the MCP Streamable HTTP transport of the ToolServer named `<server>`.
 `tools/call` requests are authorized individually, `tools/list` results are
-filtered to the granted tools, and other messages are relayed unchanged.
+filtered to the granted tools, and other messages are relayed unchanged. `GET`
+and `DELETE` requests, which open event streams and end sessions, are relayed
+without a body; other methods are rejected. The path is appended to the URL of
+the ToolServer and must stay below it.
 
 For ToolServers with `spec.identityToken`, every request, including session
 initialization and event streams, carries an identity token of the agent and
@@ -129,6 +132,15 @@ started in `runUsage.startedAt`.
 | Malformed request | `400` | JSON-RPC error | — | — |
 | Upstream unreachable | `502` | JSON-RPC error | `502` | Connection closed |
 | Identity token unavailable | — | `503` with a JSON-RPC error | — | — |
+
+The bodies of model and tool requests must have a single meaning for every JSON
+parser, since the sidecar authorizes what it reads and forwards what it
+received. Malformed requests therefore include bodies in which an object repeats
+a name, several names of a message differ only by case, dashes or underscores
+from the same known field, or two arguments of a tool call differ only by case.
+
+Upgrades to other protocols, such as WebSocket, are not available on the model
+and tool endpoints: the sidecar relays such requests without the upgrade.
 
 The `X-Kap-Error` response header identifies the cause:
 

@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/strictjson"
 )
 
 // Methods governed by the proxy.
@@ -38,18 +40,19 @@ func (m *Message) IsResponse() bool { return m.Method == "" && len(m.ID) > 0 }
 var ErrBatchNotSupported = errors.New("batched tool calls are not supported by the platform")
 
 // ParseRequest parses the body of a client POST. It returns the messages and
-// whether the body was a JSON-RPC batch.
+// whether the body was a JSON-RPC batch. Documents that the tool server could
+// read differently are rejected.
 func ParseRequest(body []byte) ([]Message, bool, error) {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) > 0 && trimmed[0] == '[' {
 		var msgs []Message
-		if err := json.Unmarshal(trimmed, &msgs); err != nil {
+		if err := strictjson.Unmarshal(trimmed, &msgs); err != nil {
 			return nil, true, fmt.Errorf("invalid JSON-RPC batch: %w", err)
 		}
 		return msgs, true, nil
 	}
 	var m Message
-	if err := json.Unmarshal(trimmed, &m); err != nil {
+	if err := strictjson.Unmarshal(trimmed, &m); err != nil {
 		return nil, false, fmt.Errorf("invalid JSON-RPC message: %w", err)
 	}
 	return []Message{m}, false, nil
@@ -83,8 +86,15 @@ func ToolCalls(msgs []Message) ([]ToolCall, error) {
 				ProgressToken json.RawMessage `json:"progressToken"`
 			} `json:"_meta"`
 		}
-		if err := json.Unmarshal(m.Params, &p); err != nil || p.Name == "" {
-			return nil, fmt.Errorf("invalid tools/call params")
+		if err := strictjson.Unmarshal(m.Params, &p); err != nil {
+			return nil, fmt.Errorf("invalid tools/call params: %w", err)
+		}
+		if p.Name == "" {
+			return nil, errors.New("invalid tools/call params: a tool name is required")
+		}
+		// Guardrails read arguments by name, and tool servers may ignore case.
+		if err := strictjson.CheckNames(p.Arguments); err != nil {
+			return nil, fmt.Errorf("invalid tools/call arguments: %w", err)
 		}
 		var raw struct {
 			Arguments json.RawMessage `json:"arguments"`

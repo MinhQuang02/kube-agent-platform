@@ -297,15 +297,39 @@ func readBody(r *http.Request, limit int64) ([]byte, error) {
 }
 
 // prepareOutbound removes headers that must not reach upstream servers: the
-// agent's own credentials, which are replaced by the platform's, and the
-// platform's run header.
+// agent's own credentials, which are replaced by the platform's, the
+// platform's run header, headers with which a server would read the request
+// differently than the sidecar did, and requests to switch the protocol, which
+// would turn the connection into a tunnel for requests that the sidecar does
+// not see.
 func prepareOutbound(h http.Header) {
-	for _, k := range []string{"Authorization", "X-Api-Key", "Api-Key", "Cookie", "Proxy-Authorization", HeaderRunID, "Accept-Encoding"} {
+	for _, k := range []string{"Authorization", "X-Api-Key", "Api-Key", "Cookie", "Proxy-Authorization", HeaderRunID, "Accept-Encoding",
+		"Content-Encoding", "X-Http-Method-Override", "X-Http-Method", "X-Method-Override",
+		"Connection", "Upgrade", "Http2-Settings"} {
 		h.Del(k)
 	}
 }
 
+// staysBelow reports whether a path appended to an upstream base URL stays
+// below it. The server would otherwise resolve dot segments, and agents could
+// reach other endpoints of its host with the platform's credential. Some
+// servers take backslashes for slashes and ignore parameters after semicolons.
+func staysBelow(path string) bool {
+	for segment := range strings.FieldsFuncSeq(path, func(r rune) bool { return r == '/' || r == '\\' }) {
+		name, _, _ := strings.Cut(segment, ";")
+		if name == "." || name == ".." {
+			return false
+		}
+	}
+	return true
+}
+
 func replaceBody(req *http.Request, body []byte) {
+	if len(body) == 0 {
+		req.Body, req.ContentLength, req.GetBody = http.NoBody, 0, nil
+		req.Header.Del("Content-Length")
+		return
+	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.ContentLength = int64(len(body))
 	req.Header.Del("Content-Length")
