@@ -396,12 +396,14 @@ func TestConfigHandlerDeniesApprovalsForOldSidecars(t *testing.T) {
 	if err := c.Create(context.Background(), p); err != nil {
 		t.Fatal(err)
 	}
+	version := ""
 	rules := func(query string) []kapv1alpha1.PolicyRule {
 		t.Helper()
 		var b config.Bundle
 		if err := json.Unmarshal(get(h, "agent", query).Body.Bytes(), &b); err != nil {
 			t.Fatal(err)
 		}
+		version = b.Version
 		for i := range b.Policies {
 			if b.Policies[i].Name == "approvals" {
 				return b.Policies[i].Spec.Rules
@@ -421,6 +423,15 @@ func TestConfigHandlerDeniesApprovalsForOldSidecars(t *testing.T) {
 	if got := rules("?features=other," + config.FeatureApprovals); got[1].Action != kapv1alpha1.RuleActionRequireApproval ||
 		got[1].Approval == nil || got[1].Message != "Closing tickets needs a review." {
 		t.Errorf("rules for a current sidecar = %+v", got[1])
+	}
+
+	// An old sidecar that received the unchanged rules from an old server
+	// during an upgrade gets the replaced ones, once.
+	if got := rules("?version=" + version); got[1].Action != kapv1alpha1.RuleActionDeny {
+		t.Errorf("rules for a sidecar with the original version = %+v", got[1])
+	}
+	if w := get(h, "agent", "?version="+version); w.Code != http.StatusNotModified {
+		t.Errorf("status for the version of the replaced rules = %d", w.Code)
 	}
 }
 
