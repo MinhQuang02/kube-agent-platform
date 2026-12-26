@@ -183,7 +183,7 @@ chart, as deployed by kube-prometheus-stack, loads into the folder named by the
 
 | Dashboard | Content |
 |---|---|
-| KAP / Fleet | Active agents, requests, denials and cost of all agents; top agents by cost, denials and runtime events; token use and cost by model; budget usage; remaining SLO error budgets. Series link to the agent dashboard. |
+| KAP / Fleet | Active agents, requests, denials and cost of all agents; top agents by cost, denials and runtime events; token use and cost by model; budget usage; remaining SLO error budgets; pending approvals, approval decisions and the time to decision. Series link to the agent dashboard. |
 | KAP / Agent | One agent: requests by kind and decision, denials by layer, latency, upstream and tool errors, tokens and cost by model, run cost and steps per run, SLO error budgets and burn rates, runtime events. |
 | KAP / Platform | Health of the platform: controller and server availability, reconciliations, admission webhook requests and latency, trace export, rejected runtime events, memory and CPU. |
 
