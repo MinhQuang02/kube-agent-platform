@@ -3,8 +3,8 @@ name: kap
 description: Kube Agent Platform governs fleets of AI agents on Kubernetes with policies, budgets, run limits, quarantine, flight records and audit chains.
 type: application
 # The release workflow sets both versions from the release tag.
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.2.0
+appVersion: "0.2.0"
 kubeVersion: ">=1.33.0-0"
 home: https://github.com/MinhQuang02/kube-agent-platform
 sources:

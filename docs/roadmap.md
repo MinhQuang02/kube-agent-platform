@@ -70,6 +70,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] `kubectl kap approvals`, `approve` and `deny`, and the console's Approvals page
 - [x] Events, metrics, an alert and trace attributes for approvals
 - [x] Signed notifications of approvals to webhooks
+- [x] Release v0.2.0
 
 ## Later
 
