@@ -77,6 +77,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Detection of first uses of models, tools and hosts, and of runs far above an agent's usual totals
 - [x] Anomalies in the records API, `kubectl kap anomalies`, the console, events, metrics and an alert
 - [x] Baselines of runtime events: executed programs and accessed files
+- [x] Release v0.3.0
 
 ## Later
 
