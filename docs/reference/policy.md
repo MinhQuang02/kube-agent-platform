@@ -138,12 +138,20 @@ fails to evaluate holds the call, like it denies requests for `Deny` rules.
     reviewers:              # optional
       - kind: Group         # or User
         name: release-managers
+    webhooks:               # optional, up to 4
+      - urlSecretRef:
+          name: release-notifications
+          key: url
+        signingKeySecretRef:  # optional
+          name: release-notifications
+          key: signing-key
 ```
 
 | Field | Meaning |
 |---|---|
 | `approval.timeout` | How long the call waits for a decision before it expires and is denied. An approved call must also be executed within this duration after the approval. |
 | `approval.reviewers` | Users or groups, as authenticated by the Kubernetes API server, who may decide. Empty allows every user authorized to update `approvals/approval` in the namespace. |
+| `approval.webhooks` | Endpoints notified of the approvals of the rule; see [Approval notifications](#approval-notifications). |
 | `message` | Shown to reviewers with the approval. |
 
 When several `RequireApproval` rules match a call, one approval covers all of
@@ -156,3 +164,55 @@ arguments. It allows exactly one execution of that call. Requests for the same
 call while an approval is in effect share it: a pending approval is waited on,
 an approved one is used, and a denied one denies the retry, until the
 approval's timeout passes.
+
+### Approval notifications
+
+The server posts a notification to the webhooks of the rules that hold a call
+when it holds the call, and when the approval is approved, denied, expires or
+is canceled. Each webhook is configured with Secrets in the policy's
+namespace, since URLs of incoming webhooks are credentials:
+
+| Field | Meaning |
+|---|---|
+| `urlSecretRef` | The Secret key that holds the HTTP or HTTPS URL to post to. |
+| `signingKeySecretRef` | Optional. The Secret key that holds the key notifications are signed with. |
+| `includeArguments` | Adds the arguments of the held call to notifications. Arguments are omitted by default, since receivers such as chat channels may reach people who may not read approvals. |
+
+```sh
+kubectl -n shop create secret generic release-notifications \
+  --from-literal=url=https://hooks.example.com/services/T000/B000/XXXX \
+  --from-literal=signing-key="$(openssl rand -hex 32)"
+```
+
+A notification is a JSON object:
+
+```json
+{
+  "id": "3f9c2a7b1e0d4c5a.ApprovalRequested",
+  "type": "ApprovalRequested",
+  "time": "2026-12-26T09:14:05Z",
+  "text": "Tool call deploy/rollout of agent release-bot in namespace shop of run 7d2e requires approval 3f9c2a7b1e0d4c5a: Production deployments need the approval of a release manager. It expires at 2026-12-26T10:14:05Z. Decide with kubectl kap approve 3f9c2a7b1e0d4c5a -n shop, or kubectl kap deny 3f9c2a7b1e0d4c5a -n shop.",
+  "approval": { "apiVersion": "records.kap.dev/v1alpha1", "kind": "Approval", "...": "..." }
+}
+```
+
+- `type` is `ApprovalRequested`, `ApprovalApproved`, `ApprovalDenied`,
+  `ApprovalExpired` or `ApprovalCanceled`, and `approval` is the
+  [Approval](api.md#approval) at the time of the event.
+- `text` describes the event in the field that chat incoming webhooks display,
+  so the URL of a Slack or Mattermost incoming webhook can be used directly.
+- The `X-Kap-Webhook-Id` header carries `id`, which is the same for every
+  delivery of a notification. Deliveries are retried twice, after 2 and 10
+  seconds, on network errors, status 429 and server errors, so receivers may
+  get a notification more than once. Notifications of an approval may arrive
+  out of order.
+- With a signing key, the `X-Kap-Webhook-Timestamp` header carries the Unix
+  time of the delivery and `X-Kap-Webhook-Signature` carries `v1=` followed
+  by the hex-encoded HMAC-SHA256, with the signing key, of the timestamp, a
+  period and the body. Receivers should recompute it and reject old
+  timestamps.
+- Rules that name the same URL notify it once; arguments are included only if
+  all of them include arguments.
+- The server does not follow redirects and does not connect to loopback,
+  link-local or multicast addresses, such as the instance metadata service of
+  cloud providers.

@@ -168,11 +168,17 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 	}
 	var approvals *Approvals
 	if o.Approvals != nil {
-		approvals = &Approvals{Store: o.Approvals, Reader: mgr.GetClient(), Recorder: mgr.GetEventRecorder(FieldManager), Logger: o.Logger}
+		notifier := &ApprovalNotifier{Reader: mgr.GetClient(), Secrets: mgr.GetAPIReader(), Logger: o.Logger}
+		approvals = &Approvals{Store: o.Approvals, Reader: mgr.GetClient(), Recorder: mgr.GetEventRecorder(FieldManager),
+			Logger: o.Logger, Notifier: notifier}
 		if o.Metrics != nil {
 			approvals.RegisterMetrics(o.Metrics)
+			notifier.RegisterMetrics(o.Metrics)
 		}
 		if err := mgr.Add(approvals); err != nil {
+			return nil, err
+		}
+		if err := mgr.Add(notifier); err != nil {
 			return nil, err
 		}
 		handler := approvals.SidecarHandler(auth, pods)

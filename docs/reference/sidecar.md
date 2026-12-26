@@ -75,6 +75,13 @@ quarantined or locked down. When the agent closes a held request, the approval
 stays pending: a retry of the same call in the same run waits on the same
 approval, and proceeds at once if it was approved meanwhile.
 
+Keepalives do not extend client timeouts that bound the total duration of a
+request, which some MCP client libraries apply, often 30 or 60 seconds. When
+such a client gives up, the call is recorded as not executed, the model sees a
+timeout error, and agents typically call the tool again: the retry waits on the
+pending approval. Raise the client's request timeout for tools that require
+approval if the agent should wait for the decision in one call.
+
 ## Run attribution
 
 Each model call, tool call and egress connection belongs to a run:

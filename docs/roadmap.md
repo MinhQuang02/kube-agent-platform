@@ -69,7 +69,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Decisions through the `approvals/approval` subresource, authorized by RBAC and the rules' reviewers
 - [x] `kubectl kap approvals`, `approve` and `deny`, and the console's Approvals page
 - [x] Events, metrics, an alert and trace attributes for approvals
-- [ ] Notifications of pending approvals to webhooks
+- [x] Signed notifications of approvals to webhooks
 
 ## Later
 

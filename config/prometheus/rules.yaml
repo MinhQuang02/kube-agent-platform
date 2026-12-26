@@ -93,6 +93,16 @@ spec:
             description: >-
               {{ $value | humanize }} approval requests expired in the last hour, so the agent's held tool calls
               were denied. Check that reviewers are notified of pending approvals, or lengthen approval.timeout.
+        - alert: KapApprovalNotificationsFailing
+          expr: sum(increase(kap_approval_notifications_total{result=~"failed|dropped"}[15m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "Notifications of approvals are not delivered"
+            description: >-
+              {{ $value | humanize }} notifications of approvals to webhooks failed or were dropped in the last
+              15 minutes, so reviewers may not learn of held tool calls. The server's log names the policy, rule
+              and webhook of each failure.
         - alert: KapServerDown
           expr: absent(up{job="kap-server-metrics"} == 1)
           for: 5m

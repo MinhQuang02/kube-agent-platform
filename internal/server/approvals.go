@@ -81,6 +81,8 @@ type Approvals struct {
 	// ExpiryInterval is how often expired requests are recorded; five
 	// seconds if zero.
 	ExpiryInterval time.Duration
+	// Notifier notifies the webhooks of the rules of approvals, if set.
+	Notifier *ApprovalNotifier
 
 	waiters approvalWaiters
 
@@ -178,6 +180,7 @@ func (a *Approvals) requested(ctx context.Context, ap *store.Approval) {
 	}
 	a.event(ctx, ap, corev1.EventTypeNormal, ReasonApprovalRequested, "Hold",
 		"Tool call %s/%s%s requires approval %s: %s", ap.ToolServer, ap.Tool, runSuffix(ap.Run), ap.ID, approvalMessage(ap))
+	a.Notifier.Notify(ReasonApprovalRequested, ap)
 }
 
 // changed reports an approval that left the Pending state and wakes the
@@ -191,20 +194,28 @@ func (a *Approvals) changed(ctx context.Context, ap *store.Approval) {
 		a.wait.WithLabelValues(string(ap.State)).Observe(ap.DecidedAt.Sub(ap.CreatedAt).Seconds())
 	}
 	call := ap.ToolServer + "/" + ap.Tool + runSuffix(ap.Run)
+	var reason string
 	switch ap.State {
 	case recordsv1alpha1.ApprovalApproved:
-		a.event(ctx, ap, corev1.EventTypeNormal, ReasonApprovalApproved, "Approve",
+		reason = ReasonApprovalApproved
+		a.event(ctx, ap, corev1.EventTypeNormal, reason, "Approve",
 			"%s approved tool call %s (approval %s)%s", ap.Reviewer, call, ap.ID, reasonSuffix(ap.Reason))
 	case recordsv1alpha1.ApprovalDenied:
-		a.event(ctx, ap, corev1.EventTypeWarning, ReasonApprovalDenied, "Deny",
+		reason = ReasonApprovalDenied
+		a.event(ctx, ap, corev1.EventTypeWarning, reason, "Deny",
 			"%s denied tool call %s (approval %s)%s", ap.Reviewer, call, ap.ID, reasonSuffix(ap.Reason))
 	case recordsv1alpha1.ApprovalExpired:
-		a.event(ctx, ap, corev1.EventTypeWarning, ReasonApprovalExpired, "Expire",
+		reason = ReasonApprovalExpired
+		a.event(ctx, ap, corev1.EventTypeWarning, reason, "Expire",
 			"Tool call %s was not decided within %s (approval %s)", call, ap.Timeout, ap.ID)
 	case recordsv1alpha1.ApprovalCanceled:
-		a.event(ctx, ap, corev1.EventTypeNormal, ReasonApprovalCanceled, "Cancel",
+		reason = ReasonApprovalCanceled
+		a.event(ctx, ap, corev1.EventTypeNormal, reason, "Cancel",
 			"Approval %s of tool call %s was canceled%s", ap.ID, call, reasonSuffix(ap.Reason))
+	default:
+		return
 	}
+	a.Notifier.Notify(reason, ap)
 }
 
 func (a *Approvals) event(ctx context.Context, ap *store.Approval, eventType, reason, action, note string, args ...any) {

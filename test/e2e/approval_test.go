@@ -11,12 +11,15 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
+	"github.com/MinhQuang02/kube-agent-platform/internal/server"
 )
 
 // TestApprovals checks that RequireApproval rules hold tool calls until a
@@ -26,21 +29,40 @@ func TestApprovals(t *testing.T) {
 	ns := namespace(t)
 	governedMocks(t, ns)
 	ctx := context.Background()
+	// Reviewers are notified through a webhook of the mock server.
+	hooks := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "hooks", Namespace: ns},
+		StringData: map[string]string{"url": fmt.Sprintf("http://mockllm.%s.svc:8080/webhook", ns), "signing-key": webhookKey},
+	}
+	if err := c.Create(ctx, hooks); err != nil {
+		t.Fatal(err)
+	}
+	url := kapv1alpha1.SecretKeyReference{Name: "hooks", Key: "url"}
 	p := &kapv1alpha1.AgentPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "issues", Namespace: ns},
 		Spec: kapv1alpha1.AgentPolicySpec{
 			AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"approvals": "on"}},
 			Rules: []kapv1alpha1.PolicyRule{{
 				Name: "review-issues", Action: kapv1alpha1.RuleActionRequireApproval,
-				Match:    kapv1alpha1.RuleMatch{Tools: []string{"mock-tools/create_issue"}},
-				When:     `request.tool.arguments.project != "QA"`,
-				Message:  "Issues outside QA need a reviewer.",
-				Approval: &kapv1alpha1.ApprovalSettings{Timeout: &metav1.Duration{Duration: 2 * time.Minute}},
+				Match:   kapv1alpha1.RuleMatch{Tools: []string{"mock-tools/create_issue"}},
+				When:    `request.tool.arguments.project != "QA"`,
+				Message: "Issues outside QA need a reviewer.",
+				Approval: &kapv1alpha1.ApprovalSettings{
+					Timeout: &metav1.Duration{Duration: 2 * time.Minute},
+					Webhooks: []kapv1alpha1.ApprovalWebhook{{
+						URLSecretRef:        url,
+						SigningKeySecretRef: &kapv1alpha1.SecretKeyReference{Name: "hooks", Key: "signing-key"},
+						IncludeArguments:    true,
+					}},
+				},
 			}, {
 				Name: "review-qa", Action: kapv1alpha1.RuleActionRequireApproval,
-				Match:    kapv1alpha1.RuleMatch{Tools: []string{"mock-tools/create_issue"}},
-				When:     `request.tool.arguments.project == "QA"`,
-				Approval: &kapv1alpha1.ApprovalSettings{Timeout: &metav1.Duration{Duration: 10 * time.Second}},
+				Match: kapv1alpha1.RuleMatch{Tools: []string{"mock-tools/create_issue"}},
+				When:  `request.tool.arguments.project == "QA"`,
+				Approval: &kapv1alpha1.ApprovalSettings{
+					Timeout:  &metav1.Duration{Duration: 10 * time.Second},
+					Webhooks: []kapv1alpha1.ApprovalWebhook{{URLSecretRef: url}},
+				},
 			}},
 		},
 	}
@@ -138,6 +160,8 @@ tool expired appr create_issue '{"project":"QA"}'
 		t.Errorf("approvals by state = %v", states)
 	}
 
+	verifyNotifications(t, ns)
+
 	// Requests are announced on the Agent for reviewers.
 	eventually(t, "an ApprovalRequested event", func(ctx context.Context) error {
 		events, err := clientset.CoreV1().Events(ns).List(ctx, metav1.ListOptions{
@@ -151,6 +175,75 @@ tool expired appr create_issue '{"project":"QA"}'
 		}
 		return nil
 	})
+}
+
+// webhookKey signs the notifications of approvals in the tests.
+const webhookKey = "e2e-signing-key"
+
+// receivedWebhook is a notification that the mock server received.
+type receivedWebhook struct {
+	ID        string                      `json:"id"`
+	Timestamp string                      `json:"timestamp"`
+	Signature string                      `json:"signature"`
+	Body      json.RawMessage             `json:"body"`
+	Notice    server.ApprovalNotification `json:"-"`
+}
+
+// verifyNotifications checks the notifications of TestApprovals that the
+// mock server of a namespace received: a request and an outcome of each of
+// the three approvals, signed by the rule that signs them, with arguments
+// for the rule that includes them.
+func verifyNotifications(t *testing.T, ns string) {
+	t.Helper()
+	var got map[string]*receivedWebhook
+	eventually(t, "the notifications of the approvals", func(ctx context.Context) error {
+		pods := &corev1.PodList{}
+		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{"app": "mockllm"}); err != nil {
+			return err
+		}
+		got = map[string]*receivedWebhook{}
+		types := map[string]int{}
+		for i := range pods.Items {
+			logs, err := podLogs(ctx, ns, pods.Items[i].Name, "")
+			if err != nil {
+				return err
+			}
+			for _, line := range strings.Split(logs, "\n") {
+				raw, ok := strings.CutPrefix(line, "WEBHOOK ")
+				if !ok {
+					continue
+				}
+				w := &receivedWebhook{}
+				if err := json.Unmarshal([]byte(raw), w); err != nil {
+					return err
+				}
+				if err := json.Unmarshal(w.Body, &w.Notice); err != nil {
+					return err
+				}
+				if _, dup := got[w.ID]; !dup {
+					types[w.Notice.Type]++
+				}
+				got[w.ID] = w
+			}
+		}
+		if types["ApprovalRequested"] != 3 || types["ApprovalApproved"] != 1 || types["ApprovalDenied"] != 1 || types["ApprovalExpired"] != 1 {
+			return fmt.Errorf("received notifications by type %v", types)
+		}
+		return nil
+	})
+	for id, w := range got {
+		var args struct{ Project string }
+		_ = json.Unmarshal(w.Notice.Approval.Spec.Arguments, &args)
+		rule := w.Notice.Approval.Spec.Rules[0].Rule
+		switch {
+		case w.ID != w.Notice.ID || w.Notice.Approval.Spec.Agent != "reviewed" || !strings.Contains(w.Notice.Text, "create_issue"):
+			t.Errorf("notification %s = %+v", id, w.Notice)
+		case rule == "review-issues" && (w.Signature != "v1="+server.WebhookSignature([]byte(webhookKey), w.Timestamp, w.Body) || args.Project == ""):
+			t.Errorf("notification %s of the signing rule: signature %q, arguments %s", id, w.Signature, w.Notice.Approval.Spec.Arguments)
+		case rule == "review-qa" && (w.Signature != "" || w.Notice.Approval.Spec.Arguments != nil):
+			t.Errorf("notification %s of the rule without key and arguments: signature %q, arguments %s", id, w.Signature, w.Notice.Approval.Spec.Arguments)
+		}
+	}
 }
 
 // approvals lists the approvals of a namespace, in a state or all.

@@ -136,6 +136,31 @@ type ApprovalSettings struct {
 	// +kubebuilder:validation:MaxItems=32
 	// +optional
 	Reviewers []Reviewer `json:"reviewers,omitempty"`
+
+	// Webhooks are notified when the rule holds a tool call and when its
+	// approval is decided, expires or is canceled.
+	// +kubebuilder:validation:MaxItems=4
+	// +optional
+	Webhooks []ApprovalWebhook `json:"webhooks,omitempty"`
+}
+
+// ApprovalWebhook is an HTTP endpoint that is notified of approvals.
+type ApprovalWebhook struct {
+	// URLSecretRef names the key of a Secret in the policy's namespace that
+	// holds the HTTP or HTTPS URL notifications are posted to, such as the
+	// URL of a chat channel's incoming webhook.
+	URLSecretRef SecretKeyReference `json:"urlSecretRef"`
+
+	// SigningKeySecretRef names the key of a Secret in the policy's namespace
+	// that holds the key notifications are signed with, using HMAC-SHA256.
+	// +optional
+	SigningKeySecretRef *SecretKeyReference `json:"signingKeySecretRef,omitempty"`
+
+	// IncludeArguments adds the arguments of the held tool call to the
+	// notifications. They are omitted by default, since receivers such as
+	// chat channels may reach people who may not read approvals.
+	// +optional
+	IncludeArguments bool `json:"includeArguments,omitempty"`
 }
 
 // ReviewerKind is the kind of subject a Reviewer names.

@@ -136,10 +136,8 @@ func (s *Store) RequestApproval(ctx context.Context, req ApprovalRequest) (a *Ap
 			int32(approvalLockClass), int32(binary.BigEndian.Uint32(key[:4]))); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE kap_approvals SET state = 'Expired', decided_at = expires_at
-			WHERE request_key = $1 AND state = 'Pending' AND expires_at <= $2`, key[:], now); err != nil {
-			return err
-		}
+		// An overdue pending approval is left to ExpireApprovals, whose
+		// caller reports the expiry.
 		rows, err := tx.Query(ctx, `SELECT `+approvalColumns+` FROM kap_approvals
 			WHERE request_key = $1 AND used_at IS NULL AND expires_at > $2 AND state IN ('Pending', 'Approved', 'Denied')
 			ORDER BY created_at DESC LIMIT 1`, key[:], now)
