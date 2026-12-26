@@ -120,8 +120,30 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				Usage: &event.Usage{InputTokens: 900, OutputTokens: 100, CostMicros: 3155}, Decision: event.Decision{Allowed: true}},
 			{Time: started.Add(time.Second), Kind: event.KindToolCall, Server: "tickets", Tool: "close_ticket",
 				Decision: event.Decision{Source: policy.SourcePolicy, Policy: "ticket-safety", Rule: "no-bulk-close", Reason: "bulk close requires review"}},
+			{Time: started.Add(2 * time.Second), Kind: event.KindToolCall, Server: "tickets", Tool: "reopen_ticket", Decision: event.Decision{Allowed: true},
+				Approval: &event.Approval{ID: "ap-1", State: "Approved", Reviewer: "alice", WaitMS: 95000}},
 		}
 		writeTestJSON(w, http.StatusOK, run)
+	case "GET " + records + "/namespaces/team-a/approvals", "GET " + records + "/approvals":
+		writeTestJSON(w, http.StatusOK, recordsv1alpha1.ApprovalList{
+			TypeMeta: metav1.TypeMeta{Kind: "ApprovalList", APIVersion: "records.kap.dev/v1alpha1"},
+			Items:    []recordsv1alpha1.Approval{testApproval(recordsv1alpha1.ApprovalPending)},
+		})
+	case "GET " + records + "/namespaces/team-a/approvals/ap-1":
+		writeTestJSON(w, http.StatusOK, testApproval(recordsv1alpha1.ApprovalPending))
+	case "PUT " + records + "/namespaces/team-a/approvals/ap-1/approval":
+		var body recordsv1alpha1.Approval
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.patches = append(f.patches, r.Header.Get("Content-Type")+" "+string(body.Status.State)+" "+body.Status.Reason)
+		f.mu.Unlock()
+		decided := testApproval(body.Status.State)
+		decided.Status.Reviewer, decided.Status.Reason = "alice", body.Status.Reason
+		writeTestJSON(w, http.StatusOK, decided)
+	case "PUT " + records + "/namespaces/team-a/approvals/ap-2/approval":
+		writeTestJSON(w, http.StatusConflict, metav1.Status{TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
+			Status: metav1.StatusFailure, Reason: metav1.StatusReasonConflict, Code: 409,
+			Message: `approvals.records.kap.dev "ap-2" is Expired and can no longer be decided`})
 	case "GET " + records + "/namespaces/team-a/agents/triage/audit":
 		page := recordsv1alpha1.AuditChain{
 			TypeMeta:   metav1.TypeMeta{Kind: "AuditChain", APIVersion: "records.kap.dev/v1alpha1"},
@@ -150,6 +172,18 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeTestJSON(w, http.StatusNotFound, metav1.Status{TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
 			Status: metav1.StatusFailure, Reason: metav1.StatusReasonNotFound, Code: 404, Message: "not found: " + r.URL.Path})
+	}
+}
+
+func testApproval(state recordsv1alpha1.ApprovalState) recordsv1alpha1.Approval {
+	return recordsv1alpha1.Approval{
+		TypeMeta:   metav1.TypeMeta{Kind: "Approval", APIVersion: "records.kap.dev/v1alpha1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "ap-1", Namespace: "team-a", CreationTimestamp: metav1.NewTime(started)},
+		Spec: recordsv1alpha1.ApprovalSpec{Agent: "triage", Run: "run-1", ToolServer: "tickets", Tool: "close_ticket",
+			Arguments: json.RawMessage(`{"ticket":"T-9","bulk":true}`), Timeout: metav1.Duration{Duration: 30 * time.Minute},
+			Rules: []recordsv1alpha1.ApprovalRule{{Policy: "ticket-safety", Rule: "review-closes", Message: "Closing needs review.",
+				Reviewers: []kapv1alpha1.Reviewer{{Kind: kapv1alpha1.ReviewerKindGroup, Name: "support-leads"}}}}},
+		Status: recordsv1alpha1.ApprovalStatus{State: state, ExpiresAt: metav1.NewTime(started.Add(30 * time.Minute))},
 	}
 }
 
@@ -236,6 +270,7 @@ func TestShowRun(t *testing.T) {
 		"Agent:     team-a/triage (Service)", "1 model call, 1 tool call, 0 egress connections", "Cost:      $0.003155",
 		"+0.000s  ModelCall  openai/gpt-4.1-mini", "900/100 tokens, $0.003155, HTTP 200, 0.830s",
 		"+1.000s  ToolCall   tickets/close_ticket", "denied (Policy ticket-safety/no-bulk-close)", "bulk close requires review",
+		"tickets/reopen_ticket", "approved", "approval ap-1 approved by alice after 1m35s",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
@@ -412,5 +447,50 @@ func TestListSteps(t *testing.T) {
 	}
 	if !strings.Contains(out, `"kind": "StepList"`) {
 		t.Errorf("JSON output:\n%s", out)
+	}
+}
+
+func TestApprovalCommands(t *testing.T) {
+	api, kap := setup(t)
+	code, out, errOut := kap("approvals", "--agent", "triage")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{"NAME", "EXPIRES", "ap-1", "triage", "tickets/close_ticket", "Pending"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if q := api.queries[0]; !strings.Contains(q, "fieldSelector=status.state%3DPending") || !strings.Contains(q, "labelSelector=kap.dev%2Fagent%3Dtriage") {
+		t.Errorf("query = %s", q)
+	}
+	if _, _, _ = kap("approvals", "-A", "--state", "all"); strings.Contains(api.queries[len(api.queries)-1], "fieldSelector") ||
+		!strings.HasPrefix(api.queries[len(api.queries)-1], "GET "+records+"/approvals?") {
+		t.Errorf("query of all states = %s", api.queries[len(api.queries)-1])
+	}
+	if code, _, errOut := kap("approvals", "--state", "Waiting"); code != 1 || !strings.Contains(errOut, "unknown state") {
+		t.Errorf("unknown state: exit %d: %s", code, errOut)
+	}
+
+	_, out, _ = kap("approvals", "show", "ap-1")
+	for _, want := range []string{"Approval:   ap-1", "Tool:       tickets/close_ticket", "State:      Pending",
+		"ticket-safety/review-closes: Closing needs review.", "reviewers: group support-leads", `"ticket": "T-9"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("show output lacks %q:\n%s", want, out)
+		}
+	}
+
+	code, out, errOut = kap("approve", "ap-1", "--reason", "checked")
+	if code != 0 || !strings.Contains(out, "approval ap-1 of team-a/triage (tool call tickets/close_ticket) approved") {
+		t.Fatalf("approve: exit %d: %s %s", code, out, errOut)
+	}
+	if _, out, _ = kap("deny", "ap-1", "--reason", "not now", "-o", "json"); !strings.Contains(out, `"state": "Denied"`) {
+		t.Errorf("deny JSON output:\n%s", out)
+	}
+	if len(api.patches) != 2 || api.patches[0] != "application/json Approved checked" || api.patches[1] != "application/json Denied not now" {
+		t.Errorf("decisions = %q", api.patches)
+	}
+	if code, _, errOut := kap("approve", "ap-2"); code != 1 || !strings.Contains(errOut, "can no longer be decided") {
+		t.Errorf("conflict: exit %d: %s", code, errOut)
 	}
 }

@@ -68,6 +68,15 @@ export function kubeMergePatch<T>(path: string, patch: unknown): Promise<T> {
   });
 }
 
+/** Replaces a Kubernetes resource or subresource. */
+export function kubePut<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(`/api/k8s${path}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 /** Creates a Kubernetes resource, such as a SelfSubjectAccessReview. */
 export function kubePost<T>(path: string, body: unknown): Promise<T> {
   return request<T>(`/api/k8s${path}`, {

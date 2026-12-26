@@ -67,6 +67,27 @@ const run = {
   ],
 };
 
+const approval = {
+  metadata: { name: "3f9c2a7b1e0d4c5a", namespace: "team-a", creationTimestamp: new Date(Date.now() - 3 * 60_000).toISOString() },
+  spec: {
+    agent: "triage",
+    run: "run-1",
+    toolServer: "tickets",
+    tool: "close_all",
+    arguments: { queue: "billing", reason: "duplicate of INC-2214" },
+    rules: [
+      {
+        policy: "ticket-safety",
+        rule: "review-bulk-close",
+        message: "Bulk closes need a support lead.",
+        reviewers: [{ kind: "Group", name: "support-leads" }],
+      },
+    ],
+    timeout: "30m0s",
+  },
+  status: { state: "Pending", expiresAt: new Date(Date.now() + 27 * 60_000).toISOString() },
+};
+
 async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
@@ -101,6 +122,8 @@ async function mockBackend(page: Page) {
         return json(route, access);
       case `GET ${RECORDS}/namespaces/team-a/agents/triage/runs/run-1`:
         return json(route, run);
+      case `GET ${RECORDS}/approvals`:
+        return json(route, { metadata: {}, items: [approval] });
       default:
         return json(route, { message: `${url.pathname} not found` }, 404);
     }
@@ -150,4 +173,14 @@ test("shows a run's timeline", async ({ page }) => {
   await expect(page.getByText("pastebin.com:443")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop run" })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("run.png"), fullPage: true });
+});
+
+test("lists held tool calls for approval", async ({ page }) => {
+  await page.goto("/approvals");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("tickets/close_all")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Approvals\s*1 pending/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve tickets/close_all of triage" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("approvals.png"), fullPage: true });
 });

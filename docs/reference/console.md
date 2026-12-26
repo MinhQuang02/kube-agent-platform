@@ -15,6 +15,7 @@ installed with the platform as the `kap-console` Deployment and Service in the
 | Runs | Recorded runs, most recently started first. |
 | Run | The run's totals and its timeline: every step with its offset, target, decision and duration, and the recorded data of each step. Action: stop the run. |
 | Steps | Steps across runs, agents and pods, filtered by kind, run, pod, time and decision. |
+| Approvals | Tool calls held for approval with their arguments, run and rules; decided approvals with the reviewer and reason. The navigation shows the number of pending approvals. Actions: approve, deny. |
 | Access | The access of every agent with its findings, and reverse queries: the agents that can reach a host, a model, a model provider, a tool, a tool server or a secret, or that were observed to use a host, a model or a tool. |
 | Policies | Guardrail policies with their rules, the agents they select and the recent steps their rules matched. |
 | Budgets | Budgets with their consumption in the current period against their limits. |
@@ -86,6 +87,7 @@ namespace except where noted:
 | Pods and events | `list` on `pods` and `events` |
 | Audit | `get` on `agents/audit` in `records.kap.dev`: the `edit` and `admin` roles |
 | Agent and run actions | `patch` on `agents.kap.dev`: the `edit` and `admin` roles |
+| Approvals | `list` on `approvals.records.kap.dev`; to decide, `update` on `approvals/approval`: the `admin` role and the `kap-approval-reviewer` ClusterRole |
 | Namespace selector | `list` on `namespaces`, optional |
 
 Actions that the user may not take are not shown; the console asks the API
@@ -95,8 +97,8 @@ server with a `SelfSubjectAccessReview`.
 
 - The console forwards only the requests its pages make: reads of namespaces,
   pods, events and the `kap.dev` and `records.kap.dev` APIs, merge patches of
-  Agents and `SelfSubjectAccessReview`s. Watches, other resources and other
-  methods are rejected. Impersonation headers and cookies are removed from
+  Agents, decisions of approvals and `SelfSubjectAccessReview`s. Watches,
+  other resources and other methods are rejected. Impersonation headers and cookies are removed from
   forwarded requests.
 - Requests to the console's API must carry the `X-KAP-Console` header, which
   browsers do not send across sites without a CORS preflight that the console

@@ -7,12 +7,13 @@ import {
   PlayCircle,
   Share2,
   Shield,
+  UserCheck,
   Wallet,
 } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import { NavLink, Outlet } from "react-router";
 import { request } from "@/api/client";
-import { useConfig, useNamespaces, useSession } from "@/api/queries";
+import { useApprovals, useCan, useConfig, useNamespaces, useSession } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -22,6 +23,7 @@ const nav: { to: string; label: string; icon: ComponentType<{ className?: string
   { to: "/", label: "Fleet", icon: LayoutGrid, end: true },
   { to: "/runs", label: "Runs", icon: PlayCircle },
   { to: "/steps", label: "Steps", icon: ListChecks },
+  { to: "/approvals", label: "Approvals", icon: UserCheck },
   { to: "/access", label: "Access", icon: Share2 },
   { to: "/policies", label: "Policies", icon: Shield },
   { to: "/budgets", label: "Budgets", icon: Wallet },
@@ -51,6 +53,7 @@ export function Layout() {
             >
               <Icon className="size-4" aria-hidden />
               {label}
+              {to === "/approvals" && <PendingApprovals />}
             </NavLink>
           ))}
         </nav>
@@ -68,6 +71,21 @@ export function Layout() {
         </main>
       </div>
     </div>
+  );
+}
+
+/** Shows how many tool calls of the selected namespace await a decision. */
+function PendingApprovals() {
+  const { namespace } = useNamespace();
+  const can = useCan({ verb: "list", group: "records.kap.dev", resource: "approvals", namespace });
+  const pending = useApprovals(namespace, "Pending", undefined, can.data === true);
+  const n = pending.data?.items.length ?? 0;
+  if (!n) return null;
+  return (
+    <span className="ml-auto rounded-full bg-raised px-1.5 text-xs font-medium tabular text-ink">
+      {n}
+      <span className="sr-only"> pending</span>
+    </span>
   );
 }
 

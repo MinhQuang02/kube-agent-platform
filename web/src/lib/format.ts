@@ -49,6 +49,13 @@ export function age(timestamp: string | undefined, now: number = Date.now()): st
   return Number.isNaN(t) ? "-" : humanDuration(now - t);
 }
 
+/** Formats the time left until a timestamp, or 0s once it passed. */
+export function timeUntil(timestamp: string | undefined, now: number = Date.now()): string {
+  if (!timestamp) return "-";
+  const t = Date.parse(timestamp);
+  return Number.isNaN(t) ? "-" : humanDuration(t - now);
+}
+
 /** Formats a short duration with fractions of a second: 830ms, 3.2s, 2m10s. */
 export function shortDuration(ms: number): string {
   if (ms < 0) return "0s";

@@ -68,8 +68,9 @@ func NewCommand(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "kubectl-kap",
 		Short: "Operate agents governed by the Kube Agent Platform",
 		Long: `kubectl kap inspects and controls the agents that the Kube Agent Platform governs:
-it lists recorded runs and their steps, stops runs, suspends and quarantines
-agents, and exports and verifies audit chains.`,
+it lists recorded runs and their steps, stops runs, decides tool calls held
+for approval, suspends and quarantines agents, and exports and verifies audit
+chains.`,
 		Annotations:   map[string]string{cobra.CommandDisplayNameAnnotation: "kubectl kap"},
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -82,7 +83,8 @@ agents, and exports and verifies audit chains.`,
 	f.StringVarP(&g.namespace, "namespace", "n", "", "The namespace of the agents.")
 	f.StringVar(&g.platformNamespace, "platform-namespace", "kap-system", "The namespace in which the platform is installed.")
 
-	root.AddCommand(newRunsCommand(g), newStepsCommand(g), newAuditCommand(g))
+	root.AddCommand(newRunsCommand(g), newStepsCommand(g), newAuditCommand(g), newApprovalsCommand(g),
+		newDecideCommand(g, recordsv1alpha1.ApprovalApproved), newDecideCommand(g, recordsv1alpha1.ApprovalDenied))
 	root.AddCommand(newAgentCommands(g)...)
 	root.AddCommand(&cobra.Command{
 		Use:   "version",

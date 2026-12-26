@@ -274,14 +274,17 @@ func (s *Step) Target() string {
 	return ""
 }
 
-// Outcome summarizes a step's decision: allowed, denied with the deciding
-// layer and rule, observed for runtime events, or empty for the end of a run.
+// Outcome summarizes a step's decision: allowed, approved for held tool calls
+// that a reviewer approved, denied with the deciding layer and rule, observed
+// for runtime events, or empty for the end of a run.
 func (s *Step) Outcome() string {
 	switch {
 	case s.Kind == KindRunEnded:
 		return ""
 	case s.Kind.IsRuntime():
 		return "observed"
+	case s.Decision.Allowed && s.Approval != nil:
+		return "approved"
 	case s.Decision.Allowed:
 		return "allowed"
 	}

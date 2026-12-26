@@ -121,6 +121,43 @@ pod:
 kubectl kap steps --agent support-assistant --pod support-assistant-6f7c9-2xkqp --kind ProcessExec
 ```
 
+## Approvals
+
+### `kubectl kap approvals`
+
+Lists the tool calls held for [approval](../concepts.md#approvals), most
+recently held first. Only pending approvals are listed unless `--state` names
+another state, or `all`.
+
+| Flag | Description |
+|---|---|
+| `-A`, `--all-namespaces` | List the approvals of all namespaces. |
+| `--agent` | List the approvals of one agent. |
+| `--state` | `Pending` (default), `Approved`, `Denied`, `Expired`, `Canceled` or `all`. |
+| `--limit` | Maximum number of approvals; `0` lists all. Defaults to 50. |
+| `-o` | `json` or `yaml` instead of a table. |
+
+```text
+$ kubectl kap approvals -n shop
+NAME               AGENT               TOOL              STATE     REVIEWER   EXPIRES   AGE
+3f9c2a7b1e0d4c5a   support-assistant   payments/refund   Pending   -          27m       3m
+```
+
+### `kubectl kap approvals show APPROVAL`
+
+Shows a held tool call with its run, its arguments, the rules that hold it with
+their messages and reviewers, and the decision.
+
+### `kubectl kap approve APPROVAL` and `kubectl kap deny APPROVAL`
+
+Approve or deny a pending approval. `--reason` is recorded with the decision
+and, for a denial, returned to the agent:
+
+```sh
+kubectl kap approve 3f9c2a7b1e0d4c5a -n shop --reason "verified with the customer"
+kubectl kap deny 3f9c2a7b1e0d4c5a -n shop --reason "refunds of this order are disputed"
+```
+
 ## Agents
 
 | Command | Effect |
@@ -170,6 +207,8 @@ kubectl kap audit verify -f triage-audit.json --keys audit-keys.pem
 | `runs show` | `get` on `agents/runs` in `records.kap.dev` for the agent |
 | `steps` | `list` on `steps.records.kap.dev` in the namespace, or cluster-wide with `-A`; with `--agent` alone, `get` on `agents/steps` for the agent |
 | `runs stop`, `suspend`, `resume`, `quarantine`, `release` | `patch` on `agents.kap.dev` |
+| `approvals`, `approvals show` | `list` or `get` on `approvals.records.kap.dev` |
+| `approve`, `deny` | `update` on `approvals/approval` in `records.kap.dev`, and membership in the reviewers of the rules that list reviewers |
 | `audit export`, `audit verify` | `get` on `agents/audit` in `records.kap.dev`; `get` on the `kap-audit-public-keys` ConfigMap without `--keys` |
 
 The built-in `view` role grants reading runs and steps, `edit` and `admin` also grant the

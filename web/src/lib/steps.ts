@@ -1,5 +1,6 @@
 import type { Step } from "@/api/types";
 import { RUNTIME_KINDS } from "@/api/types";
+import { humanDuration } from "./format";
 
 /** Describes what a step acted on, like the platform's CLI. */
 export function stepTarget(s: Step): string {
@@ -21,12 +22,20 @@ export function stepTarget(s: Step): string {
   }
 }
 
-export type Outcome = "allowed" | "denied" | "observed" | "ended";
+export type Outcome = "allowed" | "approved" | "denied" | "observed" | "ended";
 
 export function stepOutcome(s: Step): Outcome {
   if (s.kind === "RunEnded") return "ended";
   if (RUNTIME_KINDS.includes(s.kind)) return "observed";
-  return s.decision.allowed ? "allowed" : "denied";
+  if (s.decision.allowed) return s.approval ? "approved" : "allowed";
+  return "denied";
+}
+
+/** Describes the approval of a held tool call: approval 3f9c2a7b1e0d4c5a approved by alice after 95s. */
+export function approvalDetails(a: NonNullable<Step["approval"]>): string {
+  let text = `approval ${a.id} ${a.state.toLowerCase()}`;
+  if (a.reviewer) text += ` by ${a.reviewer}`;
+  return `${text} after ${humanDuration(a.waitMs)}`;
 }
 
 /** Names the layer and rule that denied a step: Policy ticket-safety/no-bulk-close. */
@@ -46,6 +55,7 @@ export function stepDetails(s: Step): string {
     parts.push(`${s.usage.inputTokens}/${s.usage.outputTokens} tokens`);
   }
   if (s.statusCode) parts.push(`HTTP ${s.statusCode}`);
+  if (s.approval) parts.push(approvalDetails(s.approval));
   if (s.toolResultError) parts.push("tool error");
   if (s.process) {
     const p = s.process;

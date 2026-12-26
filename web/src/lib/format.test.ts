@@ -1,4 +1,4 @@
-import { age, count, dollars, humanDuration, moneyToMicros, percent, shortDuration } from "./format";
+import { age, count, dollars, humanDuration, moneyToMicros, percent, shortDuration, timeUntil } from "./format";
 
 describe("dollars", () => {
   it.each([
@@ -57,6 +57,13 @@ describe("durations", () => {
     expect(age("2026-12-19T09:59:15Z", now)).toBe("45s");
     expect(age(undefined, now)).toBe("-");
     expect(age("not a time", now)).toBe("-");
+  });
+
+  it("formats the time left until timestamps", () => {
+    const now = Date.parse("2026-12-19T10:00:00Z");
+    expect(timeUntil("2026-12-19T10:27:00Z", now)).toBe("27m");
+    expect(timeUntil("2026-12-19T09:00:00Z", now)).toBe("0s");
+    expect(timeUntil(undefined, now)).toBe("-");
   });
 });
 

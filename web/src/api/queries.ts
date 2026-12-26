@@ -1,11 +1,13 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KAP, RECORDS, kubeGet, kubeMergePatch, kubePost, request, scoped } from "./client";
+import { KAP, RECORDS, kubeGet, kubeMergePatch, kubePost, kubePut, request, scoped } from "./client";
 import type {
   Agent,
   AgentAccess,
   AgentBudget,
   AgentPolicy,
   AgentSummary,
+  Approval,
+  ApprovalState,
   AuditReport,
   ConsoleConfig,
   KubeEvent,
@@ -177,6 +179,38 @@ export function useBudgets(namespace: string | undefined) {
     queryKey: ["agentbudgets", namespace],
     queryFn: () => kubeGet<List<AgentBudget>>(scoped(KAP, namespace, "agentbudgets")),
     ...live,
+  });
+}
+
+export function useApprovals(namespace: string | undefined, state: ApprovalState | "", agent?: string, enabled = true) {
+  return useQuery({
+    queryKey: ["approvals", namespace, state, agent],
+    enabled,
+    queryFn: () =>
+      kubeGet<List<Approval>>(scoped(RECORDS, namespace, "approvals"), {
+        fieldSelector: state ? `status.state=${state}` : undefined,
+        labelSelector: agent ? `kap.dev/agent=${agent}` : undefined,
+        limit: 200,
+      }),
+    ...live,
+  });
+}
+
+/** Approves or denies a held tool call through the approval subresource. */
+export function useDecideApproval() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ approval, state, reason }: { approval: Approval; state: "Approved" | "Denied"; reason: string }) =>
+      kubePut<Approval>(
+        `${RECORDS}/namespaces/${approval.metadata.namespace}/approvals/${approval.metadata.name}/approval`,
+        {
+          apiVersion: "records.kap.dev/v1alpha1",
+          kind: "Approval",
+          metadata: { name: approval.metadata.name, namespace: approval.metadata.namespace },
+          status: { state, reason },
+        },
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["approvals"] }),
   });
 }
 

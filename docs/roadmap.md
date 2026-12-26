@@ -61,9 +61,18 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] End-to-end tests of every use case
 - [x] First release, v0.1.0
 
+## Milestone 7: Human approval
+
+- [x] `RequireApproval` rule action with timeouts and reviewer restrictions
+- [x] Approval records with single use, retries that join pending approvals, expiry and cancellation
+- [x] Tool calls held in the sidecar with event stream keepalives and progress notifications
+- [x] Decisions through the `approvals/approval` subresource, authorized by RBAC and the rules' reviewers
+- [x] `kubectl kap approvals`, `approve` and `deny`, and the console's Approvals page
+- [x] Events, metrics, an alert and trace attributes for approvals
+- [ ] Notifications of pending approvals to webhooks
+
 ## Later
 
-- Human approval of sensitive operations
 - Delegated user identity through token exchange
 - Pre-warmed sandboxes for task agents
 - Agent revisions with progressive delivery and evaluation gates

@@ -249,3 +249,97 @@ describe("routing", () => {
     expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
   });
 });
+
+const approval = {
+  metadata: { name: "3f9c2a7b1e0d4c5a", namespace: "team-a", creationTimestamp: new Date(Date.now() - 120_000).toISOString() },
+  spec: {
+    agent: "triage",
+    run: "run-1",
+    toolServer: "tickets",
+    tool: "close_all",
+    arguments: { queue: "billing", count: 140 },
+    rules: [
+      {
+        policy: "ticket-safety",
+        rule: "review-bulk-close",
+        message: "Bulk closes need a support lead.",
+        reviewers: [{ kind: "Group", name: "support-leads" }],
+      },
+    ],
+    timeout: "30m0s",
+  },
+  status: { state: "Pending", expiresAt: new Date(Date.now() + 28 * 60_000).toISOString() },
+};
+
+describe("approvals", () => {
+  it("lists pending tool calls and approves one with a reason", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/approvals`]: { metadata: {}, items: [approval] },
+      [`PUT ${RECORDS}/namespaces/team-a/approvals/3f9c2a7b1e0d4c5a/approval`]: {
+        ...approval,
+        status: { ...approval.status, state: "Approved", reviewer: "alice" },
+      },
+    });
+    renderApp("/approvals", "team-a");
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("tickets/close_all")).toBeInTheDocument();
+    expect(within(table).getByText("Bulk closes need a support lead.")).toBeInTheDocument();
+    expect(within(table).getByText(/"count": 140/)).toBeInTheDocument();
+    expect(within(table).getByText(/Expires in 2[78]m/)).toBeInTheDocument();
+    expect(calls.find((c) => c.path.endsWith("/approvals"))?.query.get("fieldSelector")).toBe("status.state=Pending");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Approve tickets/close_all of triage" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("Reason"), "queue was migrated");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    const put = calls.find((c) => c.method === "PUT");
+    expect(put?.headers.get("Content-Type")).toBe("application/json");
+    expect(put?.body).toMatchObject({ kind: "Approval", status: { state: "Approved", reason: "queue was migrated" } });
+  });
+
+  it("hides decisions the user may not take and lists decided approvals", async () => {
+    const { calls } = fakeBackend({
+      "POST /api/k8s/apis/authorization.k8s.io/v1/selfsubjectaccessreviews": { status: { allowed: false } },
+      [`GET ${RECORDS}/namespaces/team-a/approvals`]: (c) =>
+        c.query.get("fieldSelector")
+          ? { metadata: {}, items: [approval] }
+          : {
+              metadata: {},
+              items: [
+                {
+                  ...approval,
+                  status: { ...approval.status, state: "Denied", reviewer: "bob", reason: "wrong queue", decidedAt: approval.metadata.creationTimestamp },
+                },
+              ],
+            },
+    });
+    renderApp("/approvals", "team-a");
+    expect(await screen.findByText("tickets/close_all")).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith("selfsubjectaccessreviews"))).toBe(true));
+    expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("State"), "All states");
+    expect(await screen.findByText("wrong queue")).toBeInTheDocument();
+    expect(screen.getByText("by bob")).toBeInTheDocument();
+  });
+
+  it("shows approved tool calls in run timelines", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agents/triage/runs/run-1`]: {
+        ...run,
+        steps: [
+          {
+            ...step.step,
+            decision: { allowed: true },
+            approval: { id: "3f9c2a7b1e0d4c5a", state: "Approved", reviewer: "alice", waitMs: 95_000 },
+          },
+        ],
+      },
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: agent,
+    });
+    renderApp("/runs/team-a/triage/run-1");
+    expect(await screen.findByText("approved")).toBeInTheDocument();
+    expect(screen.getByText(/approval 3f9c2a7b1e0d4c5a approved by alice after 95s/)).toBeInTheDocument();
+  });
+});
