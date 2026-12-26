@@ -73,8 +73,14 @@ spec:
           annotations:
             summary: "Budget {{ $labels.namespace }}/{{ $labels.budget }} is nearly exhausted"
             description: "{{ $value | humanizePercentage }} of the {{ $labels.dimension }} limit is used in the current period."
+        # A counter first appears with the first event of an agent, which
+        # increase() does not count, so new series fire as well.
         - alert: KapSidecarBypassDetected
-          expr: sum by (namespace, agent) (increase(kap_bypass_detections_total[10m])) > 0
+          expr: |
+            sum by (namespace, agent) (
+              increase(kap_bypass_detections_total[10m]) > 0
+              or (kap_bypass_detections_total unless kap_bypass_detections_total offset 10m)
+            ) > 0
           labels:
             severity: critical
           annotations:
@@ -85,7 +91,11 @@ spec:
               the pod and, unless the server runs with --quarantine-on-bypass=false, the agent is quarantined.
               Inspect the agent's events and the pod's images before releasing the quarantine.
         - alert: KapApprovalsExpiring
-          expr: sum by (namespace, agent) (increase(kap_approval_decisions_total{state="Expired"}[1h])) > 0
+          expr: |
+            sum by (namespace, agent) (
+              increase(kap_approval_decisions_total{state="Expired"}[1h]) > 0
+              or (kap_approval_decisions_total{state="Expired"} unless kap_approval_decisions_total{state="Expired"} offset 1h)
+            ) > 0
           labels:
             severity: warning
           annotations:

@@ -118,6 +118,10 @@ func (n *ApprovalNotifier) RegisterMetrics(reg prometheus.Registerer) {
 		Name: "kap_approval_notifications_total",
 		Help: "Notifications of approvals to webhooks, by result: delivered, failed or dropped.",
 	}, []string{"result"})
+	// The series start at zero, so that the first failure is an increase.
+	for _, result := range []string{"delivered", "failed", "dropped"} {
+		n.deliveries.WithLabelValues(result)
+	}
 	reg.MustRegister(n.deliveries)
 }
 

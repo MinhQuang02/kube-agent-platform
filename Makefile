@@ -118,9 +118,14 @@ test: setup-envtest ## Run unit and integration tests.
 		go test ./... -race -coverprofile cover.out -covermode atomic
 
 .PHONY: test-rules
-test-rules: ## Unit test the rules generated for SLOs with promtool (requires Docker).
+test-rules: ## Unit test the platform's alerts and the rules generated for SLOs with promtool (requires Docker).
 	docker run --rm -v "$(CURDIR)/internal/controller/testdata:/rules:ro" -w /rules \
 		--entrypoint promtool $(PROMETHEUS_IMG) test rules slo-rules.test.yaml
+	mkdir -p $(LOCALBIN)/rules
+	sed '1,/^spec:/d; s/^  //' config/prometheus/rules.yaml > $(LOCALBIN)/rules/rules.yaml
+	cp test/prometheus/rules.test.yaml $(LOCALBIN)/rules/
+	docker run --rm -v "$(LOCALBIN)/rules:/rules:ro" -w /rules \
+		--entrypoint promtool $(PROMETHEUS_IMG) test rules rules.test.yaml
 
 .PHONY: test-dashboards
 test-dashboards: ## Check the queries of the Grafana dashboards with promtool (requires Docker and jq).
