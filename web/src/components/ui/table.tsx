@@ -26,7 +26,7 @@ export function TH({ className, ...props }: ComponentProps<"th">) {
     <th
       scope="col"
       className={cn(
-        "border-b border-line px-3 py-2 text-xs font-medium whitespace-nowrap text-muted first:pl-4 last:pr-4",
+        "border-b border-line px-3 py-2 bg-raised/50 text-xs font-medium whitespace-nowrap text-muted first:pl-4 last:pr-4",
         className,
       )}
       {...props}
@@ -35,5 +35,5 @@ export function TH({ className, ...props }: ComponentProps<"th">) {
 }
 
 export function TD({ className, ...props }: ComponentProps<"td">) {
-  return <td className={cn("px-3 py-2 align-middle first:pl-4 last:pr-4", className)} {...props} />;
+  return <td className={cn("px-3 py-2.5 first:pl-4 last:pr-4", className)} {...props} />;
 }

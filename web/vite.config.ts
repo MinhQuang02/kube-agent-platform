@@ -17,6 +17,8 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     sourcemap: false,
+    // The Content Security Policy does not allow fonts from data: URLs.
+    assetsInlineLimit: 0,
     chunkSizeWarningLimit: 1024,
   },
   test: {

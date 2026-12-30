@@ -4,8 +4,9 @@ import { useNamespace } from "@/app/namespace";
 import { PageHeader } from "@/components/PageHeader";
 import { RunsTable } from "@/components/RunsTable";
 import { sinceOptions } from "@/components/StepFilters";
+import { SearchInput, Toolbar } from "@/components/Toolbar";
 import { Card } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/input";
+import { Select } from "@/components/ui/input";
 import { QueryState } from "@/components/ui/state";
 import { useDebounced } from "@/lib/useDebounced";
 
@@ -22,8 +23,8 @@ export function RunsPage() {
         description="Recorded executions of agents, most recently started first."
       />
       <Card>
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-          <Input value={agent} onChange={(e) => setAgent(e.target.value)} placeholder="Agent" aria-label="Agent" className="w-48" />
+        <Toolbar>
+          <SearchInput value={agent} onChange={(e) => setAgent(e.target.value)} placeholder="Agent" aria-label="Agent" className="w-56" />
           <Select value={since} onChange={(e) => setSince(e.target.value)} aria-label="Time range">
             {sinceOptions.map((o) => (
               <option key={o.value} value={o.value}>
@@ -34,7 +35,7 @@ export function RunsPage() {
           {runs.data?.metadata.continue && (
             <span className="ml-auto text-xs text-muted">Showing the {runs.data.items.length} most recent runs</span>
           )}
-        </div>
+        </Toolbar>
         <QueryState query={runs}>{(list) => <RunsTable runs={list.items} showNamespace={!namespace} />}</QueryState>
       </Card>
     </>

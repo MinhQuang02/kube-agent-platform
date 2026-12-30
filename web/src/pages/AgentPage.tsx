@@ -1,4 +1,4 @@
-import { PauseCircle, PlayCircle, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Ban, Coins, PauseCircle, PlayCircle, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useParams, useSearchParams } from "react-router";
 import {
@@ -165,14 +165,16 @@ function AgentActions({ agent }: { agent: Agent }) {
 function activityTiles(a: Activity | undefined, period: string) {
   return (
     <>
-      <StatTile label={`Runs, ${period}`} value={a ? count(a.runsEnded) : "-"} detail={a && `${count(a.steps)} steps`} />
+      <StatTile label={`Runs, ${period}`} icon={PlayCircle} value={a ? count(a.runsEnded) : "-"} detail={a && `${count(a.steps)} steps`} />
       <StatTile
         label={`Denied requests, ${period}`}
+        icon={Ban}
+        tone={a?.denials ? "critical" : undefined}
         value={a ? count(a.denials) : "-"}
         detail={a && `${count(a.modelCalls)} model calls · ${count(a.toolCalls)} tool calls${a.agentCalls ? ` · ${count(a.agentCalls)} agent calls` : ""} · ${count(a.egressConnections)} egress`}
       />
-      <StatTile label={`Tokens, ${period}`} value={a ? count(a.inputTokens + a.outputTokens) : "-"} detail={a && `${count(a.inputTokens)} in · ${count(a.outputTokens)} out`} />
-      <StatTile label={`Cost, ${period}`} value={a ? dollars(a.costMicros) : "-"} />
+      <StatTile label={`Tokens, ${period}`} icon={Sparkles} value={a ? count(a.inputTokens + a.outputTokens) : "-"} detail={a && `${count(a.inputTokens)} in · ${count(a.outputTokens)} out`} />
+      <StatTile label={`Cost, ${period}`} icon={Coins} value={a ? dollars(a.costMicros) : "-"} />
     </>
   );
 }
@@ -187,7 +189,7 @@ function Overview({ summary, agent }: { summary: AgentSummary; agent: Agent | un
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader title="Agent" />
-          <dl className="grid grid-cols-[10rem_minmax(0,1fr)] gap-x-4 gap-y-2 p-4 text-sm">
+          <dl className="grid grid-cols-[minmax(6rem,10rem)_minmax(0,1fr)] gap-x-4 gap-y-2 p-4 text-sm">
             <Field label="Mode">
               {summary.mode}
               {summary.workload === "Attached" && <span className="text-muted"> (attached workload)</span>}
@@ -210,7 +212,7 @@ function Overview({ summary, agent }: { summary: AgentSummary; agent: Agent | un
         </Card>
         <Card>
           <CardHeader title="Capabilities" description="What the agent is granted. Policies can deny requests that grants allow." />
-          <dl className="grid grid-cols-[10rem_minmax(0,1fr)] gap-x-4 gap-y-2 p-4 text-sm">
+          <dl className="grid grid-cols-[minmax(6rem,10rem)_minmax(0,1fr)] gap-x-4 gap-y-2 p-4 text-sm">
             <Field label="Models">
               <List items={summary.models} />
             </Field>
@@ -227,7 +229,7 @@ function Overview({ summary, agent }: { summary: AgentSummary; agent: Agent | un
         </Card>
         <Card>
           <CardHeader title="Run limits" description="Limits applied to each run. A run that reaches one is denied further requests." />
-          <dl className="grid grid-cols-[10rem_minmax(0,1fr)] gap-x-4 gap-y-2 p-4 text-sm">
+          <dl className="grid grid-cols-[minmax(6rem,10rem)_minmax(0,1fr)] gap-x-4 gap-y-2 p-4 text-sm">
             <Field label="Steps">{limits?.maxSteps ?? "-"}</Field>
             <Field label="Tool calls">{limits?.maxToolCalls ?? "-"}</Field>
             <Field label="Tokens">{limits?.maxTokens !== undefined ? count(limits.maxTokens) : "-"}</Field>

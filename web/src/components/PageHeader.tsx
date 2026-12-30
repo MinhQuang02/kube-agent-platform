@@ -13,7 +13,7 @@ export function PageHeader({
   crumbs?: { label: string; to: string }[];
 }) {
   return (
-    <div className="mb-5">
+    <div className="mb-6">
       {crumbs && (
         <nav aria-label="Breadcrumb" className="mb-1 flex gap-1 text-xs text-muted">
           {crumbs.map((c, i) => (
@@ -28,8 +28,8 @@ export function PageHeader({
       )}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold break-words">{title}</h1>
-          {description && <div className="mt-1 text-sm text-muted">{description}</div>}
+          <h1 className="text-2xl font-semibold tracking-tight break-words">{title}</h1>
+          {description && <div className="mt-1 max-w-3xl text-sm text-muted">{description}</div>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>

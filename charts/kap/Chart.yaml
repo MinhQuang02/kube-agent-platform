@@ -6,6 +6,7 @@ type: application
 version: 0.4.0
 appVersion: "0.4.0"
 kubeVersion: ">=1.33.0-0"
+icon: https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/main/web/public/favicon.svg
 home: https://github.com/MinhQuang02/kube-agent-platform
 sources:
   - https://github.com/MinhQuang02/kube-agent-platform

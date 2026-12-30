@@ -9,7 +9,7 @@ export function runStatus(run: Run): { label: "Running" | "Ended"; end: string }
 }
 
 export function RunsTable({ runs, showAgent = true, showNamespace = false }: { runs: Run[]; showAgent?: boolean; showNamespace?: boolean }) {
-  if (runs.length === 0) return <Empty>No runs recorded.</Empty>;
+  if (runs.length === 0) return <Empty art="records">No runs recorded.</Empty>;
   return (
     <Table>
       <THead>
@@ -45,7 +45,7 @@ export function RunsTable({ runs, showAgent = true, showNamespace = false }: { r
               <TD>
                 {status.label === "Running" ? (
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="size-2 animate-pulse rounded-full bg-series-1" aria-hidden />
+                    <span className="size-2 animate-pulse rounded-full bg-accent" aria-hidden />
                     Running
                   </span>
                 ) : (

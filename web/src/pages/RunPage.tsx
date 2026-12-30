@@ -87,7 +87,7 @@ function RunDetails({ run }: { run: Run }) {
   const duration = Date.parse(status.end) - Date.parse(run.startedAt);
   return (
     <>
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-6">
+      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <StatTile label="Status" value={status.label} detail={`started ${dateTime(run.startedAt)}`} />
         <StatTile label="Duration" value={shortDuration(duration)} detail={run.mode ? `${run.mode} agent` : undefined} />
         <StatTile
@@ -95,7 +95,7 @@ function RunDetails({ run }: { run: Run }) {
           value={count(s.steps)}
           detail={`${s.modelCalls} model · ${s.toolCalls} tool${s.agentCalls ? ` · ${s.agentCalls} agent` : ""} · ${s.egressConnections} egress`}
         />
-        <StatTile label="Denied requests" value={count(s.denials)} />
+        <StatTile label="Denied requests" tone={s.denials > 0 ? "critical" : undefined} value={count(s.denials)} />
         <StatTile label="Tokens" value={count(s.inputTokens + s.outputTokens)} detail={`${count(s.inputTokens)} in · ${count(s.outputTokens)} out`} />
         <StatTile label="Cost" value={dollars(s.costMicros)} detail={s.runtimeEvents ? `${count(s.runtimeEvents)} runtime events` : undefined} />
       </div>
@@ -170,11 +170,16 @@ function TimelineRow({ step, start, total }: { step: Step; start: number; total:
   return (
     <li className="border-b border-line last:border-b-0">
       <details className="group">
-        <summary className="grid cursor-pointer list-none grid-cols-[1.25rem_5.5rem_9rem_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 hover:bg-raised/60 lg:grid-cols-[1.25rem_5.5rem_9rem_minmax(0,1fr)_auto_10rem]">
+        <summary className="grid cursor-pointer list-none grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2.5 md:grid-cols-[1.25rem_5.5rem_9rem_minmax(0,1fr)_auto] hover:bg-raised/60 lg:grid-cols-[1.25rem_5.5rem_9rem_minmax(0,1fr)_auto_10rem]">
           <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90" aria-hidden />
-          <span className="font-mono text-xs text-muted tabular">+{(offset / 1000).toFixed(3)}s</span>
-          <KindLabel kind={step.kind} />
+          <span className="hidden font-mono text-xs text-muted tabular md:block">+{(offset / 1000).toFixed(3)}s</span>
+          <span className="hidden md:block">
+            <KindLabel kind={step.kind} />
+          </span>
           <span className="min-w-0">
+            <span className="mb-0.5 block text-xs md:hidden">
+              <KindLabel kind={step.kind} />
+            </span>
             <span className="block truncate font-mono text-xs">{stepTarget(step) || "-"}</span>
             {stepDetails(step) && <span className="block truncate text-xs text-muted">{stepDetails(step)}</span>}
           </span>
@@ -187,7 +192,7 @@ function TimelineRow({ step, start, total }: { step: Step; start: number; total:
             <span
               className={cn(
                 "absolute inset-y-0 min-w-1 rounded-full",
-                outcome === "denied" ? "bg-critical" : outcome === "observed" ? "bg-line-strong" : "bg-series-1",
+                outcome === "denied" ? "bg-critical" : outcome === "observed" ? "bg-line-strong" : "bg-accent",
               )}
               style={{ left: `${left * 100}%`, width: `${width * 100}%` }}
             />

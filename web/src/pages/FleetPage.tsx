@@ -1,17 +1,20 @@
-import { ArrowDown } from "lucide-react";
-import { useMemo, useState } from "react";
-import { useAgentSummaries } from "@/api/queries";
+import { Activity, ArrowDown, ArrowRight, Ban, Bot, Coins, PlayCircle, ShieldAlert, Sparkles, UserCheck } from "lucide-react";
+import { useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { Link } from "react-router";
+import { useAgentSummaries, useAnomalies, useApprovals, useCan } from "@/api/queries";
 import type { AgentState, AgentSummary } from "@/api/types";
 import { useNamespace } from "@/app/namespace";
 import { StateBadge } from "@/components/badges";
 import { AgentLink } from "@/components/links";
 import { PageHeader } from "@/components/PageHeader";
 import { StatTile } from "@/components/StatTile";
+import { SearchInput, SegmentedFilter, Toolbar } from "@/components/Toolbar";
 import { Card } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/input";
 import { Empty, QueryState } from "@/components/ui/state";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { age, count, dollars } from "@/lib/format";
+
+const period = "last 24 hours";
 
 type SortKey = "name" | "runs" | "denials" | "cost" | "activity";
 
@@ -76,39 +79,50 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
 
   return (
     <>
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <Attention quarantined={totals.quarantined} onShowQuarantined={() => setState("Quarantined")} />
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <StatTile
           label="Agents"
+          icon={Bot}
+          className="col-span-2 md:col-span-1"
           value={count(agents.length)}
           detail={`${totals.active} active · ${totals.suspended} suspended · ${totals.quarantined} quarantined`}
         />
-        <StatTile label="Runs, last 24 hours" value={recorded ? count(totals.runs) : "-"} />
-        <StatTile label="Denied requests, last 24 hours" value={recorded ? count(totals.denials) : "-"} />
-        <StatTile label="Tokens, last 24 hours" value={recorded ? count(totals.tokens) : "-"} />
-        <StatTile label="Cost, last 24 hours" value={recorded ? dollars(totals.cost) : "-"} />
+        <StatTile label="Runs" detail={period} icon={PlayCircle} value={recorded ? count(totals.runs) : "-"} />
+        <StatTile label="Denied requests" detail={period} icon={Ban} tone={totals.denials > 0 ? "critical" : undefined} value={recorded ? count(totals.denials) : "-"} />
+        <StatTile label="Tokens" detail={period} icon={Sparkles} value={recorded ? count(totals.tokens) : "-"} />
+        <StatTile label="Cost" detail={period} icon={Coins} value={recorded ? dollars(totals.cost) : "-"} />
       </div>
       <Card>
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-          <Input
+        <Toolbar summary={`${shown.length} of ${agents.length} agents, activity of the last 24 hours`}>
+          <SearchInput
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter by name, owner or namespace"
             aria-label="Filter agents"
-            className="w-72"
+            className="w-full sm:w-80"
           />
-          <Select value={state} onChange={(e) => setState(e.target.value as AgentState | "")} aria-label="State">
-            <option value="">All states</option>
-            <option value="Active">Active</option>
-            <option value="Suspended">Suspended</option>
-            <option value="Quarantined">Quarantined</option>
-          </Select>
-          <span className="ml-auto text-xs text-muted">
-            {shown.length} of {agents.length} agents
-          </span>
-        </div>
+          <SegmentedFilter
+            label="State"
+            value={state}
+            onChange={setState}
+            options={[
+              { value: "", label: "All", count: agents.length },
+              { value: "Active", label: "Active", count: totals.active },
+              { value: "Suspended", label: "Suspended", count: totals.suspended },
+              { value: "Quarantined", label: "Quarantined", count: totals.quarantined },
+            ]}
+          />
+        </Toolbar>
         {shown.length === 0 ? (
-          <Empty>{agents.length === 0 ? "No agents found." : "No agents match the filter."}</Empty>
+          agents.length === 0 ? (
+            <Empty art="agents" hint="Agents appear here once an Agent resource is created, for a new workload or an existing one.">
+              No agents found.
+            </Empty>
+          ) : (
+            <Empty art="search">No agents match the filter.</Empty>
+          )
         ) : (
           <Table>
             <THead>
@@ -118,30 +132,31 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
                 <TH>Owner</TH>
                 <TH>Mode</TH>
                 <TH>State</TH>
-                <TH className="text-right">Pods</TH>
-                <SortHeader label="Runs/24h" k="runs" sort={sort} onSort={setSort} right />
-                <SortHeader label="Denials/24h" k="denials" sort={sort} onSort={setSort} right />
-                <SortHeader label="Cost/24h" k="cost" sort={sort} onSort={setSort} right />
+                <SortHeader label="Runs" k="runs" sort={sort} onSort={setSort} right />
+                <SortHeader label="Denials" k="denials" sort={sort} onSort={setSort} right />
+                <SortHeader label="Cost" k="cost" sort={sort} onSort={setSort} right />
                 <SortHeader label="Last activity" k="activity" sort={sort} onSort={setSort} right />
               </tr>
             </THead>
             <TBody>
               {shown.map((a) => (
-                <TR key={`${a.metadata.namespace}/${a.metadata.name}`} className="hover:bg-raised/60">
+                <TR key={`${a.metadata.namespace}/${a.metadata.name}`} className="relative hover:bg-raised/60">
                   <TD>
-                    <AgentLink namespace={a.metadata.namespace ?? ""} name={a.metadata.name} />
-                    {a.description && <div className="max-w-80 truncate text-xs text-muted">{a.description}</div>}
+                    <AgentLink namespace={a.metadata.namespace ?? ""} name={a.metadata.name} stretched />
+                    {a.description && <div className="max-w-56 truncate text-xs text-muted" title={a.description}>{a.description}</div>}
                   </TD>
                   {showNamespace && <TD className="text-muted">{a.metadata.namespace}</TD>}
-                  <TD>{a.owner || <span className="text-muted">-</span>}</TD>
+                  <TD className="whitespace-nowrap">{a.owner || <span className="text-muted">-</span>}</TD>
                   <TD>
                     {a.mode}
-                    {a.workload === "Attached" && <span className="ml-1 text-xs text-muted">(attached)</span>}
+                    <div className="text-xs whitespace-nowrap text-muted">
+                      {a.pods === 1 ? "1 pod" : `${a.pods} pods`}
+                      {a.workload === "Attached" && ", attached"}
+                    </div>
                   </TD>
                   <TD>
                     <StateBadge state={a.state} />
                   </TD>
-                  <TD className="text-right tabular">{a.pods}</TD>
                   <TD className="text-right tabular">{a.last24Hours ? count(a.last24Hours.runsEnded) : "-"}</TD>
                   <TD className="text-right tabular">
                     {a.last24Hours ? (
@@ -161,6 +176,49 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
         )}
       </Card>
     </>
+  );
+}
+
+/** Links to what awaits a person: held tool calls, recent anomalies and quarantined agents. */
+function Attention({ quarantined, onShowQuarantined }: { quarantined: number; onShowQuarantined: () => void }) {
+  const { namespace } = useNamespace();
+  const can = useCan({ verb: "list", group: "records.kap.dev", resource: "approvals", namespace });
+  const approvals = useApprovals(namespace, "Pending", undefined, can.data === true).data?.items.length ?? 0;
+  const anomalies = useAnomalies({ namespace, since: "24h" }).data?.items.length ?? 0;
+  if (!approvals && !anomalies && !quarantined) return null;
+  return (
+    <section aria-label="Needs attention" className="mb-4 flex flex-wrap gap-3">
+      {approvals > 0 && (
+        <AttentionLink icon={UserCheck} to="/approvals">
+          {approvals === 1 ? "1 tool call awaits approval" : `${count(approvals)} tool calls await approval`}
+        </AttentionLink>
+      )}
+      {anomalies > 0 && (
+        <AttentionLink icon={Activity} to="/anomalies">
+          {anomalies === 1 ? "1 anomaly" : `${count(anomalies)} anomalies`} in the last 24 hours
+        </AttentionLink>
+      )}
+      {quarantined > 0 && (
+        <button type="button" onClick={onShowQuarantined} className={attentionStyle}>
+          <ShieldAlert className="size-4 shrink-0 text-critical" aria-hidden />
+          {quarantined === 1 ? "1 agent is quarantined" : `${count(quarantined)} agents are quarantined`}
+          <ArrowRight className="size-4 shrink-0 text-muted" aria-hidden />
+        </button>
+      )}
+    </section>
+  );
+}
+
+const attentionStyle =
+  "inline-flex items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm font-medium shadow-card hover:border-line-strong hover:bg-raised";
+
+function AttentionLink({ icon: Icon, to, children }: { icon: ComponentType<{ className?: string }>; to: string; children: ReactNode }) {
+  return (
+    <Link to={to} className={attentionStyle}>
+      <Icon className="size-4 shrink-0 text-warning" aria-hidden />
+      {children}
+      <ArrowRight className="size-4 shrink-0 text-muted" aria-hidden />
+    </Link>
   );
 }
 

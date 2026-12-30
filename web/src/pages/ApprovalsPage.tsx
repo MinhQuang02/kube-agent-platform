@@ -6,9 +6,10 @@ import { useNamespace } from "@/app/namespace";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { AgentLink, RunLink } from "@/components/links";
+import { Toolbar } from "@/components/Toolbar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Label, Select } from "@/components/ui/input";
+import { Select } from "@/components/ui/input";
 import { Empty, QueryState } from "@/components/ui/state";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { age, dateTime, timeUntil } from "@/lib/format";
@@ -34,23 +35,20 @@ export function ApprovalsPage() {
         description="Tool calls that RequireApproval rules hold until a reviewer approves or denies them."
       />
       <Card>
-        <div className="flex items-end gap-3 border-b border-line px-4 py-3">
-          <Label>
-            State
-            <Select value={state} onChange={(e) => setState(e.target.value as ApprovalState | "")} aria-label="State">
-              {STATES.map((s) => (
-                <option key={s.label} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </Select>
-          </Label>
-        </div>
+        <Toolbar>
+          <Select value={state} onChange={(e) => setState(e.target.value as ApprovalState | "")} aria-label="State">
+            {STATES.map((s) => (
+              <option key={s.label} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
+        </Toolbar>
         <QueryState
           query={approvals}
           empty={(l) =>
             !l.items.length && (
-              <Empty>{state === "Pending" ? "No tool calls are waiting for approval." : "No approvals match."}</Empty>
+              <Empty art={state === "Pending" ? "approvals" : "search"}>{state === "Pending" ? "No tool calls are waiting for approval." : "No approvals match."}</Empty>
             )
           }
         >
@@ -171,7 +169,7 @@ export function ApprovalStateBadge({ state, used }: { state: ApprovalState; used
   const s = stateStyle[state] ?? stateStyle.Pending;
   const Icon = s.icon;
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-xs font-medium whitespace-nowrap">
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-raised px-2 py-0.5 text-xs font-medium whitespace-nowrap">
       <Icon className={cn("size-3.5", s.tone)} aria-hidden />
       {state}
       {used && <span className="font-normal text-muted">· executed</span>}

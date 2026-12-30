@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 
 function Pill({ icon: Icon, tone, children }: { icon: ComponentType<{ className?: string }>; tone: string; children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-xs font-medium whitespace-nowrap">
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-raised px-2 py-0.5 text-xs font-medium whitespace-nowrap">
       <Icon className={cn("size-3.5", tone)} aria-hidden />
       {children}
     </span>

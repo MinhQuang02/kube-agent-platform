@@ -1,4 +1,9 @@
-# Kube Agent Platform
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo-light.svg" alt="Kube Agent Platform" height="56">
+  </picture>
+</h1>
 
 [![CI](https://github.com/MinhQuang02/kube-agent-platform/actions/workflows/ci.yaml/badge.svg)](https://github.com/MinhQuang02/kube-agent-platform/actions/workflows/ci.yaml)
 [![CodeQL](https://github.com/MinhQuang02/kube-agent-platform/actions/workflows/codeql.yaml/badge.svg)](https://github.com/MinhQuang02/kube-agent-platform/actions/workflows/codeql.yaml)
@@ -10,6 +15,11 @@
 (KAP) controls what agents are allowed to do, limits what they spend, and records
 what they actually did, for agents built with any framework and run as any kind
 of workload.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/console-dark.png">
+  <img src="docs/assets/console-light.png" alt="The fleet page of the web console: agents with their state, runs, denied requests and cost">
+</picture>
 
 > [!WARNING]
 > The project is in early development. The `kap.dev/v1alpha1` API may change

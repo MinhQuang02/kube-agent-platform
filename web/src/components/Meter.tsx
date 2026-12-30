@@ -34,7 +34,7 @@ export function Meter({
         <div
           className={cn(
             "h-full rounded-full",
-            status === "critical" ? "bg-critical" : status === "warning" ? "bg-warning" : "bg-series-1",
+            status === "critical" ? "bg-critical" : status === "warning" ? "bg-warning" : "bg-accent",
           )}
           style={{ width: `${Math.min(fraction, 1) * 100}%` }}
         />

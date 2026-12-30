@@ -29,6 +29,27 @@ const summary = {
   },
 };
 
+type Activity = Partial<typeof summary.last24Hours>;
+const other = (namespace: string, name: string, description: string, owner: string, minutes: number, activity: Activity, more = {}) => ({
+  ...summary,
+  metadata: { name, namespace },
+  description,
+  owner,
+  lastActivityTime: new Date(Date.now() - minutes * 60_000).toISOString(),
+  last24Hours: { ...summary.last24Hours, denials: 0, ...activity },
+  ...more,
+});
+
+const fleet = [
+  summary,
+  other("team-a", "refunds", "Prepares refunds for review", "payments", 4, { runsEnded: 41, costMicros: 3_870_000, denials: 1 }),
+  other("team-b", "researcher", "Answers questions from the document store", "knowledge", 2, { runsEnded: 128, costMicros: 9_420_000, inputTokens: 842_000 }, { pods: 3 }),
+  other("team-b", "release-notes", "Drafts release notes from merged changes", "developer-tools", 190, { runsEnded: 6, costMicros: 410_000 }, { mode: "Scheduled", pods: 0 }),
+  other("platform", "cluster-doctor", "Diagnoses failing workloads", "sre", 35, { runsEnded: 17, costMicros: 2_160_000 }, { workload: "Attached", pods: 1 }),
+  other("platform", "invoice-import", "Imports supplier invoices", "finance", 1500, { runsEnded: 0, costMicros: 0 }, { state: "Suspended", pods: 0 }),
+  other("team-c", "web-scout", "Collects public product pages", "growth", 58, { runsEnded: 9, costMicros: 780_000, denials: 212 }, { state: "Quarantined", pods: 1 }),
+];
+
 const access = {
   metadata: { name: "triage", namespace: "team-a" },
   observedSince: "2026-12-05T00:00:00Z",
@@ -150,7 +171,7 @@ async function mockBackend(page: Page) {
       case "POST /api/k8s/apis/authorization.k8s.io/v1/selfsubjectaccessreviews":
         return json(route, { status: { allowed: true } });
       case `GET ${RECORDS}/agentsummaries`:
-        return json(route, { metadata: {}, items: [summary] });
+        return json(route, { metadata: {}, items: fleet });
       case `GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`:
         return json(route, summary);
       case `GET ${KAP}/namespaces/team-a/agents/triage`:
@@ -194,8 +215,57 @@ test("signs in and shows the fleet", async ({ page }) => {
   await page.getByLabel("Token").fill("token");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("link", { name: "triage" })).toBeVisible();
-  await expect(page.getByText("Cost, last 24 hours")).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Last activity" })).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: test.info().outputPath("fleet.png"), fullPage: true });
+});
+
+test("shows the sign-in page", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Sign in to Kube Agent Platform" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("sign-in.png"), fullPage: true });
+});
+
+test("filters the fleet and links to what needs attention", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("group", { name: "State" }).getByRole("button", { name: /Suspended/ }).click();
+  await expect(page.getByRole("link", { name: "invoice-import" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "triage" })).toBeHidden();
+  await page.getByRole("link", { name: "1 tool call awaits approval" }).click();
+  await expect(page.getByRole("heading", { name: "Approvals" })).toBeVisible();
+});
+
+test("keeps the chosen theme", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Account of alice" }).click();
+  await page.getByRole("menuitemradio", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.screenshot({ path: test.info().outputPath("menu.png") });
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("fits the screen and opens the navigation", async ({ page }) => {
+    await page.goto("/runs/team-a/triage/run-1");
+    await page.getByLabel("Token").fill("token");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByText("pastebin.com:443")).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("run.png") });
+    expect(await page.locator("html").evaluate((e) => e.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    await page.getByRole("link", { name: "Fleet" }).click();
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Fleet" })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("fleet.png") });
+  });
 });
 
 test("draws the access graph", async ({ page }) => {
