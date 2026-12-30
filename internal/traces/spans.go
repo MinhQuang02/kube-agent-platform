@@ -3,7 +3,8 @@
 //
 // Each run is a trace with an invoke_agent span, emitted when the run ends,
 // and one child span per step: chat (or another model operation) for model
-// calls, execute_tool for tool calls and connect for egress connections. A
+// calls, execute_tool for tool calls, invoke_agent for calls to other agents
+// and connect for egress connections. A
 // run that started from a request carrying a W3C trace context joins the
 // caller's trace; otherwise trace and span IDs are derived from the run and
 // step IDs, so spans exported by different server replicas fit together.
@@ -67,6 +68,16 @@ const (
 	attrRunSteps       = "kap.run.steps"
 	attrRunToolCalls   = "kap.run.tool_calls"
 	attrRunTokens      = "kap.run.tokens"
+	attrRunDepth       = "kap.run.depth"
+	attrParentRun      = "kap.run.parent.id"
+	attrParentAgent    = "kap.run.parent.agent"
+	attrRootRun        = "kap.run.root.id"
+	attrRootAgent      = "kap.run.root.agent"
+	attrA2AMethod      = "kap.a2a.method"
+	attrA2ATask        = "kap.a2a.task.id"
+	attrA2AContext     = "kap.a2a.context.id"
+	attrA2ATaskState   = "kap.a2a.task.state"
+	attrPeerRun        = "kap.a2a.run.id"
 	attrFileOperation  = "kap.file.operation"
 	attrApprovalID     = "kap.approval.id"
 	attrApprovalState  = "kap.approval.state"
@@ -203,6 +214,15 @@ func (c *converter) runSpan(st *event.Step, tc event.TraceContext, hasParent boo
 	if hasParent {
 		stub.Parent = spanContext(tid, tc.SpanID, true)
 	}
+	if o := st.Origin; o != nil {
+		stub.Attributes = append(stub.Attributes,
+			attribute.Int(attrRunDepth, o.Depth),
+			attribute.String(attrParentRun, o.Parent.Run),
+			attribute.String(attrParentAgent, o.Parent.Namespace+"/"+o.Parent.Agent),
+			attribute.String(attrRootRun, o.Root.Run),
+			attribute.String(attrRootAgent, o.Root.Namespace+"/"+o.Root.Agent),
+		)
+	}
 	if u := st.RunUsage; u != nil {
 		stub.Attributes = append(stub.Attributes,
 			attribute.Int64(attrRunSteps, u.Steps),
@@ -284,6 +304,23 @@ func (c *converter) stepSpan(st *event.Step, tc event.TraceContext, hasParent bo
 				stub.Attributes = append(stub.Attributes, attribute.String(attrApprovalBy, a.Reviewer))
 			}
 		}
+	case event.KindAgentCall:
+		_, name, _ := strings.Cut(st.Peer, "/")
+		stub.Name = "invoke_agent " + name
+		stub.SpanKind = trace.SpanKindClient
+		stub.Attributes = append(stub.Attributes,
+			attribute.String(attrOperation, "invoke_agent"),
+			attribute.String(attrAgentName, name),
+			attribute.String(attrAgentID, st.Peer),
+		)
+		for _, kv := range []struct{ key, value string }{
+			{attrA2AMethod, st.Method}, {attrA2ATask, st.TaskID}, {attrA2AContext, st.ContextID},
+			{attrA2ATaskState, st.TaskState}, {attrPeerRun, st.PeerRun},
+		} {
+			if kv.value != "" {
+				stub.Attributes = append(stub.Attributes, attribute.String(kv.key, kv.value))
+			}
+		}
 	case event.KindEgress:
 		stub.Name = "connect " + st.Host
 		stub.SpanKind = trace.SpanKindClient
@@ -341,6 +378,9 @@ func status(st *event.Step, attrs []attribute.KeyValue) (sdktrace.Status, []attr
 	case st.ToolResultErr:
 		attrs = append(attrs, semconv.ErrorTypeKey.String("tool_error"))
 		return sdktrace.Status{Code: codes.Error, Description: "the tool returned an error"}, attrs
+	case st.TaskState == "failed" || st.TaskState == "rejected":
+		attrs = append(attrs, semconv.ErrorTypeKey.String("task_"+st.TaskState))
+		return sdktrace.Status{Code: codes.Error, Description: "the task was " + st.TaskState}, attrs
 	}
 	return sdktrace.Status{}, attrs
 }

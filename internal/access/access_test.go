@@ -8,6 +8,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
@@ -85,6 +86,7 @@ func testInputs() *Inputs {
 					{Provider: "anthropic"},
 				},
 				Tools:  []kapv1alpha1.ToolAccess{{Server: "tickets", Allow: []string{"search", "close"}}},
+				Agents: []kapv1alpha1.AgentAccess{{Agent: "researcher", Namespace: "team-b"}, {Agent: "writer"}},
 				Egress: &kapv1alpha1.EgressSpec{AllowedHosts: []string{"*.example.com", "api.github.com"}},
 			},
 			Status: kapv1alpha1.AgentStatus{ServiceAccountName: "kap-agent-triage"},
@@ -98,12 +100,18 @@ func testInputs() *Inputs {
 			"tickets": {Spec: kapv1alpha1.ToolServerSpec{URL: "http://tickets.team-a.svc/mcp",
 				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "tickets-token", Key: "token"}}},
 		},
+		Agents: map[client.ObjectKey]*kapv1alpha1.Agent{
+			{Namespace: "team-b", Name: "researcher"}: {ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "researcher"},
+				Spec: kapv1alpha1.AgentSpec{A2A: &kapv1alpha1.A2ASpec{URL: "http://researcher", Callers: []kapv1alpha1.A2ACaller{{Namespace: "team-a"}}}}},
+			{Namespace: "team-a", Name: "writer"}: {ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "writer"}},
+		},
 		Pods: []corev1.Pod{{ObjectMeta: metav1.ObjectMeta{Name: "triage-abc"}, Spec: podSpec}},
 		RBAC: testRBAC(),
 		Observed: []store.Access{
 			{Kind: store.AccessModel, Target: "openai/gpt-5-mini", Allowed: 40, LastAllowed: &last},
 			{Kind: store.AccessModel, Target: "openai/gpt-4o", Denied: 3, LastDenied: &last},
 			{Kind: store.AccessTool, Target: "tickets/search", Allowed: 12, Denied: 2, LastAllowed: &last, LastDenied: &last},
+			{Kind: store.AccessAgent, Target: "team-b/researcher", Allowed: 7, LastAllowed: &last},
 			{Kind: store.AccessHost, Target: "docs.example.com", Allowed: 5, LastAllowed: &last},
 		},
 		ObservedSince: &since,
@@ -134,6 +142,10 @@ func TestComputeGrants(t *testing.T) {
 	}
 	if got := grantNames(a.Tools); got != "tickets/search,tickets/close" || a.Tools[0].Endpoint != "http://tickets.team-a.svc/mcp" {
 		t.Errorf("tools = %s (%s)", got, a.Tools[0].Endpoint)
+	}
+	if got := grantNames(a.Agents); got != "team-b/researcher,team-a/writer" || a.Agents[0].Allowed != 7 ||
+		a.Agents[0].Endpoint != "http://researcher" || a.Agents[1].Endpoint != "" {
+		t.Errorf("agents = %+v", a.Agents)
 	}
 	if a.Hosts[0].Allowed != 5 || a.Hosts[1].Allowed != 0 {
 		t.Errorf("hosts = %+v", a.Hosts)
@@ -185,12 +197,14 @@ func TestComputeFindings(t *testing.T) {
 		"UnusedGrant Model openai/o3: not used since 2026-12-05",
 		"UnusedGrant Model anthropic/*: not used since 2026-12-05",
 		"UnusedGrant Tool tickets/close: not used since 2026-12-05",
+		"UnusedGrant Agent team-a/writer: not used since 2026-12-05",
 		"UnusedGrant Host api.github.com: not used since 2026-12-05",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("findings =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if len(a.Observed) != 4 || a.Observed[1].Grant != "" || a.Observed[2].Grant != "tickets/search" || a.Observed[3].Grant != "*.example.com" {
+	if len(a.Observed) != 5 || a.Observed[1].Grant != "" || a.Observed[2].Grant != "tickets/search" ||
+		a.Observed[3].Grant != "team-b/researcher" || a.Observed[4].Grant != "*.example.com" {
 		t.Errorf("observed = %+v", a.Observed)
 	}
 
@@ -241,6 +255,10 @@ func TestSelector(t *testing.T) {
 		"reaches.secret=openai-key":              true,
 		"reaches.secret=triage-tls":              true,
 		"reaches.secret=other-ns/anything":       true,
+		"reaches.agent=team-b/researcher":        true,
+		"reaches.agent=team-c/researcher":        false,
+		"uses.agent=team-b/researcher":           true,
+		"uses.agent=team-a/writer":               false,
 		"uses.model=openai/gpt-5-mini":           true,
 		"uses.model=openai/gpt-4o":               false,
 		"uses.host=docs.example.com":             true,

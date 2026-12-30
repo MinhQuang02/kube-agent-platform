@@ -58,7 +58,7 @@ See the [API reference](reference/api.md#agentsummary).
 
 ### Access graphs and blast radius
 
-Every agent also has an **access graph**: the models, tools, hosts and
+Every agent also has an **access graph**: the models, tools, agents, hosts and
 credentials it is granted, the secrets its pods can read and the RBAC
 permissions of their service accounts, compared with the targets it was
 observed to request. Findings point out unused grants, denied requests and
@@ -78,7 +78,7 @@ The platform compares every agent with its own recent history, 14 days by
 default, and records an **anomaly** when its behavior deviates. No thresholds
 need to be declared per agent. There are two types:
 
-- **NewAccess**: the agent used a model, tool or host that it did not use
+- **NewAccess**: the agent used a model, tool, agent or host that it did not use
   within the history, although its grants allow it. With
   [runtime events](#runtime-events), the first execution of a program and the
   first access to a watched file are reported as well. New access is reported
@@ -86,7 +86,7 @@ need to be declared per agent. There are two types:
   for kinds of targets of which the agent uses a hundred or more, such as the
   hosts of a browsing agent.
 - **RunOutlier**: a run ended with a cost, token count, number of model calls,
-  tool calls, egress connections or denials, or a duration, of at least three
+  tool calls, agent calls, egress connections or denials, or a duration, of at least three
   times the 95th percentile of the agent's last 500 runs. The agent needs 20
   recent runs, and small totals are never reported.
 
@@ -171,6 +171,13 @@ its **depth**, so that every action can be traced to the request that caused it,
 across agents and namespaces. Policies can use the depth and the calling agent
 in [conditions](reference/policy.md#conditions), for example to allow fewer tools
 to an agent when it acts for another agent.
+
+To see everything that a request caused, with the cost of each run, read the
+tree of its runs:
+
+```sh
+kubectl kap runs tree run-7f3a9c2e1b4d6a80 -n team-a
+```
 
 Chains of delegation are limited to a depth of 8 calls unless
 `spec.limits.maxDelegationDepth` declares another limit, so that agents that keep

@@ -38,6 +38,8 @@ func TestAccessSince(t *testing.T) {
 		step("s6", event.KindToolCall, base.Add(5*time.Minute), true, "", func(st *event.Step) { st.Server = "tickets" }),
 		step("s7", event.KindEgress, base.Add(6*time.Minute), false, policy.SourceCapability,
 			func(st *event.Step) { st.Host = "example.com" }),
+		step("s9", event.KindAgentCall, base.Add(6*time.Minute), true, "",
+			func(st *event.Step) { st.Peer = "team-b/researcher" }),
 		step("s8", event.KindRunEnded, base.Add(7*time.Minute), true, "", func(*event.Step) {}),
 	}
 	if err := s.Record(ctx, steps); err != nil {
@@ -56,6 +58,7 @@ func TestAccessSince(t *testing.T) {
 		allowed, denied int64
 	}
 	want := []row{
+		{"Agent", "team-b/researcher", 1, 0},
 		{"Host", "example.com", 0, 1},
 		{"Model", "openai/gpt-5", 2, 0},
 		{"Model", "openai/o3", 0, 1},
@@ -70,12 +73,12 @@ func TestAccessSince(t *testing.T) {
 			t.Errorf("access[%d] = %+v, want %+v", i, g, w)
 		}
 	}
-	if got[3].LastAllowed == nil || !got[3].LastAllowed.Equal(base.Add(3*time.Minute)) ||
-		got[3].LastDenied == nil || !got[3].LastDenied.Equal(base.Add(4*time.Minute)) {
-		t.Errorf("tool times = %v, %v", got[3].LastAllowed, got[3].LastDenied)
+	if got[4].LastAllowed == nil || !got[4].LastAllowed.Equal(base.Add(3*time.Minute)) ||
+		got[4].LastDenied == nil || !got[4].LastDenied.Equal(base.Add(4*time.Minute)) {
+		t.Errorf("tool times = %v, %v", got[4].LastAllowed, got[4].LastDenied)
 	}
-	if got[0].LastAllowed != nil {
-		t.Errorf("host last allowed = %v", got[0].LastAllowed)
+	if got[1].LastAllowed != nil {
+		t.Errorf("host last allowed = %v", got[1].LastAllowed)
 	}
 
 	// Only today.
@@ -83,7 +86,7 @@ func TestAccessSince(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(today) != 4 || today[1].Allowed != 1 {
+	if len(today) != 5 || today[2].Allowed != 1 {
 		t.Errorf("today = %+v", today)
 	}
 
@@ -96,7 +99,7 @@ func TestAccessSince(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 4 || all[1].Allowed != 1 {
+	if len(all) != 5 || all[2].Allowed != 1 {
 		t.Errorf("after retention = %+v", all)
 	}
 }

@@ -284,3 +284,34 @@ func TestNewOTLPExporter(t *testing.T) {
 		t.Error("exporter created although disabled")
 	}
 }
+
+func TestConvertAgentCall(t *testing.T) {
+	caller := event.Step{ID: "call", Kind: event.KindAgentCall, Time: t0, DurationMS: 900, Namespace: "team-a", Agent: "planner",
+		Mode: kapv1alpha1.AgentModeService, RunID: "p1", Peer: "team-b/researcher", Method: "message/send", TaskID: "t1",
+		TaskState: "completed", PeerRun: "r1", StatusCode: 200, Decision: event.Decision{Allowed: true}}
+	parent := event.RunRef{Namespace: "team-a", Agent: "planner", Run: "p1"}
+	callee := event.Step{ID: "end", Kind: event.KindRunEnded, Time: t0.Add(time.Second), Namespace: "team-b", Agent: "researcher",
+		Mode: kapv1alpha1.AgentModeService, RunID: "r1", TraceParent: event.StepContext(parent, "", caller.ID).String(),
+		Origin: &event.Origin{Parent: parent, Root: parent, Depth: 1}, Decision: event.Decision{Allowed: true}}
+	failed := caller
+	failed.ID, failed.TaskState = "failed", "failed"
+	spans := newConverter().convert([]event.Step{caller, callee, failed})
+	if len(spans) != 3 {
+		t.Fatalf("got %d spans", len(spans))
+	}
+	call, run := spans[0], spans[1]
+	a := attrs(call)
+	if call.Name() != "invoke_agent researcher" || call.SpanKind() != trace.SpanKindClient || call.Status().Code != codes.Unset ||
+		a["gen_ai.agent.id"].AsString() != "team-b/researcher" || a["kap.a2a.task.id"].AsString() != "t1" || a["kap.a2a.run.id"].AsString() != "r1" {
+		t.Errorf("call = %s %v %v", call.Name(), call.Status(), a)
+	}
+	if run.Parent().SpanID() != call.SpanContext().SpanID() || run.SpanContext().TraceID() != call.SpanContext().TraceID() {
+		t.Error("the run of the called agent is not a child of the call")
+	}
+	if a := attrs(run); a["kap.run.depth"].AsInt64() != 1 || a["kap.run.parent.agent"].AsString() != "team-a/planner" || a["kap.run.root.id"].AsString() != "p1" {
+		t.Errorf("run attributes = %v", a)
+	}
+	if spans[2].Status().Code != codes.Error || attrs(spans[2])["error.type"].AsString() != "task_failed" {
+		t.Errorf("failed task = %v", spans[2].Status())
+	}
+}

@@ -23,8 +23,8 @@ func newStepsCommand(g *globals) *cobra.Command {
 		Aliases: []string{"step"},
 		Short:   "List recorded steps",
 		Long: `List the recorded steps of agents, most recent first: model calls, tool
-calls, egress connections, ends of runs, and the runtime events observed in
-agent containers.
+calls, calls to other agents, egress connections, ends of runs, and the runtime
+events observed in agent containers.
 
 Steps are read from the records.kap.dev API, which requires list on steps in
 the namespace, or cluster-wide with --all-namespaces. With --agent, get on

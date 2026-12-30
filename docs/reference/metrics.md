@@ -31,13 +31,13 @@ All agent metrics carry the `namespace` and `agent` labels.
 
 | Metric | Type | Labels | Description |
 |---|---|---|---|
-| `kap_steps_total` | Counter | `kind`, `decision` | Governed requests by kind (`ModelCall`, `ToolCall`, `Egress`) and decision (`allowed`, `denied`). |
+| `kap_steps_total` | Counter | `kind`, `decision` | Governed requests by kind (`ModelCall`, `ToolCall`, `AgentCall`, `Egress`) and decision (`allowed`, `denied`). |
 | `kap_denials_total` | Counter | `kind`, `source` | Denied requests by the layer that denied them: `Capability`, `Policy`, `Limit` or `AgentState`. |
-| `kap_step_duration_seconds` | Histogram | `kind` | Duration of allowed model and tool calls, including the upstream response. |
+| `kap_step_duration_seconds` | Histogram | `kind` | Duration of allowed model, tool and agent calls, including the upstream response. |
 | `kap_model_tokens_total` | Counter | `provider`, `model`, `type` | Tokens of model calls by type: `input`, `cached_input`, `cache_write`, `output`. |
 | `kap_model_cost_dollars_total` | Counter | `provider`, `model` | Cost of model calls in US dollars, computed from the ModelProvider's pricing. |
 | `kap_tool_call_errors_total` | Counter | `server`, `tool` | Tool calls whose result reported an error. |
-| `kap_step_errors_total` | Counter | `kind` | Allowed model and tool calls that failed upstream with a 5xx status or a connection failure. |
+| `kap_step_errors_total` | Counter | `kind` | Allowed model, tool and agent calls that failed upstream with a 5xx status or a connection failure. |
 | `kap_runs_completed_total` | Counter | | Completed runs that made at least one governed request, allowed or denied. |
 | `kap_run_cost_dollars` | Histogram | | Cost of completed runs in US dollars. |
 | `kap_run_steps` | Histogram | | Number of steps of completed runs. |

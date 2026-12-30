@@ -82,6 +82,28 @@ task or scheduled run also shows the `ProcessExec`, `NetworkConnect` and
 `FileAccess` events of its pod with the decision `observed`, and the summary
 counts them as runtime events.
 
+For a run that a call of another agent started, `Called by` names the run that
+made the call and `Root` the run at the start of the chain.
+
+### `kubectl kap runs tree RUN_ID`
+
+Shows all runs that descend from the same root run through calls between agents,
+with their totals. The run can be any run of the tree.
+
+```text
+$ kubectl kap runs tree run-1c0d8e2f4a6b9375
+AGENT                      RUN                    STATUS   STEPS   DENIALS   TOKENS   COST       DURATION
+team-a/front-desk          run-7f3a9c2e1b4d6a80   Ended    3       0         2052     $0.00631   21.4s
+└─ team-a/planner          run-1c0d8e2f4a6b9375   Ended    6       0         8810     $0.0274    18.2s
+   ├─ team-b/researcher    run-90be1f7c3d2a5e48   Ended    12      1         15230    $0.0512    9.7s
+   └─ team-b/writer        run-5a2d7c9e0f1b3846   Ended    2       0         4100     $0.0193    5.1s
+
+Total: 4 runs, 23 steps, 1 denial, 30192 tokens, $0.10421
+```
+
+Runs of other namespaces are found only with permission to list runs in all
+namespaces. `-o json` and `-o yaml` print the runs as a `RunList`.
+
 ### `kubectl kap runs stop RUN_ID`
 
 Stops a run by annotating its agent with `stop.kap.dev/<run ID>`. The sidecars

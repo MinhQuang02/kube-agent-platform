@@ -245,6 +245,10 @@ func toSummary(agent *kapv1alpha1.Agent, activity map[client.ObjectKey]*store.Ag
 	for _, t := range agent.Spec.Tools {
 		s.Tools = append(s.Tools, grantPatterns(t.Server, t.Allow)...)
 	}
+	for i := range agent.Spec.Agents {
+		g := &agent.Spec.Agents[i]
+		s.Agents = append(s.Agents, g.NamespaceOr(agent.Namespace)+"/"+g.Agent)
+	}
 	if agent.Spec.Egress != nil {
 		s.Hosts = append(s.Hosts, agent.Spec.Egress.AllowedHosts...)
 	}
@@ -282,6 +286,7 @@ func toActivity(a store.Activity) recordsv1alpha1.Activity {
 		Steps:             a.Steps,
 		ModelCalls:        a.ModelCalls,
 		ToolCalls:         a.ToolCalls,
+		AgentCalls:        a.AgentCalls,
 		EgressConnections: a.Egress,
 		Denials:           a.Denials,
 		InputTokens:       a.InputTokens,

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -242,7 +243,7 @@ func TestRecordsTable(t *testing.T) {
 		t.Fatalf("table = %+v", table)
 	}
 	got := fmt.Sprint(table.Rows[0].Cells)
-	if got != "[run-1 triage Ended 2 1 120 $0.0015 10m 60m]" {
+	if got != "[run-1 triage Ended 2 1 120 $0.0015 10m 60m -]" {
 		t.Errorf("cells = %s", got)
 	}
 	var meta metav1.PartialObjectMetadata
@@ -297,7 +298,7 @@ func TestRecordsAuthorization(t *testing.T) {
 		{"alice", p + "/namespaces/team-a/agents/Bad_Name/runs", http.StatusBadRequest, "invalid agent name"},
 		{"alice", p + "/namespaces/team-a/runs?watch=true", http.StatusMethodNotAllowed, "not supported"},
 		{"alice", p + "/namespaces/team-a/runs?labelSelector=app%3Dx", http.StatusBadRequest, "unsupported label selector"},
-		{"alice", p + "/namespaces/team-a/runs?fieldSelector=a%3Db", http.StatusBadRequest, "field selectors"},
+		{"alice", p + "/namespaces/team-a/runs?fieldSelector=a%3Db", http.StatusBadRequest, "is not supported"},
 		{"alice", p + "/namespaces/team-a/runs?limit=-1", http.StatusBadRequest, "limit"},
 		{"alice", p + "/namespaces/team-a/runs?since=yesterday", http.StatusBadRequest, "since"},
 		{"alice", p + "/namespaces/team-a/runs?continue=bad", http.StatusGone, "continue token"},
@@ -356,6 +357,28 @@ func TestRecordsAuditChain(t *testing.T) {
 	for _, q := range []string{"from=-1", "limit=0", "limit=5000"} {
 		if w := apiGet(mux, "alice", p+"/namespaces/team-a/agents/triage/audit?"+q); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d", q, w.Code)
+		}
+	}
+}
+
+func TestRecordsSelectRunsByOrigin(t *testing.T) {
+	mux, _, runs, _ := newRecordsAPI(t)
+	root := event.RunRef{Namespace: "team-a", Agent: "front", Run: "f1"}
+	runs.runs[0].Origin = &event.Origin{Parent: event.RunRef{Namespace: "team-c", Agent: "planner", Run: "p1"}, Root: root, Depth: 2}
+	w := apiGet(mux, "alice", p+"/runs?fieldSelector="+url.QueryEscape("origin.root.namespace=team-a,origin.root.agent=front,origin.root.run==f1"))
+	if w.Code != http.StatusOK || runs.query.Root != root || runs.query.Parent != (event.RunRef{}) {
+		t.Fatalf("status = %d, query = %+v", w.Code, runs.query)
+	}
+	if run := decode[recordsv1alpha1.RunList](t, w).Items[0]; run.Origin == nil || run.Origin.Root != root || run.Origin.Depth != 2 {
+		t.Errorf("origin = %+v", run.Origin)
+	}
+	w = apiGet(mux, "alice", p+"/runs?fieldSelector=origin.parent.agent%3Dplanner", "Accept", "application/json;as=Table;v=v1;g=meta.k8s.io")
+	if cells := decode[metav1.Table](t, w).Rows[0].Cells; runs.query.Parent.Agent != "planner" || cells[len(cells)-1] != "team-c/planner" {
+		t.Errorf("query = %+v, cells = %v", runs.query, cells)
+	}
+	for _, selector := range []string{"agent=triage", "origin.root.run!=f1", "origin.root.run=", "origin.root.run=a,origin.root.run=b", "origin.depth=1", "bad"} {
+		if w := apiGet(mux, "alice", p+"/runs?fieldSelector="+url.QueryEscape(selector)); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d", selector, w.Code)
 		}
 	}
 }

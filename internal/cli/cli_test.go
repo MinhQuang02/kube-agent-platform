@@ -44,6 +44,10 @@ type fakeAPI struct {
 	cps     []audit.Checkpoint
 	pubPEM  string
 	deny    bool
+	// delegated are the runs that descend from run-1; namespaced refuses to
+	// list them in all namespaces.
+	delegated  []recordsv1alpha1.Run
+	namespaced bool
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -91,6 +95,18 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	if sel := q.Get("fieldSelector"); strings.HasPrefix(sel, "origin.root.") {
+		if f.namespaced && !strings.Contains(r.URL.Path, "/namespaces/") {
+			writeTestJSON(w, http.StatusForbidden, metav1.Status{TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
+				Status: metav1.StatusFailure, Reason: metav1.StatusReasonForbidden, Code: 403})
+			return
+		}
+		if sel != "origin.root.namespace=team-a,origin.root.agent=triage,origin.root.run=run-1" {
+			f.t.Errorf("field selector = %s", sel)
+		}
+		writeTestJSON(w, http.StatusOK, recordsv1alpha1.RunList{Items: f.delegated})
+		return
+	}
 	switch r.Method + " " + r.URL.Path {
 	case "GET " + records + "/namespaces/team-a/runs", "GET " + records + "/runs":
 		list := recordsv1alpha1.RunList{TypeMeta: metav1.TypeMeta{Kind: "RunList", APIVersion: "records.kap.dev/v1alpha1"}}
@@ -521,5 +537,66 @@ func TestAnomaliesCommand(t *testing.T) {
 	}
 	if code, _, errOut := kap("anomalies", "--type", "Other"); code != 1 || !strings.Contains(errOut, "unknown type") {
 		t.Errorf("unknown type: exit %d: %s", code, errOut)
+	}
+}
+
+func delegatedRun(namespace, agent, id string, parent event.RunRef, depth int) recordsv1alpha1.Run {
+	r := run1()
+	r.Namespace, r.Agent, r.Name = namespace, agent, id
+	r.StartedAt = started.Add(time.Duration(depth) * time.Second)
+	r.Origin = &event.Origin{Parent: parent, Root: event.RunRef{Namespace: "team-a", Agent: "triage", Run: "run-1"}, Depth: depth}
+	return r
+}
+
+func TestRunTree(t *testing.T) {
+	api, kap := setup(t)
+	root := event.RunRef{Namespace: "team-a", Agent: "triage", Run: "run-1"}
+	planner := event.RunRef{Namespace: "team-b", Agent: "planner", Run: "p1"}
+	api.delegated = []recordsv1alpha1.Run{
+		delegatedRun("team-b", "researcher", "r1", planner, 2),
+		delegatedRun("team-a", "writer", "w1", root, 3),
+		delegatedRun("team-b", "planner", "p1", root, 1),
+	}
+	code, out, errOut := kap("runs", "tree", "run-1")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	lines := strings.Split(out, "\n")
+	for i, want := range []string{"AGENT", "team-a/triage ", "├─ team-b/planner ", "│  └─ team-b/researcher ", "└─ team-a/writer "} {
+		if !strings.HasPrefix(lines[i], want) {
+			t.Errorf("line %d = %q, want prefix %q", i, lines[i], want)
+		}
+	}
+	if !strings.Contains(out, "Total: 4 runs, ") || strings.Contains(out, "may be missing") {
+		t.Errorf("output:\n%s", out)
+	}
+
+	// Runs that cannot be read are shown by reference.
+	api.namespaced, api.delegated = true, []recordsv1alpha1.Run{delegatedRun("team-a", "writer", "w1", planner, 2)}
+	_, out, _ = kap("runs", "tree", "run-1")
+	for _, want := range []string{"└─ team-b/planner ", "Not readable", "   └─ team-a/writer ", "Total: 2 runs", "outside the team-a namespace may be missing"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+
+	_, out, _ = kap("runs", "tree", "run-1", "-o", "json")
+	var list recordsv1alpha1.RunList
+	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list.Items) != 2 {
+		t.Errorf("JSON = %s, %v", out, err)
+	}
+}
+
+func TestPrintDelegatedRun(t *testing.T) {
+	r := delegatedRun("team-b", "researcher", "r1", event.RunRef{Namespace: "team-b", Agent: "planner", Run: "p1"}, 2)
+	r.Summary.AgentCalls = 1
+	r.Steps = []event.Step{{Time: r.StartedAt, Kind: event.KindAgentCall, Peer: "team-c/writer", TaskState: "completed", PeerRun: "w9",
+		Decision: event.Decision{Allowed: true}}}
+	var out bytes.Buffer
+	printRun(&out, &r, started.Add(time.Minute))
+	for _, want := range []string{"team-b/planner, run p1", "team-a/triage, run run-1, 2 calls up", "1 agent call,", "team-c/writer", "task completed, run w9"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
 	}
 }

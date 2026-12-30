@@ -351,3 +351,57 @@ func TestRecordCountsRuntimeEventsApart(t *testing.T) {
 		t.Errorf("activity counts runtime events as steps: %+v", day)
 	}
 }
+
+func TestRunsOfAgentCalls(t *testing.T) {
+	s := testStore(t, func() time.Time { return base })
+	ctx := context.Background()
+	front := event.RunRef{Namespace: "team-a", Agent: "front", Run: "f1"}
+	planner := event.RunRef{Namespace: "team-a", Agent: "planner", Run: "p1"}
+	step := func(id string, ref event.RunRef, kind event.Kind, origin *event.Origin, at time.Duration) event.Step {
+		return event.Step{ID: id, Time: base.Add(at), Kind: kind, Namespace: ref.Namespace, Agent: ref.Agent, RunID: ref.Run,
+			Origin: origin, Decision: event.Decision{Allowed: true}}
+	}
+	toPlanner := &event.Origin{Parent: front, Root: front, Depth: 1}
+	toResearcher := &event.Origin{Parent: planner, Root: front, Depth: 2}
+	researcher := event.RunRef{Namespace: "team-b", Agent: "researcher", Run: "r1"}
+	call := step("a", front, event.KindAgentCall, nil, 0)
+	call.Peer = "team-a/planner"
+	// The end of a run may be recorded in a later batch.
+	for _, batch := range [][]event.Step{
+		{call, step("b", planner, event.KindModelCall, toPlanner, time.Second), step("c", researcher, event.KindRunEnded, toResearcher, 2*time.Second)},
+		{step("d", planner, event.KindRunEnded, toPlanner, 3*time.Second), step("e", event.RunRef{Namespace: "team-a", Agent: "front", Run: "f2"}, event.KindEgress, nil, 4*time.Second)},
+	} {
+		if err := s.Record(ctx, batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := s.GetRun(ctx, "team-b", "researcher", "r1")
+	if err != nil || r.Origin == nil || *r.Origin != *toResearcher {
+		t.Fatalf("run = %+v, %v", r, err)
+	}
+	if r, err := s.GetRun(ctx, "team-a", "front", "f1"); err != nil || r.Origin != nil || r.AgentCalls != 1 || r.Steps != 1 {
+		t.Errorf("root run = %+v, %v", r, err)
+	}
+	for _, tt := range []struct {
+		q    RunQuery
+		want string
+	}{
+		{RunQuery{Root: front}, "[r1 p1]"},
+		{RunQuery{Root: front, Namespace: "team-a"}, "[p1]"},
+		{RunQuery{Parent: planner}, "[r1]"},
+		{RunQuery{Parent: event.RunRef{Namespace: "team-a", Agent: "front"}}, "[p1]"},
+		{RunQuery{Root: event.RunRef{Namespace: "team-b", Agent: "front", Run: "f1"}}, "[]"},
+	} {
+		page, err := s.ListRuns(ctx, tt.q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := runIDs(page.Runs); got != tt.want {
+			t.Errorf("runs of %+v = %q, want %q", tt.q, got, tt.want)
+		}
+	}
+	activity, err := s.RecentActivity(ctx, "team-a", "front")
+	if err != nil || len(activity) != 1 || activity[0].Day.AgentCalls != 1 || activity[0].Day.Steps != 2 {
+		t.Errorf("activity = %+v, %v", activity, err)
+	}
+}

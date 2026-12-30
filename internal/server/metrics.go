@@ -57,7 +57,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		}, with("server", "tool")),
 		stepErrors: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "kap_step_errors_total",
-			Help: "Allowed model and tool calls that failed upstream with a server error or a connection failure.",
+			Help: "Allowed model, tool and agent calls that failed upstream with a server error or a connection failure.",
 		}, with("kind")),
 		runs: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "kap_runs_completed_total",
