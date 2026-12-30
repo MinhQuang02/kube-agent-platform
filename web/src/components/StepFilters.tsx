@@ -2,7 +2,7 @@ import type { StepFilter } from "@/api/queries";
 import type { StepKind } from "@/api/types";
 import { Checkbox, Input, Select } from "./ui/input";
 
-const kinds: StepKind[] = ["ModelCall", "ToolCall", "Egress", "RunEnded", "ProcessExec", "NetworkConnect", "FileAccess"];
+const kinds: StepKind[] = ["ModelCall", "ToolCall", "AgentCall", "Egress", "RunEnded", "ProcessExec", "NetworkConnect", "FileAccess"];
 
 export const sinceOptions = [
   { value: "", label: "Any time" },

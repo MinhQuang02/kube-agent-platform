@@ -6,6 +6,7 @@ const access: AgentAccess = {
   observedSince: "2026-12-05T00:00:00Z",
   models: [{ grant: "openai/gpt-5*", endpoint: "https://api.openai.com/v1", allowed: 4210 }],
   tools: [{ grant: "tickets/*", allowed: 10 }],
+  agents: [{ grant: "team-b/researcher", endpoint: "http://researcher.team-b.svc:8080", allowed: 7 }],
   hosts: [{ grant: "api.github.com", allowed: 0 }],
   credentials: [{ secret: "openai-key", key: "apiKey", via: "ModelProvider/openai" }],
   secrets: [{ namespace: "team-a", name: "*", verbs: ["get", "list"], via: "RoleBinding/team-a/x → Role/y" }],
@@ -34,6 +35,7 @@ describe("accessGraph", () => {
       expect.arrayContaining([
         "Model:openai/gpt-5*",
         "Tool:tickets/*",
+        "Agent:team-b/researcher",
         "Host:api.github.com",
         "credential:openai-key/apiKey",
         "sa:kap-agent-triage",

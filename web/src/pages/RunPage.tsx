@@ -6,7 +6,8 @@ import { RUNTIME_KINDS, type Run, type Step } from "@/api/types";
 import { AnomalyType } from "@/components/AnomaliesTable";
 import { KindLabel, OutcomeBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { AgentLink } from "@/components/links";
+import { DelegationCard } from "@/components/DelegationCard";
+import { AgentLink, RunLink } from "@/components/links";
 import { PageHeader } from "@/components/PageHeader";
 import { runStatus } from "@/components/RunsTable";
 import { StatTile } from "@/components/StatTile";
@@ -92,12 +93,13 @@ function RunDetails({ run }: { run: Run }) {
         <StatTile
           label="Steps"
           value={count(s.steps)}
-          detail={`${s.modelCalls} model · ${s.toolCalls} tool · ${s.egressConnections} egress`}
+          detail={`${s.modelCalls} model · ${s.toolCalls} tool${s.agentCalls ? ` · ${s.agentCalls} agent` : ""} · ${s.egressConnections} egress`}
         />
         <StatTile label="Denied requests" value={count(s.denials)} />
         <StatTile label="Tokens" value={count(s.inputTokens + s.outputTokens)} detail={`${count(s.inputTokens)} in · ${count(s.outputTokens)} out`} />
         <StatTile label="Cost" value={dollars(s.costMicros)} detail={s.runtimeEvents ? `${count(s.runtimeEvents)} runtime events` : undefined} />
       </div>
+      <DelegationCard run={run} />
       <RunAnomalies run={run} />
       <Timeline run={run} />
     </>
@@ -191,10 +193,20 @@ function TimelineRow({ step, start, total }: { step: Step; start: number; total:
             />
           </span>
         </summary>
+        {step.peerRun && step.peer && <PeerRun peer={step.peer} run={step.peerRun} />}
         <pre className="mx-4 mb-3 max-h-96 overflow-auto rounded-md bg-raised p-3 font-mono text-xs">
           {JSON.stringify(step, null, 2)}
         </pre>
       </details>
     </li>
+  );
+}
+
+function PeerRun({ peer, run }: { peer: string; run: string }) {
+  const [namespace = "", agent = ""] = peer.split("/");
+  return (
+    <p className="mx-4 mb-2 text-xs text-muted">
+      Started run <RunLink namespace={namespace} agent={agent} run={run} /> of {peer}
+    </p>
   );
 }

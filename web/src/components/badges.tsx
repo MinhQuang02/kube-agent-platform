@@ -1,4 +1,5 @@
 import {
+  Bot,
   Ban,
   CheckCircle2,
   Eye,
@@ -81,6 +82,7 @@ export function OutcomeBadge({ step }: { step: Step }) {
 export const kindIcons: Record<StepKind, ComponentType<{ className?: string }>> = {
   ModelCall: Sparkles,
   ToolCall: Wrench,
+  AgentCall: Bot,
   Egress: Globe,
   RunEnded: Flag,
   ProcessExec: SquareTerminal,

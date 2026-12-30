@@ -18,6 +18,7 @@ describe("stepTarget", () => {
   it.each<[Partial<Step>, string]>([
     [{ kind: "ModelCall", provider: "openai", model: "gpt-5-mini" }, "openai/gpt-5-mini"],
     [{ kind: "ToolCall", server: "tickets", tool: "close" }, "tickets/close"],
+    [{ kind: "AgentCall", peer: "team-b/researcher" }, "team-b/researcher"],
     [{ kind: "Egress", host: "api.github.com", port: 443 }, "api.github.com:443"],
     [{ kind: "NetworkConnect", host: "2001:db8::1", port: 443 }, "[2001:db8::1]:443"],
     [{ kind: "Egress", host: "example.com" }, "example.com"],
@@ -62,5 +63,13 @@ describe("stepDetails", () => {
     expect(
       stepDetails(step({ kind: "FileAccess", operation: "Write", process: { binary: "/bin/sh", container: "agent", uid: 1000 } })),
     ).toBe("write, by /bin/sh, container agent, uid 1000");
+  });
+});
+
+describe("stepDetails of agent calls", () => {
+  it("names the method and the state of the task", () => {
+    expect(stepDetails(step({ kind: "AgentCall", method: "SendMessage", taskState: "completed", statusCode: 200 }))).toBe(
+      "SendMessage, task completed, HTTP 200",
+    );
   });
 });

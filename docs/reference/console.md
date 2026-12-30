@@ -13,11 +13,11 @@ installed with the platform as the `kap-console` Deployment and Service in the
 | Fleet | Every agent with its owner, mode, state, pods and activity over the last 24 hours, with totals for the namespace or the cluster. |
 | Agent | Activity over 24 hours and 7 days, the declaration, capabilities, run limits, SLOs and conditions; the agent's runs and steps; its access graph and findings; its pods and Kubernetes events. Actions: suspend, resume, quarantine, release. |
 | Runs | Recorded runs, most recently started first. |
-| Run | The run's totals and its timeline: every step with its offset, target, decision and duration, and the recorded data of each step. Action: stop the run. |
+| Run | The run's totals and its timeline: every step with its offset, target, decision and duration, and the recorded data of each step. For runs with calls between agents, the tree of runs that the calls connect, across agents and namespaces, with their status and cost. Action: stop the run. |
 | Steps | Steps across runs, agents and pods, filtered by kind, run, pod, time and decision. |
 | Approvals | Tool calls held for approval with their arguments, run and rules; decided approvals with the reviewer and reason. The navigation shows the number of pending approvals. Actions: approve, deny. |
 | Anomalies | Behavior that deviates from the agents' recent history, filtered by agent, type and time. The pages of agents and runs show their own anomalies. |
-| Access | The access of every agent with its findings, and reverse queries: the agents that can reach a host, a model, a model provider, a tool, a tool server or a secret, or that were observed to use a host, a model or a tool. |
+| Access | The access of every agent with its findings, and reverse queries: the agents that can reach a host, a model, a model provider, a tool, a tool server, an agent or a secret, or that were observed to use a host, a model, a tool or an agent. |
 | Policies | Guardrail policies with their rules, the agents they select and the recent steps their rules matched. |
 | Budgets | Budgets with their consumption in the current period against their limits. |
 | Audit | Verification of an agent's audit chain against the published checkpoint keys, and export of the chain as JSON. |

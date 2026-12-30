@@ -139,6 +139,51 @@ describe("run", () => {
   });
 });
 
+describe("delegation", () => {
+  const front = { namespace: "team-a", agent: "front", run: "f1" };
+  const delegated = {
+    ...run,
+    origin: { parent: front, root: front, depth: 1 },
+    summary: { ...run.summary, agentCalls: 1 },
+    steps: [{ ...step.step, id: "s2", kind: "AgentCall", peer: "team-b/researcher", peerRun: "r1", method: "SendMessage", decision: { allowed: true } }],
+  };
+  const child = {
+    ...run,
+    metadata: { name: "r1", namespace: "team-b" },
+    agent: "researcher",
+    steps: undefined,
+    origin: { parent: { namespace: "team-a", agent: "triage", run: "run-1" }, root: front, depth: 2 },
+  };
+
+  it("shows the tree of runs across namespaces", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agents/triage/runs/run-1`]: delegated,
+      [`GET ${RECORDS}/namespaces/team-a/agents/front/runs/f1`]: status(403, { message: "forbidden", reason: "Forbidden" }),
+      [`GET ${RECORDS}/runs`]: { metadata: {}, items: [delegated, child] },
+    });
+    renderApp("/runs/team-a/triage/run-1");
+    const tree = await screen.findByRole("table", { name: "Delegation" });
+    const rows = within(tree).getAllByRole("row").slice(1);
+    expect(rows.map((r) => within(r).getAllByRole("link")[0]?.textContent)).toEqual(["team-a/front", "team-a/triage", "team-b/researcher"]);
+    expect(rows[0]).toHaveTextContent("Not readable");
+    expect(rows[1]).toHaveAttribute("aria-current", "true");
+    expect(within(rows[2] as HTMLElement).getByRole("link", { name: "r1" })).toHaveAttribute("href", "/runs/team-b/researcher/r1");
+    expect(calls.find((c) => c.path === `${RECORDS}/runs`)?.query.get("fieldSelector")).toBe(
+      "origin.root.namespace=team-a,origin.root.agent=front,origin.root.run=f1",
+    );
+  });
+
+  it("falls back to the runs of the namespace", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agents/triage/runs/run-1`]: delegated,
+      [`GET ${RECORDS}/runs`]: status(403, { message: "forbidden", reason: "Forbidden" }),
+      [`GET ${RECORDS}/namespaces/team-a/runs`]: { metadata: {}, items: [delegated] },
+    });
+    renderApp("/runs/team-a/triage/run-1");
+    expect(await screen.findByText(/Runs outside the team-a namespace may be missing/)).toBeInTheDocument();
+  });
+});
+
 describe("access", () => {
   it("finds the agents that can reach a host", async () => {
     const { calls } = fakeBackend({

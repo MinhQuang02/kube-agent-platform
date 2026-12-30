@@ -9,6 +9,8 @@ export function stepTarget(s: Step): string {
       return `${s.provider ?? ""}/${s.model ?? ""}`;
     case "ToolCall":
       return `${s.server ?? ""}/${s.tool ?? ""}`;
+    case "AgentCall":
+      return s.peer ?? "";
     case "Egress":
     case "NetworkConnect":
       if (!s.port) return s.host ?? "";
@@ -53,6 +55,10 @@ export function stepDetails(s: Step): string {
   const parts: string[] = [];
   if (s.kind === "ModelCall" && s.usage) {
     parts.push(`${s.usage.inputTokens}/${s.usage.outputTokens} tokens`);
+  }
+  if (s.kind === "AgentCall") {
+    if (s.method) parts.push(s.method);
+    if (s.taskState) parts.push(`task ${s.taskState}`);
   }
   if (s.statusCode) parts.push(`HTTP ${s.statusCode}`);
   if (s.approval) parts.push(approvalDetails(s.approval));
