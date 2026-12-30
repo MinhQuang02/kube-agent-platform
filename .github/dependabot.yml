@@ -96,6 +96,11 @@ updates:
     commit-message:
       prefix: build
       include: scope
+    ignore:
+      # The agent frameworks support new Python releases months after they are
+      # published; the images move when all of them do.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       example-images:
         patterns: ["*"]
