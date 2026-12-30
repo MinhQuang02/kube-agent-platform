@@ -182,6 +182,10 @@ the agent dashboard.
    policies it sends to a sidecar that does not support them: sidecars of
    v0.1.0 cannot hold tool calls for approval, so they deny the calls that
    `RequireApproval` rules match.
+   Sidecars older than v0.4.0 do not govern calls between agents: they do not
+   offer the endpoints of `spec.agents`, and do not enforce
+   `spec.a2a.agentsOnly`. Do not rely on `agentsOnly` before the pods of the
+   agent are recreated.
 
 ## Keys and certificates
 

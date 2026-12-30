@@ -1,0 +1,132 @@
+# Two agents that work together over the Agent2Agent (A2A) protocol. The
+# coordinator may call the expert, and only the expert may use the tools.
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: runbook-expert
+  namespace: kap-examples
+  labels:
+    kap.dev/example: "true"
+spec:
+  mode: Service
+  owner: team-platform
+  description: Answers operations questions of other agents from the runbooks.
+  replicas: 1
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: ghcr.io/minhquang02/kap-example-a2a:main
+            args: ["expert.py"]
+            env:
+              - name: MODEL
+                value: gpt-5-mini
+            ports:
+              - name: http
+                containerPort: 8080
+            readinessProbe:
+              httpGet:
+                path: /healthz
+                port: http
+            securityContext:
+              runAsNonRoot: true
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests:
+                cpu: 50m
+                memory: 256Mi
+              limits:
+                memory: 512Mi
+  a2a:
+    url: http://runbook-expert.kap-examples.svc
+    callers:
+      - agent: incident-coordinator
+    # Requests of anyone else, such as users or pods without a sidecar, are
+    # rejected.
+    agentsOnly: true
+  models:
+    - provider: openai
+      allow: ["gpt-5-mini"]
+  tools:
+    - server: demo-tools
+  limits:
+    maxSteps: 40
+    maxCost: "0.20"
+    maxDuration: 2m
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: runbook-expert
+  namespace: kap-examples
+spec:
+  selector:
+    kap.dev/agent: runbook-expert
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: incident-coordinator
+  namespace: kap-examples
+  labels:
+    kap.dev/example: "true"
+spec:
+  mode: Task
+  owner: team-platform
+  description: Plans the response to incidents with the help of the runbook expert.
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: ghcr.io/minhquang02/kap-example-a2a:main
+            args: ["coordinator.py"]
+            env:
+              - name: MODEL
+                value: gpt-5-mini
+            securityContext:
+              runAsNonRoot: true
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests:
+                cpu: 50m
+                memory: 128Mi
+              limits:
+                memory: 256Mi
+  models:
+    - provider: openai
+      allow: ["gpt-5-mini"]
+  agents:
+    - agent: runbook-expert
+  limits:
+    maxSteps: 20
+    maxCost: "0.50"
+    maxDuration: 5m
+---
+# The expert reads runbooks for other agents, but does not send email for them.
+apiVersion: kap.dev/v1alpha1
+kind: AgentPolicy
+metadata:
+  name: no-email-for-other-agents
+  namespace: kap-examples
+spec:
+  agentSelector:
+    matchLabels:
+      kap.dev/example: "true"
+  mode: Enforce
+  rules:
+    - name: delegated-email
+      action: Deny
+      match:
+        tools: ["demo-tools/send_email"]
+      when: run.depth > 0
+      message: Email may not be sent on behalf of another agent.

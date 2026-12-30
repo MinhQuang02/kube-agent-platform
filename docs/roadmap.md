@@ -79,9 +79,17 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Baselines of runtime events: executed programs and accessed files
 - [x] Release v0.3.0
 
+## Milestone 9: Calls between agents
+
+- [x] Grants and admission of calls between agents over the Agent2Agent (A2A) protocol, across namespaces
+- [x] Calls relayed by the caller's sidecar and authenticated by the called agent's
+- [x] Guardrails on messages, on the calling agent and on the depth of delegation
+- [x] Runs linked to the run that called them and to the root of the chain, with run trees in the API, `kubectl kap` and the console
+- [x] Agent calls in access graphs, anomalies, metrics, traces and the audit log
+- [ ] Release v0.4.0
+
 ## Later
 
 - Delegated user identity through token exchange
 - Pre-warmed sandboxes for task agents
 - Agent revisions with progressive delivery and evaluation gates
-- Agent-to-agent (A2A) traffic
