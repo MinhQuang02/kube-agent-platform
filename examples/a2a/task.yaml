@@ -1,0 +1,12 @@
+# One execution of the coordinator. Create it when the expert is available.
+apiVersion: kap.dev/v1alpha1
+kind: AgentTask
+metadata:
+  name: disk-pressure-plan
+  namespace: kap-examples
+spec:
+  agent: incident-coordinator
+  input: >-
+    A disk pressure alert fired on node worker-3, which runs the billing service.
+    Prepare the response plan.
+  ttlSecondsAfterFinished: 3600

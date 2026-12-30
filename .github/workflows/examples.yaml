@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        example: [mcp-server, langgraph, openai-agents, crewai, attach]
+        example: [mcp-server, langgraph, openai-agents, crewai, a2a, attach]
     env:
       IMAGE: ghcr.io/minhquang02/kap-example-${{ matrix.example }}
       PUBLISH: ${{ github.event_name == 'push' }}

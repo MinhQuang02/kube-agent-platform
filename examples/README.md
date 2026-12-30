@@ -10,6 +10,7 @@ bounded by the limits and guardrails of its Agent resource.
 | [langgraph](langgraph) | LangGraph | Service | Per-request runs, MCP tools, a denied tool call |
 | [openai-agents](openai-agents) | OpenAI Agents SDK | Task | An AgentTask run to completion in its own pod |
 | [crewai](crewai) | CrewAI | Scheduled | A multi-agent crew on a cron schedule |
+| [a2a](a2a) | OpenAI Agents SDK, A2A Python SDK | Task and Service | An agent that delegates to another agent, and the tree of their runs |
 | [attach](attach) | OpenAI SDK | Service, attached | Governing an existing Deployment without changing it |
 | [mcp-server](mcp-server) | MCP Python SDK | | The tool server that the examples use |
 
@@ -111,6 +112,30 @@ kubectl -n kap-examples logs job/runbook-digest-now -c agent --follow
 The Agent runs the crew every weekday at 07:00 UTC; the Job above starts one
 execution immediately. Each execution is a run with the limits of the Agent.
 
+## A2A: agents that call each other
+
+```sh
+kubectl apply -f examples/a2a/agent.yaml
+kubectl -n kap-examples rollout status deployment/runbook-expert
+kubectl apply -f examples/a2a/task.yaml
+kubectl -n kap-examples get agenttask disk-pressure-plan --watch
+kubectl -n kap-examples logs job/disk-pressure-plan -c agent
+```
+
+The incident coordinator has no access to the runbooks. It asks the runbook
+expert, a service agent that serves the Agent2Agent (A2A) protocol, through its
+sidecar, which adds the coordinator's identity to the call. The expert admits
+calls of the coordinator only, and a guardrail keeps it from sending email on
+behalf of another agent.
+
+Each call starts a run of the expert that is linked to the run of the
+coordinator. Show both with their cost:
+
+```sh
+kubectl kap runs tree -n kap-examples \
+  "$(kubectl -n kap-examples get agenttask disk-pressure-plan -o jsonpath='{.status.runID}')"
+```
+
 ## Attaching an existing workload
 
 Deploy the classifier as its own tooling would, then govern it:
@@ -138,7 +163,7 @@ kubectl delete namespace kap-examples
 ## Build the images
 
 ```sh
-for name in mcp-server langgraph openai-agents crewai attach; do
+for name in mcp-server langgraph openai-agents crewai a2a attach; do
   docker build -t "ghcr.io/minhquang02/kap-example-$name:main" "examples/$name"
 done
 ```

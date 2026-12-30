@@ -1,9 +1,11 @@
-// Command mockllm is an OpenAI-compatible model server, an MCP server at /mcp
-// and an OTLP trace receiver for end-to-end tests. The model server accepts only requests that
-// carry the expected API key, so a successful call through the sidecar proves
-// that the platform injected the credential. The receiver logs every span it
-// receives as a JSON line, and /webhook logs every notification it receives. A sink on port 9999 logs every UDP datagram and TCP
-// connection it receives, for tests of traffic that must not leave a pod.
+// Command mockllm is an OpenAI-compatible model server, an MCP server at /mcp,
+// an A2A agent at /a2a and an OTLP trace receiver for end-to-end tests. The
+// model server accepts only requests that carry the expected API key, so a
+// successful call through the sidecar proves that the platform injected the
+// credential. The receiver logs every span it receives as a JSON line, and
+// /webhook logs every notification it receives. A sink on port 9999 logs every
+// UDP datagram and TCP connection it receives, for tests of traffic that must
+// not leave a pod.
 package main
 
 import (
@@ -69,6 +71,11 @@ func main() {
 	mux.HandleFunc("POST /v1/traces", receiveTraces)
 	mux.HandleFunc("POST /webhook", receiveWebhook)
 	mux.HandleFunc("POST /mcp", serveMCP)
+	mux.HandleFunc("GET /.well-known/agent-card.json", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, agentCard)
+	})
+	mux.HandleFunc("POST /a2a", serveA2A)
 	go sink(":9999")
 	srv := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
