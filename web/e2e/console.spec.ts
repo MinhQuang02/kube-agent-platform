@@ -146,6 +146,32 @@ const anomalies = [
   },
 ];
 
+const policies = [
+  {
+    metadata: { name: "ticket-safety", namespace: "team-a", creationTimestamp: at(-9 * 86_400_000) },
+    spec: {
+      mode: "Enforce",
+      agentSelector: { matchLabels: { tier: "production" } },
+      rules: [
+        { name: "review-bulk-close", action: "RequireApproval", match: { tools: ["tickets/close_all"] }, message: "Bulk closes need a support lead." },
+        { name: "no-external-mail", action: "Deny", match: { tools: ["mail/send"] }, when: "!tool.arguments.to.endsWith('@example.com')" },
+      ],
+    },
+    status: { matchedAgents: 4, conditions: [{ type: "Ready", status: "True" }] },
+  },
+  {
+    metadata: { name: "large-models", namespace: "platform", creationTimestamp: at(-2 * 86_400_000) },
+    spec: { mode: "DryRun", agentSelector: {}, rules: [{ name: "audit-large-models", action: "Audit", match: { models: ["openai/gpt-5"] } }] },
+    status: { matchedAgents: 2, conditions: [{ type: "Ready", status: "True" }] },
+  },
+];
+
+const budget = (name: string, cost: string, limit: string, more = {}) => ({
+  metadata: { name, namespace: "team-a" },
+  spec: { period: "Monthly", limit: { cost: limit }, alertThresholds: [50, 80] },
+  status: { usage: { cost, tokens: 1_204_000 }, matchedAgents: 3, conditions: [{ type: "Ready", status: "True" }], ...more },
+});
+
 async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
@@ -188,6 +214,14 @@ async function mockBackend(page: Page) {
         return json(route, { metadata: {}, items: anomalies.slice(0, 1) });
       case `GET ${RECORDS}/approvals`:
         return json(route, { metadata: {}, items: [approval] });
+      case `GET ${KAP}/agentpolicies`:
+        return json(route, { metadata: {}, items: policies });
+      case `GET ${KAP}/agentbudgets`:
+        return json(route, { metadata: {}, items: [budget("support", "31.40", "100"), budget("research", "88.12", "100"), budget("trial", "20", "20", { conditions: [{ type: "Exhausted", status: "True" }] })] });
+      case `GET ${RECORDS}/agentaccesses`:
+        return json(route, { metadata: {}, items: [access] });
+      case `GET ${RECORDS}/steps`:
+        return json(route, { metadata: {}, items: [] });
       default:
         return json(route, { message: `${url.pathname} not found` }, 404);
     }
@@ -267,6 +301,24 @@ test.describe("on a phone", () => {
     await page.screenshot({ path: test.info().outputPath("fleet.png") });
   });
 });
+
+for (const [path, heading, text] of [
+  ["/agents/team-a/triage", "triage Active", "Service level objectives"],
+  ["/policies", "Policies", "ticket-safety"],
+  ["/budgets", "Budgets", "research"],
+  ["/access", "Access", "Broad grant"],
+  ["/steps", "Steps", "No steps match."],
+  ["/audit", "Audit", "Select an agent to verify or export its audit chain."],
+] as const) {
+  test(`shows ${path}`, async ({ page }) => {
+    await page.goto(path);
+    await page.getByLabel("Token").fill("token");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { name: heading, exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByText(text).first()).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("page.png") });
+  });
+}
 
 test("draws the access graph", async ({ page }) => {
   await page.goto("/agents/team-a/triage?tab=access");

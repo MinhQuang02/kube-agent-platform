@@ -30,7 +30,7 @@ export function StepFilters({
           onChange={(e) => set({ agent: e.target.value.trim() || undefined })}
           placeholder="Agent"
           aria-label="Agent"
-          className="w-40"
+          className="w-36"
         />
       )}
       <Select value={filter.kind ?? ""} onChange={(e) => set({ kind: e.target.value || undefined })} aria-label="Kind">
@@ -46,14 +46,14 @@ export function StepFilters({
         onChange={(e) => set({ run: e.target.value.trim() || undefined })}
         placeholder="Run ID"
         aria-label="Run ID"
-        className="w-44"
+        className="w-36"
       />
       <Input
         value={filter.pod ?? ""}
         onChange={(e) => set({ pod: e.target.value.trim() || undefined })}
         placeholder="Pod"
         aria-label="Pod"
-        className="w-44"
+        className="w-36"
       />
       <Select value={filter.since ?? ""} onChange={(e) => set({ since: e.target.value || undefined })} aria-label="Time range">
         {sinceOptions.map((o) => (
