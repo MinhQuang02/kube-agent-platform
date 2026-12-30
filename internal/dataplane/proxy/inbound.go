@@ -80,6 +80,9 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			p.log.Debug("relaying inbound request failed", "error", err)
+			// While a pod terminates, the sidecar outlives the agent. Closing the
+			// connection makes the client's next request reach another pod.
+			w.Header().Set("Connection", "close")
 			http.Error(w, "the agent could not be reached", http.StatusBadGateway)
 		},
 	}
