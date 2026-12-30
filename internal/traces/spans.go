@@ -10,7 +10,6 @@
 package traces
 
 import (
-	"crypto/sha256"
 	"net"
 	"path"
 	"strconv"
@@ -171,29 +170,13 @@ func traceID(st *event.Step, tc event.TraceContext, hasParent bool) trace.TraceI
 	if hasParent {
 		return tc.TraceID
 	}
-	var id trace.TraceID
-	copy(id[:], derive("trace", st.Namespace, st.Agent, st.RunID))
-	return id
+	return event.RunTraceID(runRef(st))
 }
 
-func runSpanID(st *event.Step) trace.SpanID {
-	var id trace.SpanID
-	copy(id[:], derive("run", st.Namespace, st.Agent, st.RunID))
-	return id
-}
+func runSpanID(st *event.Step) trace.SpanID { return event.RunSpanID(runRef(st)) }
 
-func derive(kind string, parts ...string) []byte {
-	h := sha256.New()
-	h.Write([]byte("kap/" + kind))
-	for _, p := range parts {
-		h.Write([]byte{0})
-		h.Write([]byte(p))
-	}
-	sum := h.Sum(nil)
-	// IDs must not be all zeros.
-	sum[15] |= 1
-	sum[7] |= 1
-	return sum
+func runRef(st *event.Step) event.RunRef {
+	return event.RunRef{Namespace: st.Namespace, Agent: st.Agent, Run: st.RunID}
 }
 
 func (c *converter) runSpan(st *event.Step, tc event.TraceContext, hasParent bool, start time.Time) sdktrace.ReadOnlySpan {
@@ -239,10 +222,9 @@ func (c *converter) stepSpan(st *event.Step, tc event.TraceContext, hasParent bo
 		parent = spanContext(tid, runSpanID(st), false)
 	} else {
 		// A step outside any run is a trace of its own.
-		copy(tid[:], derive("trace-step", st.ID))
+		tid = event.StepTraceID(st.ID)
 	}
-	var sid trace.SpanID
-	copy(sid[:], derive("step", st.ID))
+	sid := trace.SpanID(event.StepSpanID(st.ID))
 	stub := tracetest.SpanStub{
 		SpanContext: spanContext(tid, sid, false),
 		Parent:      parent,

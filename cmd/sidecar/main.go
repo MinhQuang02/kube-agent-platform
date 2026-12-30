@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -96,6 +97,9 @@ func run() error {
 			return err
 		}
 		o.IdentityTokens = tokens
+		if o.Callers, err = sidecar.NewCallerVerifier(serverURL, ca); err != nil {
+			return err
+		}
 		if o.Approvals, err = sidecar.NewApprovalClient(serverURL, tokenFile, ca); err != nil {
 			return err
 		}
@@ -112,6 +116,11 @@ func run() error {
 		}
 	default:
 		return fmt.Errorf("one of --server-url or --bundle-file is required")
+	}
+	if raw := os.Getenv("KAP_PROBES"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &o.Probes); err != nil {
+			return fmt.Errorf("invalid KAP_PROBES: %w", err)
+		}
 	}
 	o.Logger = log
 	o.Identity = proxy.Identity{

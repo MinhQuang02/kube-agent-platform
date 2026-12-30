@@ -92,15 +92,18 @@ func (h *ConfigHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	wait = min(wait, h.MaxWait)
-	holdsApprovals := slices.Contains(strings.Split(r.URL.Query().Get("features"), ","), config.FeatureApprovals)
+	features := strings.Split(r.URL.Query().Get("features"), ",")
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 
 	for {
 		changed := h.Notifier.Changed()
 		bundle, err := h.Builder.Build(ctx, caller.Namespace, agent)
-		if err == nil && !holdsApprovals {
+		if err == nil && !slices.Contains(features, config.FeatureApprovals) {
 			denyApprovals(bundle)
+		}
+		if err == nil && !slices.Contains(features, config.FeatureA2A) {
+			dropAgentRules(bundle)
 		}
 		switch {
 		case apierrors.IsNotFound(err):
@@ -153,6 +156,26 @@ func denyApprovals(b *config.Bundle) {
 	}
 	if replaced {
 		b.Version += "-denied"
+	}
+}
+
+// dropAgentRules removes the rules that match called agents, for sidecars
+// started by a version of the platform that does not know the criterion and
+// would apply them to every request. Such sidecars do not relay calls to other
+// agents. Like in denyApprovals, the bundle gets a version of its own.
+func dropAgentRules(b *config.Bundle) {
+	matchesAgents := func(r kapv1alpha1.PolicyRule) bool { return len(r.Match.Agents) > 0 }
+	dropped := false
+	for i := range b.Policies {
+		p := &b.Policies[i]
+		if slices.ContainsFunc(p.Spec.Rules, matchesAgents) {
+			// The rules may be shared with the informer cache.
+			p.Spec.Rules = slices.DeleteFunc(slices.Clone(p.Spec.Rules), matchesAgents)
+			dropped = true
+		}
+	}
+	if dropped {
+		b.Version += "-no-a2a"
 	}
 }
 

@@ -121,6 +121,20 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name string) (*con
 		refs = append(refs, ts.Spec.CredentialsRef)
 	}
 
+	for i := range agent.Spec.Agents {
+		a := &agent.Spec.Agents[i]
+		peer := &kapv1alpha1.Agent{}
+		if err := b.Reader.Get(ctx, types.NamespacedName{Namespace: a.NamespaceOr(namespace), Name: a.Agent}, peer); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, fmt.Errorf("reading agent %s: %w", a.Agent, err)
+		}
+		if peer.Spec.A2A.Admits(peer.Namespace, namespace, name) {
+			bundle.Peers = append(bundle.Peers, config.PeerRef{Namespace: peer.Namespace, Name: peer.Name, URL: peer.Spec.A2A.URL})
+		}
+	}
+
 	for _, ref := range refs {
 		if ref == nil {
 			continue

@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/proxy"
 )
 
 // Names and constants of the injected data plane.
@@ -194,6 +197,9 @@ func (i *Injector) agentEnv(ctx context.Context, agent *kapv1alpha1.Agent) ([]co
 	for _, t := range agent.Spec.Tools {
 		env = append(env, corev1.EnvVar{Name: "KAP_MCP_" + envName(t.Server) + "_URL", Value: ProxyURL + "/mcp/" + t.Server})
 	}
+	for _, a := range agent.Spec.Agents {
+		env = append(env, corev1.EnvVar{Name: "KAP_A2A_" + envName(a.Agent) + "_URL", Value: ProxyURL + "/a2a/" + a.Agent})
+	}
 	return env, nil
 }
 
@@ -220,7 +226,15 @@ func (i *Injector) inject(pod *corev1.Pod, agent *kapv1alpha1.Agent, env []corev
 	}
 	pod.Annotations[AnnotationSidecar] = "injected"
 
-	initContainers := []corev1.Container{i.initContainer(inbound), i.sidecarContainer()}
+	sidecar := i.sidecarContainer()
+	if probes := httpProbes(&pod.Spec); len(probes) > 0 {
+		encoded, err := json.Marshal(probes)
+		if err != nil {
+			return err
+		}
+		sidecar.Env = append(sidecar.Env, corev1.EnvVar{Name: "KAP_PROBES", Value: string(encoded)})
+	}
+	initContainers := []corev1.Container{i.initContainer(inbound), sidecar}
 	for idx := range pod.Spec.InitContainers {
 		if c := &pod.Spec.InitContainers[idx]; c.Name != InitContainerName && c.Name != SidecarContainerName {
 			initContainers = append(initContainers, *c)
@@ -258,6 +272,62 @@ func (i *Injector) inject(pod *corev1.Pod, agent *kapv1alpha1.Agent, env []corev
 	}
 	pod.Spec.Volumes = volumes
 	return nil
+}
+
+// httpProbes returns the HTTP requests that the kubelet sends to the containers
+// of a pod, for probes and lifecycle hooks. The sidecar relays them even if the
+// agent accepts requests of other agents only.
+func httpProbes(spec *corev1.PodSpec) []proxy.Probe {
+	var probes []proxy.Probe
+	for _, containers := range [][]corev1.Container{spec.InitContainers, spec.Containers} {
+		for idx := range containers {
+			c := &containers[idx]
+			if c.Name == SidecarContainerName {
+				continue
+			}
+			var actions []*corev1.HTTPGetAction
+			for _, p := range []*corev1.Probe{c.StartupProbe, c.ReadinessProbe, c.LivenessProbe} {
+				if p != nil {
+					actions = append(actions, p.HTTPGet)
+				}
+			}
+			if l := c.Lifecycle; l != nil {
+				for _, h := range []*corev1.LifecycleHandler{l.PostStart, l.PreStop} {
+					if h != nil {
+						actions = append(actions, h.HTTPGet)
+					}
+				}
+			}
+			for _, a := range actions {
+				// Requests over TLS are opaque to the sidecar.
+				if a == nil || a.Scheme == corev1.URISchemeHTTPS {
+					continue
+				}
+				probe := proxy.Probe{Port: containerPort(c, a.Port), Path: "/" + strings.TrimPrefix(a.Path, "/")}
+				if u, err := url.Parse(probe.Path); err == nil {
+					probe.Path = u.RequestURI()
+				}
+				if probe.Port != 0 && !slices.Contains(probes, probe) {
+					probes = append(probes, probe)
+				}
+			}
+		}
+	}
+	return probes
+}
+
+// containerPort resolves a port of a container by number or name, and returns 0
+// if there is none.
+func containerPort(c *corev1.Container, port intstr.IntOrString) int {
+	if port.Type == intstr.Int {
+		return port.IntValue()
+	}
+	for _, p := range c.Ports {
+		if p.Name == port.StrVal {
+			return int(p.ContainerPort)
+		}
+	}
+	return port.IntValue()
 }
 
 // dropRawSockets drops the NET_RAW capability, which container runtimes grant

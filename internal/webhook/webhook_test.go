@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -391,4 +392,44 @@ func jsonpatchApply(doc, ops []byte) ([]byte, error) {
 		return nil, err
 	}
 	return patch.Apply(doc)
+}
+
+func TestInjectForAgentCalls(t *testing.T) {
+	i := newInjector(t)
+	planner := &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "planner", Namespace: "team-a"},
+		Spec: kapv1alpha1.AgentSpec{Agents: []kapv1alpha1.AgentAccess{{Agent: "deep-research", Namespace: "team-b"}}}}
+	i.APIReader = fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(planner).Build()
+
+	get := func(path string, port intstr.IntOrString) *corev1.HTTPGetAction {
+		return &corev1.HTTPGetAction{Path: path, Port: port}
+	}
+	pod := agentPod(map[string]string{kapv1alpha1.LabelAgent: "planner"})
+	c := &pod.Spec.Containers[0]
+	c.Ports = []corev1.ContainerPort{{Name: "http", ContainerPort: 8080}}
+	c.LivenessProbe = &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: get("/healthz", intstr.FromString("http"))}}
+	c.ReadinessProbe = &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: get("/healthz", intstr.FromInt32(8080))}}
+	c.StartupProbe = &corev1.Probe{ProbeHandler: corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(8080)}}}
+	c.Lifecycle = &corev1.Lifecycle{PreStop: &corev1.LifecycleHandler{HTTPGet: get("drain?wait=5", intstr.FromInt32(9090))}}
+	tls := get("/healthz", intstr.FromInt32(8443))
+	tls.Scheme = corev1.URISchemeHTTPS
+	pod.Spec.Containers = append(pod.Spec.Containers, corev1.Container{Name: "other", Image: "x",
+		LivenessProbe:  &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: tls}},
+		ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: get("/", intstr.FromString("undefined"))}}})
+
+	mutated, resp := mutate(t, i, "team-a", pod)
+	if !resp.Allowed {
+		t.Fatalf("denied: %s", resp.Result.Message)
+	}
+	if got := envOf(&mutated.Spec.Containers[0])["KAP_A2A_DEEP_RESEARCH_URL"]; got != ProxyURL+"/a2a/deep-research" {
+		t.Errorf("KAP_A2A_DEEP_RESEARCH_URL = %q", got)
+	}
+	want := `[{"port":8080,"path":"/healthz"},{"port":9090,"path":"/drain?wait=5"}]`
+	if got := envOf(&mutated.Spec.InitContainers[1])["KAP_PROBES"]; got != want {
+		t.Errorf("KAP_PROBES = %s, want %s", got, want)
+	}
+	// The sidecar's own probes are not relayed to the agent.
+	again, _ := mutate(t, i, "team-a", mutated)
+	if got := envOf(&again.Spec.InitContainers[1])["KAP_PROBES"]; got != want {
+		t.Errorf("KAP_PROBES after a second injection = %s", got)
+	}
 }

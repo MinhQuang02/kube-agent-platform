@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -38,9 +39,20 @@ const (
 // TokenRequestBody is the body of an identity token request.
 type TokenRequestBody struct {
 	// ToolServer names the ToolServer the token is presented to.
-	ToolServer string `json:"toolServer"`
+	ToolServer string `json:"toolServer,omitempty"`
+	// Agent is the agent the token is presented to, instead of a tool server.
+	Agent *AgentName `json:"agent,omitempty"`
 	// Run is the run of the request, if it belongs to one.
 	Run string `json:"run,omitempty"`
+	// Delegation describes the chain of agent calls that a call to an agent
+	// belongs to.
+	Delegation *identity.Delegation `json:"delegation,omitempty"`
+}
+
+// AgentName identifies an agent.
+type AgentName struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
 }
 
 // TokenResponseBody is the body of an identity token response.
@@ -152,7 +164,8 @@ func (k *IdentityKeys) read(ctx context.Context) (*identity.Signer, []byte, erro
 }
 
 // TokensHandler issues identity tokens to sidecars, for the tool servers that
-// their agent is granted and that receive identity tokens.
+// their agent is granted and that receive identity tokens, and for calls to the
+// agents that their agent is granted and that admit it.
 type TokensHandler struct {
 	Auth   Authenticator
 	Pods   *PodVerifier
@@ -182,8 +195,8 @@ func (h *TokensHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid token request: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if body.ToolServer == "" || len(body.Run) > maxRunIDLength {
-		http.Error(w, fmt.Sprintf("invalid token request: a tool server and a run ID of at most %d characters are required", maxRunIDLength), http.StatusBadRequest)
+	if (body.ToolServer == "") == (body.Agent == nil) || len(body.Run) > maxRunIDLength {
+		http.Error(w, fmt.Sprintf("invalid token request: either a tool server or an agent, and a run ID of at most %d characters are required", maxRunIDLength), http.StatusBadRequest)
 		return
 	}
 	ctx := r.Context()
@@ -192,26 +205,16 @@ func (h *TokensHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the agent could not be read", http.StatusServiceUnavailable)
 		return
 	}
-	granted := false
-	for _, t := range agent.Spec.Tools {
-		granted = granted || t.Server == body.ToolServer
+	var audience string
+	var refused *refusal
+	if body.Agent != nil {
+		audience, refused = h.agentAudience(ctx, agent, body.Agent, body.Delegation)
+	} else {
+		body.Delegation = nil
+		audience, refused = h.toolServerAudience(ctx, agent, body.ToolServer)
 	}
-	if !granted {
-		http.Error(w, fmt.Sprintf("tool server %q is not granted to the agent", body.ToolServer), http.StatusForbidden)
-		return
-	}
-	ts := &kapv1alpha1.ToolServer{}
-	err := h.Reader.Get(ctx, types.NamespacedName{Namespace: caller.Namespace, Name: body.ToolServer}, ts)
-	if apierrors.IsNotFound(err) {
-		http.Error(w, fmt.Sprintf("tool server %q does not exist", body.ToolServer), http.StatusNotFound)
-		return
-	}
-	if err != nil {
-		http.Error(w, "the tool server could not be read", http.StatusServiceUnavailable)
-		return
-	}
-	if ts.Spec.IdentityToken == nil {
-		http.Error(w, fmt.Sprintf("tool server %q does not receive identity tokens", body.ToolServer), http.StatusBadRequest)
+	if refused != nil {
+		http.Error(w, refused.message, refused.status)
 		return
 	}
 	signer, err := h.Keys.Signer(ctx)
@@ -230,7 +233,7 @@ func (h *TokensHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token, err := signer.Sign(&identity.Claims{
 		Issuer:    h.Issuer,
 		Subject:   identity.Subject(caller.Namespace, agentName),
-		Audience:  []string{ts.Spec.IdentityTokenAudience()},
+		Audience:  []string{audience},
 		IssuedAt:  now.Unix(),
 		NotBefore: now.Unix(),
 		Expiry:    expiry.Unix(),
@@ -241,6 +244,7 @@ func (h *TokensHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ServiceAccount: caller.ServiceAccount,
 			Pod:            identity.Pod{Name: caller.PodName, UID: caller.PodUID},
 			Run:            body.Run,
+			Delegation:     body.Delegation,
 		},
 	})
 	if err != nil {
@@ -250,6 +254,63 @@ func (h *TokensHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(TokenResponseBody{Token: token, ExpiresAt: time.Unix(expiry.Unix(), 0).UTC()})
+}
+
+// refusal is the answer to a token request that is not granted.
+type refusal struct {
+	status  int
+	message string
+}
+
+func refuse(status int, format string, args ...any) (string, *refusal) {
+	return "", &refusal{status, fmt.Sprintf(format, args...)}
+}
+
+// toolServerAudience returns the audience of the tokens for a tool server.
+func (h *TokensHandler) toolServerAudience(ctx context.Context, agent *kapv1alpha1.Agent, name string) (string, *refusal) {
+	if !slices.ContainsFunc(agent.Spec.Tools, func(t kapv1alpha1.ToolAccess) bool { return t.Server == name }) {
+		return refuse(http.StatusForbidden, "tool server %q is not granted to the agent", name)
+	}
+	ts := &kapv1alpha1.ToolServer{}
+	switch err := h.Reader.Get(ctx, types.NamespacedName{Namespace: agent.Namespace, Name: name}, ts); {
+	case apierrors.IsNotFound(err):
+		return refuse(http.StatusNotFound, "tool server %q does not exist", name)
+	case err != nil:
+		return refuse(http.StatusServiceUnavailable, "the tool server could not be read")
+	case ts.Spec.IdentityToken == nil:
+		return refuse(http.StatusBadRequest, "tool server %q does not receive identity tokens", name)
+	}
+	return ts.Spec.IdentityTokenAudience(), nil
+}
+
+// agentAudience returns the audience of the tokens for calls to an agent.
+func (h *TokensHandler) agentAudience(ctx context.Context, agent *kapv1alpha1.Agent, callee *AgentName, d *identity.Delegation) (string, *refusal) {
+	granted := slices.ContainsFunc(agent.Spec.Agents, func(a kapv1alpha1.AgentAccess) bool {
+		return a.Agent == callee.Name && a.NamespaceOr(agent.Namespace) == callee.Namespace
+	})
+	if !granted {
+		return refuse(http.StatusForbidden, "agent %s/%s is not granted to the agent", callee.Namespace, callee.Name)
+	}
+	depth := kapv1alpha1.DefaultMaxDelegationDepth
+	if l := agent.Spec.Limits; l != nil && l.MaxDelegationDepth != nil {
+		depth = int(*l.MaxDelegationDepth)
+	}
+	if d == nil || d.Depth < 1 || d.Depth > depth {
+		return refuse(http.StatusForbidden, "the chain of delegation must have between 1 and %d calls", depth)
+	}
+	if r := d.Root; r != nil && (len(r.Namespace) > 63 || len(r.Agent) > 253 || len(r.Run) > maxRunIDLength) {
+		return refuse(http.StatusBadRequest, "the root run is not valid")
+	}
+	peer := &kapv1alpha1.Agent{}
+	err := h.Reader.Get(ctx, types.NamespacedName{Namespace: callee.Namespace, Name: callee.Name}, peer)
+	if client.IgnoreNotFound(err) != nil {
+		return refuse(http.StatusServiceUnavailable, "the called agent could not be read")
+	}
+	// Whether an agent of another namespace exists is not disclosed.
+	if err != nil || !peer.Spec.A2A.Admits(peer.Namespace, agent.Namespace, agent.Name) {
+		return refuse(http.StatusForbidden, "agent %s/%s does not exist or does not admit calls from the agent", callee.Namespace, callee.Name)
+	}
+	return identity.Subject(callee.Namespace, callee.Name), nil
 }
 
 // IssuerHandler publishes the issuer's OpenID Connect discovery document and

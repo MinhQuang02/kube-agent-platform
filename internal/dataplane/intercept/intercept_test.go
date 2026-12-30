@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -389,5 +390,39 @@ func TestInboundRefusesReservedPorts(t *testing.T) {
 	}
 	if called {
 		t.Error("handler created for a reserved port")
+	}
+}
+
+func TestInboundRefusesOpaqueConnections(t *testing.T) {
+	raw := serverFirst(t)
+	var relay atomic.Bool
+	in := &Inbound{
+		Handler: func(*url.URL) http.Handler { return http.NotFoundHandler() },
+		Destination: func(net.Conn) (netip.AddrPort, error) {
+			return netip.AddrPortFrom(netip.MustParseAddr("10.0.0.5"), netip.MustParseAddrPort(raw).Port()), nil
+		},
+		RelayOpaque:     relay.Load,
+		ProtocolTimeout: 50 * time.Millisecond,
+	}
+	l := listen(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = in.Serve(ctx, l) }()
+	read := func() error {
+		c, err := net.Dial("tcp", l.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_, err = c.Read(make([]byte, 1))
+		return err
+	}
+	if err := read(); err == nil {
+		t.Error("an opaque connection was relayed")
+	}
+	relay.Store(true)
+	if err := read(); err != nil {
+		t.Errorf("an accepted connection was not relayed: %v", err)
 	}
 }

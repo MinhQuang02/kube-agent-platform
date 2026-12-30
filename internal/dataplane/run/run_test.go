@@ -48,11 +48,11 @@ func TestLimitsFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Limits{MaxSteps: 10, MaxToolCalls: 5, MaxTokens: 1000, MaxCost: money.MustParse("1.50"), MaxDuration: time.Minute, MaxIdenticalToolCalls: 3}
+	want := Limits{MaxSteps: 10, MaxToolCalls: 5, MaxTokens: 1000, MaxCost: money.MustParse("1.50"), MaxDuration: time.Minute, MaxIdenticalToolCalls: 3, MaxDelegationDepth: 8}
 	if l != want {
 		t.Errorf("LimitsFrom() = %+v, want %+v", l, want)
 	}
-	if l, err := LimitsFrom(nil); err != nil || l != (Limits{}) {
+	if l, err := LimitsFrom(nil); err != nil || l != (Limits{MaxDelegationDepth: 8}) {
 		t.Errorf("LimitsFrom(nil) = %+v, %v", l, err)
 	}
 	if _, err := LimitsFrom(&kapv1alpha1.RunLimits{MaxCost: ptr.To(kapv1alpha1.Money("x"))}); err == nil {
@@ -247,5 +247,32 @@ func TestObserveCountsRequests(t *testing.T) {
 	u, ok := tr.End("r1")
 	if !ok || u.Requests != 2 || u.Steps != 0 {
 		t.Errorf("usage = %+v, %v", u, ok)
+	}
+}
+
+func TestAdmitAgentCall(t *testing.T) {
+	tr := NewTracker(Limits{MaxSteps: 4, MaxIdenticalToolCalls: 2, MaxDelegationDepth: 3})
+	r := tr.Run("r")
+	message := func(text string) map[string]any { return map[string]any{"parts": []any{map[string]any{"text": text}}} }
+	for range 2 {
+		if err := tr.AdmitAgentCall(r, "team-b/researcher", message("hi"), 3); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantLimit(t, tr.AdmitAgentCall(r, "team-b/researcher", message("hi"), 3), LimitIdenticalToolCalls)
+	wantLimit(t, tr.AdmitAgentCall(r, "team-b/researcher", message("ho"), 4), LimitDelegationDepth)
+	if err := tr.AdmitAgentCall(r, "team-b/writer", message("hi"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.AdmitAgentCall(r, "team-b/researcher", message("ho"), 1); err != nil {
+		t.Fatal(err)
+	}
+	wantLimit(t, tr.AdmitAgentCall(r, "team-b/researcher", message("again"), 1), LimitSteps)
+	if u := tr.Usage(r); u.Steps != 4 || u.ToolCalls != 0 || u.Kept {
+		t.Errorf("usage = %+v", u)
+	}
+	tr.Keep("r")
+	if u, ok := tr.End("r"); !ok || !u.Kept {
+		t.Errorf("usage of a kept run = %+v", u)
 	}
 }

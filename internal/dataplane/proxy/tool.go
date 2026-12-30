@@ -123,7 +123,7 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 	rn := p.tracker.Run(ref.id)
 	d := policy.Authorize(s.Capabilities, s.Policies, policy.Input{
 		Agent: s.Agent,
-		Run:   p.tracker.Snapshot(rn),
+		Run:   p.runState(rn),
 		Request: policy.Request{
 			Operation: kapv1alpha1.OperationToolCall,
 			Server:    name,

@@ -186,6 +186,10 @@ How a run is identified depends on the agent's mode:
 | `Task`, `Scheduled` | The pod UID: each pod executes exactly one run | No |
 | `Service` | A run ID created by the sidecar for each inbound request and propagated to outbound calls through W3C `traceparent` and `baggage` headers | No, if the agent propagates trace context (as OpenTelemetry instrumentation does) or handles one request at a time |
 
+A call from another agent also starts a run, which is linked to the run that
+made the call, and which continues until the A2A task that it created is
+finished. See [ADR 0021](adr/0021-agent-to-agent-calls.md).
+
 Agents that manage runs themselves can set the run ID explicitly with the
 `X-Kap-Run-Id` request header or the `kap.run.id` baggage member. Requests of a
 service agent that cannot be attributed to a run form a run of their own.

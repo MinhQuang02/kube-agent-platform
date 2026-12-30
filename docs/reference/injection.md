@@ -54,8 +54,9 @@ Every other container receives these variables unless it defines them itself:
 | `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` | The proxy endpoint of the first `Anthropic` provider in `spec.models`, and a placeholder key |
 | `KAP_LLM_<PROVIDER>_URL` | The proxy endpoint of each granted ModelProvider |
 | `KAP_MCP_<SERVER>_URL` | The proxy endpoint of each granted ToolServer |
+| `KAP_A2A_<AGENT>_URL` | The proxy endpoint of each granted agent, which is the base URL for A2A clients |
 
-Provider and server names are upper-cased and characters other than letters and
+Provider, server and agent names are upper-cased and characters other than letters and
 digits are replaced with underscores, so the ToolServer `jira-cloud` is reached
 at `$KAP_MCP_JIRA_CLOUD_URL`. The placeholder API keys satisfy SDKs that require
 a key; the sidecar replaces any key sent by the agent with the provider's

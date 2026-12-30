@@ -42,7 +42,9 @@ a token issued by the platform server ([ADR 0018](0018-agent-identity-tokens.md)
 with the callee as its audience. The callee's sidecar verifies it, removes it
 from the request and tells the agent who calls in the `X-Kap-Caller` header,
 which it removes from any other request. The token names the caller's run, the
-run at the root of the delegation and its depth. With
+run at the root of the delegation and its depth. Tokens issued for tool servers
+lack this information and are not accepted, because the owner of a tool server
+chooses the audience of its tokens. With
 `spec.a2a.agentsOnly`, the callee's sidecar rejects requests without a valid
 token of an admitted agent.
 
@@ -50,7 +52,11 @@ token of an admitted agent.
 ID, limits and budget. The run records its parent run, the root run and its
 depth, taken from the verified token only. Policies can refer to them as
 `run.depth` and `run.caller`, so an agent can be allowed fewer actions when it
-acts for another agent than when it acts for a user.
+acts for another agent than when it acts for a user. An agent that does not
+propagate its run ID can make requests that belong to any of the runs it works
+on. Such a request is evaluated with the longest chain among them: a loop across
+agents always has several runs of an agent in progress, and would otherwise
+reset its own depth.
 
 **Delegation is bounded by default.** A call that would start a run deeper than
 `spec.limits.maxDelegationDepth` of the caller is denied. The limit is 8 unless
@@ -61,8 +67,10 @@ agent.
 
 **Runs follow A2A tasks.** An A2A agent may answer a message with a task that it
 continues in the background. The callee's sidecar keeps the run open until a
-response reports a final state of the task, and attributes later messages of
-the task to the same run.
+response reports a final state of the task. Later messages of the task belong to
+the same run if the same run of the caller sent them. A message of another run
+starts a new run, because a run has one parent and the request behind the
+message is a different one.
 
 ## Consequences
 

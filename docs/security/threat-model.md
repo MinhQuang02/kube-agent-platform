@@ -62,11 +62,14 @@ flowchart LR
 | Steals provider or tool credentials | Agents never receive credentials: the sidecar adds them to forwarded requests. The token with which the sidecar authenticates to the server is mounted only into the sidecar, and the server answers only the pod's own sidecar |
 | Impersonates another agent toward the server | The server identifies sidecars by their projected service account token and the pod it names, and sets the agent of every report from that identity |
 | Impersonates another agent toward a tool server | Identity tokens are signed by the server, which sets their claims from the sidecar's verified identity and issues them only for tool servers granted to the agent; a token's audience is one tool server, and it expires after five minutes |
+| Impersonates another agent toward an agent, or claims to act for a user | Calls to agents carry an identity token with the called agent as its audience, issued only if the caller is granted the agent and admitted by it; the sidecar of the called agent verifies it and passes the caller on in a header that it removes from every other request |
+| Has another agent do what it may not do itself | The called agent's run records the caller and the depth of the delegation, which policies of the called agent can restrict; `spec.a2a` admits callers explicitly across namespaces |
+| Hides the chain of delegation, for example by naming a new run | The depth is taken from verified tokens; a request that cannot be attributed to a run gets the longest chain among the runs in progress |
 | Approves its own held tool calls | Deciding requires `update` on `approvals/approval`, which the platform does not grant to agents' service accounts, and the server rejects decisions by the service account of the agent's pods |
 | Executes an approved call more than once, or with other arguments | An approval belongs to the call's agent, run, tool and canonical arguments, and allows one execution: the sidecar marks it used before forwarding the call |
 | Floods reviewers with approval requests | Retries of a pending call join its approval, and a denial answers retries of the call until it expires; run limits bound the tool calls of a run |
 | Uses its grants in ways it never did, for example after a prompt injection | Anomaly detection reports first uses of models, tools and hosts, and runs far above the agent's usual totals; it does not block them, so grants should stay narrow |
-| Exhausts budgets or loops | Run limits on steps, tool calls, tokens, cost and duration; loop detection; budgets enforced with leases |
+| Exhausts budgets or loops, alone or by agents that call each other | Chains of agent calls are limited to 8 unless declared otherwise; run limits on steps, tool calls, tokens, cost and duration; loop detection; budgets enforced with leases |
 | Runs as the sidecar's user to evade redirection | The webhook rejects containers that declare the user; the sidecar detects sockets of its user outside itself, locks the pod down and has the agent quarantined |
 | Keeps acting during an incident | Run stop, suspend and quarantine; quarantine adds a NetworkPolicy that isolates the pod independently of the sidecar |
 | Executes unexpected programs or reads credential files | Recorded as runtime events with Tetragon, attributed to runs |
@@ -89,6 +92,14 @@ flowchart LR
 | The server is unavailable | Sidecars keep enforcing the last configuration; budget leases bound the spending that proceeds without the server |
 
 ## Residual risks
+
+- **Delegation outside the platform.** Agents that reach each other as egress to
+  a host name, instead of through `spec.agents`, are not recognized as agents:
+  the called agent treats the caller like a user, and the chain starts anew. Set
+  `spec.a2a.agentsOnly` on agents that only other agents should call, and do not
+  allow their hosts in `spec.egress`. An agent that neither propagates the run ID
+  nor answers with a task, and calls other agents after it answered, also starts
+  a new chain.
 
 - **DNS as a channel.** Pods resolve names through the cluster's resolvers,
   which forward queries to upstream servers. A compromised agent can encode

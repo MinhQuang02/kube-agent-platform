@@ -22,6 +22,7 @@ type Kind string
 const (
 	KindModelCall Kind = "ModelCall"
 	KindToolCall  Kind = "ToolCall"
+	KindAgentCall Kind = "AgentCall"
 	KindEgress    Kind = "Egress"
 	KindRunEnded  Kind = "RunEnded"
 
@@ -93,6 +94,9 @@ type Step struct {
 	// TraceParent is the W3C trace context of the inbound request that
 	// started the run, so that the run's spans join the caller's trace.
 	TraceParent string `json:"traceParent,omitempty"`
+	// Origin identifies the call of another agent that started the run, if one
+	// did.
+	Origin *Origin `json:"origin,omitempty"`
 
 	// Model calls.
 	Provider string `json:"provider,omitempty"`
@@ -108,6 +112,20 @@ type Step struct {
 	// Approval records the approval of a tool call that a RequireApproval
 	// rule held.
 	Approval *Approval `json:"approval,omitempty"`
+
+	// Agent calls. Peer is the called agent, as <namespace>/<name>, and Method
+	// the A2A method.
+	Peer   string `json:"peer,omitempty"`
+	Method string `json:"method,omitempty"`
+	// TaskID and ContextID identify the task and the context of the message,
+	// and TaskState is the last state of the task that the response reported,
+	// as named by A2A 0.3, such as completed or input-required.
+	TaskID    string `json:"taskID,omitempty"`
+	ContextID string `json:"contextID,omitempty"`
+	TaskState string `json:"taskState,omitempty"`
+	// PeerRun is the run of the called agent that handled the message, as
+	// reported by its sidecar.
+	PeerRun string `json:"peerRun,omitempty"`
 
 	// Egress and network connections. Host is the destination address of
 	// network connections.
@@ -131,6 +149,23 @@ type Step struct {
 
 	// RunUsage summarizes a finished run in RunEnded steps.
 	RunUsage *RunUsage `json:"runUsage,omitempty"`
+}
+
+// RunRef identifies a run of an agent.
+type RunRef struct {
+	Namespace string `json:"namespace"`
+	Agent     string `json:"agent"`
+	Run       string `json:"run"`
+}
+
+// Origin identifies the call of an agent that started a run of another agent.
+type Origin struct {
+	// Parent is the run that made the call.
+	Parent RunRef `json:"parent"`
+	// Root is the run at the start of the chain of calls.
+	Root RunRef `json:"root"`
+	// Depth is the number of calls in the chain.
+	Depth int `json:"depth"`
 }
 
 // Approval is the approval of a held tool call.
@@ -209,6 +244,11 @@ func (l LogSink) Emit(s Step) {
 		attrs = append(attrs, slog.String("provider", s.Provider), slog.String("model", s.Model))
 	case KindToolCall:
 		attrs = append(attrs, slog.String("server", s.Server), slog.String("tool", s.Tool))
+	case KindAgentCall:
+		attrs = append(attrs, slog.String("peer", s.Peer), slog.String("method", s.Method))
+		if s.TaskID != "" {
+			attrs = append(attrs, slog.String("task", s.TaskID), slog.String("taskState", s.TaskState))
+		}
 	case KindEgress:
 		attrs = append(attrs, slog.String("host", s.Host), slog.Int("port", s.Port))
 	case KindRunEnded:
@@ -251,14 +291,16 @@ type RuntimeEvent struct {
 	Operation   string  `json:"operation,omitempty"`
 }
 
-// Target describes what a step acted on: a model, a tool, a host and port, a
-// program or a file. It is empty for steps without a target.
+// Target describes what a step acted on: a model, a tool, an agent, a host and
+// port, a program or a file. It is empty for steps without a target.
 func (s *Step) Target() string {
 	switch s.Kind {
 	case KindModelCall:
 		return s.Provider + "/" + s.Model
 	case KindToolCall:
 		return s.Server + "/" + s.Tool
+	case KindAgentCall:
+		return s.Peer
 	case KindEgress, KindNetworkConnect:
 		if s.Port != 0 {
 			return net.JoinHostPort(s.Host, strconv.Itoa(s.Port))

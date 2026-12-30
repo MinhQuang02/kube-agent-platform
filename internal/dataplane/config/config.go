@@ -21,6 +21,11 @@ import (
 // not send it would let the calls of RequireApproval rules through.
 const FeatureApprovals = "approvals"
 
+// FeatureA2A names the ability to govern calls to other agents. A sidecar that
+// does not send it would take rules that match agents for rules that match
+// every request.
+const FeatureA2A = "a2a"
+
 // Bundle carries the resources that determine an agent's configuration. It is
 // the unit distributed to sidecars and can also be loaded from a file.
 type Bundle struct {
@@ -31,6 +36,10 @@ type Bundle struct {
 	Policies    []kapv1alpha1.AgentPolicy   `json:"policies,omitempty"`
 	Providers   []kapv1alpha1.ModelProvider `json:"providers,omitempty"`
 	ToolServers []kapv1alpha1.ToolServer    `json:"toolServers,omitempty"`
+
+	// Peers lists the agents that the agent may call: those that its spec
+	// grants and that admit it.
+	Peers []PeerRef `json:"peers,omitempty"`
 
 	// Credentials maps "<secret name>/<key>" to the referenced secret value.
 	Credentials map[string]string `json:"credentials,omitempty"`
@@ -47,6 +56,14 @@ type BudgetRef struct {
 	Name string `json:"name"`
 	// Enforce blocks model calls once the budget is exhausted.
 	Enforce bool `json:"enforce,omitempty"`
+}
+
+// PeerRef identifies an agent that the agent may call.
+type PeerRef struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	// URL is the base URL of the agent's A2A server.
+	URL string `json:"url"`
 }
 
 // CredentialKey returns the key of a secret reference in Bundle.Credentials.
@@ -78,15 +95,30 @@ type ToolServer struct {
 	IdentityHeader string
 }
 
+// Peer is another agent prepared for proxying.
+type Peer struct {
+	Ref policy.AgentRef
+	// URL is the base URL of the agent's A2A server, or nil if the agent does
+	// not exist, serves no A2A at a valid URL or does not admit calls of this
+	// agent.
+	URL *url.URL
+}
+
 // Snapshot is the immutable configuration enforced by the data plane.
 type Snapshot struct {
-	Version        string
-	Agent          policy.Agent
-	Capabilities   *policy.Capabilities
-	Policies       []*policy.CompiledPolicy
-	Limits         run.Limits
-	Providers      map[string]*Provider
-	ToolServers    map[string]*ToolServer
+	Version      string
+	Agent        policy.Agent
+	Capabilities *policy.Capabilities
+	Policies     []*policy.CompiledPolicy
+	Limits       run.Limits
+	Providers    map[string]*Provider
+	ToolServers  map[string]*ToolServer
+	// Peers maps the names of the agents granted by the agent's spec to the
+	// agents.
+	Peers map[string]*Peer
+	// A2A describes how other agents may call the agent. It is nil if they may
+	// not.
+	A2A            *kapv1alpha1.A2ASpec
 	PayloadCapture kapv1alpha1.PayloadCaptureMode
 	Suspended      bool
 	Quarantined    bool
@@ -117,6 +149,8 @@ func Build(compiler *policy.Compiler, b *Bundle) (*Snapshot, error) {
 		Limits:         limits,
 		Providers:      map[string]*Provider{},
 		ToolServers:    map[string]*ToolServer{},
+		Peers:          map[string]*Peer{},
+		A2A:            agent.Spec.A2A,
 		PayloadCapture: kapv1alpha1.PayloadCaptureMetadata,
 		Suspended:      agent.Spec.Suspend,
 		Quarantined:    agent.Spec.Quarantine != nil,
@@ -157,6 +191,21 @@ func Build(compiler *policy.Compiler, b *Bundle) (*Snapshot, error) {
 			continue
 		}
 		s.ToolServers[ts.Name] = ts
+	}
+	for i := range agent.Spec.Agents {
+		a := &agent.Spec.Agents[i]
+		s.Peers[a.Agent] = &Peer{Ref: policy.AgentRef{Namespace: a.NamespaceOr(agent.Namespace), Name: a.Agent}}
+	}
+	for _, ref := range b.Peers {
+		peer := s.Peers[ref.Name]
+		if peer == nil || peer.Ref.Namespace != ref.Namespace {
+			continue
+		}
+		// The owner of the called agent declares the URL, and must not be able to
+		// make the configuration of the calling agent invalid.
+		if u, err := parseBaseURL(ref.URL); err == nil {
+			peer.URL = u
+		}
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)

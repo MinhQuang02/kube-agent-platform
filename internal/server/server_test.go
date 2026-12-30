@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -462,5 +463,78 @@ func TestBearerPrefix(t *testing.T) {
 	h.ServeHTTP(w, req)
 	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "unauthenticated") {
 		t.Errorf("non-bearer authorization: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestBundleListsAdmittingAgents(t *testing.T) {
+	ctx := context.Background()
+	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objects()...).Build()
+	agent := &kapv1alpha1.Agent{}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent); err != nil {
+		t.Fatal(err)
+	}
+	agent.Spec.Agents = []kapv1alpha1.AgentAccess{
+		{Agent: "local"}, {Agent: "remote", Namespace: "team-x"}, {Agent: "closed", Namespace: "team-x"}, {Agent: "silent"}, {Agent: "missing"},
+	}
+	if err := c.Update(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []struct {
+		namespace, name string
+		a2a             *kapv1alpha1.A2ASpec
+	}{
+		{"team-a", "local", &kapv1alpha1.A2ASpec{URL: "http://local"}},
+		{"team-x", "remote", &kapv1alpha1.A2ASpec{URL: "http://remote", Callers: []kapv1alpha1.A2ACaller{{Namespace: "team-a", Agent: "triage"}}}},
+		{"team-x", "closed", &kapv1alpha1.A2ASpec{URL: "http://closed"}},
+		{"team-a", "silent", nil},
+	} {
+		if err := c.Create(ctx, &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: a.name, Namespace: a.namespace}, Spec: kapv1alpha1.AgentSpec{A2A: a.a2a}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bundle, err := (&BundleBuilder{Reader: c, Secrets: c}).Build(ctx, "team-a", "triage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []config.PeerRef{{Namespace: "team-a", Name: "local", URL: "http://local"}, {Namespace: "team-x", Name: "remote", URL: "http://remote"}}
+	if !slices.Equal(bundle.Peers, want) {
+		t.Errorf("peers = %+v, want %+v", bundle.Peers, want)
+	}
+}
+
+func TestConfigHandlerDropsAgentRulesForOldSidecars(t *testing.T) {
+	h, c := newHandler(t)
+	p := &kapv1alpha1.AgentPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "delegation", Namespace: "team-a"},
+		Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{
+			{Name: "no-admin", Action: kapv1alpha1.RuleActionDeny, Match: kapv1alpha1.RuleMatch{Agents: []string{"team-b/admin"}}},
+			{Name: "no-shell", Action: kapv1alpha1.RuleActionDeny, Match: kapv1alpha1.RuleMatch{Tools: []string{"shell/*"}}},
+		}},
+	}
+	if err := c.Create(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	rules := func(query string) (names []string, version string) {
+		t.Helper()
+		var b config.Bundle
+		if err := json.Unmarshal(get(h, "agent", query).Body.Bytes(), &b); err != nil {
+			t.Fatal(err)
+		}
+		for i := range b.Policies {
+			if b.Policies[i].Name == "delegation" {
+				for _, r := range b.Policies[i].Spec.Rules {
+					names = append(names, r.Name)
+				}
+			}
+		}
+		return names, b.Version
+	}
+	current, version := rules("?features=" + config.FeatureApprovals + "," + config.FeatureA2A)
+	if len(current) != 2 {
+		t.Errorf("rules for a current sidecar = %v", current)
+	}
+	old, oldVersion := rules("?features=" + config.FeatureApprovals)
+	if len(old) != 1 || old[0] != "no-shell" || oldVersion == version {
+		t.Errorf("rules for an old sidecar = %v, versions %s and %s", old, version, oldVersion)
 	}
 }
