@@ -86,7 +86,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Guardrails on messages, on the calling agent and on the depth of delegation
 - [x] Runs linked to the run that called them and to the root of the chain, with run trees in the API, `kubectl kap` and the console
 - [x] Agent calls in access graphs, anomalies, metrics, traces and the audit log
-- [ ] Release v0.4.0
+- [x] Release v0.4.0
 
 ## Later
 
