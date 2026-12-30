@@ -146,6 +146,11 @@ them.
 The requests of the HTTP probes and lifecycle hooks that the pod's containers
 declare are relayed without a run.
 
+If the agent does not accept connections, for example because its container has
+stopped while the pod terminates, requests are answered with `502` and the
+connection is closed, so that clients with persistent connections reach another
+pod with their next request.
+
 When the inbound request that starts a run carries a valid W3C `traceparent`
 header, the sidecar records it in the `traceParent` field of every step of the
 run, so that the run's spans join the caller's trace; see the

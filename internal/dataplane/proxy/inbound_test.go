@@ -263,7 +263,8 @@ func TestInboundAgentUnreachable(t *testing.T) {
 	agent := httptest.NewServer(http.NotFoundHandler())
 	agent.Close()
 	target, _ := url.Parse(agent.URL)
-	if w := serve(p.Inbound(target), http.MethodGet, "/", "", nil); w.Code != http.StatusBadGateway {
-		t.Errorf("status = %d", w.Code)
+	w := serve(p.Inbound(target), http.MethodGet, "/", "", nil)
+	if w.Code != http.StatusBadGateway || w.Header().Get("Connection") != "close" {
+		t.Errorf("status = %d, headers = %v", w.Code, w.Header())
 	}
 }
