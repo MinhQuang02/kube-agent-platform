@@ -108,7 +108,9 @@ runs that loop or grow beyond their expected size.
 2. Read a denied run's timeline with `kubectl kap runs show RUN_ID`: repeated
    identical tool calls indicate a loop, many model calls a task larger than
    the limits allow.
-3. Fix the agent, or raise the limits in the Agent's `spec.limits` if the runs
+3. Denials by `maxDelegationDepth` mean that agents call each other in a long
+   chain or a loop; `kubectl kap runs tree RUN_ID` shows the chain.
+4. Fix the agent, or raise the limits in the Agent's `spec.limits` if the runs
    are legitimate.
 
 ### KapAgentDenialRateHigh

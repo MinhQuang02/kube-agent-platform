@@ -42,6 +42,7 @@ ends; every step is a child span:
 | Run | `invoke_agent <agent>` | `SERVER` for service agents, `INTERNAL` otherwise | `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name`, `gen_ai.agent.id` (`<namespace>/<agent>`), `kap.run.steps`, `kap.run.tool_calls`, `kap.run.tokens`, `kap.cost.usd` |
 | Model call | `chat <model>`, `embeddings <model>` or `text_completion <model>` | `CLIENT` | `gen_ai.operation.name`, `gen_ai.provider.name` (the ModelProvider's name), `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `kap.cost.usd`, `http.response.status_code` |
 | Tool call | `execute_tool <tool>` | `INTERNAL` | `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.type=extension`, `mcp.method.name=tools/call`, `kap.tool_server.name` |
+| Call to another agent | `invoke_agent <agent>` | `CLIENT` | `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name` and `gen_ai.agent.id` of the called agent, `kap.a2a.method`, `kap.a2a.task.id`, `kap.a2a.context.id`, `kap.a2a.task.state`, `kap.a2a.run.id` |
 | Egress connection | `connect <host>` | `CLIENT` | `server.address`, `server.port`, `network.transport=tcp` |
 | Process execution | `exec <program>` | `INTERNAL` | `process.executable.path`, `process.pid`, `process.user.id`, `process.working_directory`, `k8s.container.name` |
 | Network connection | `connect <address>:<port>` | `CLIENT` | `server.address`, `server.port`, `network.transport=tcp`, and the process attributes |
@@ -57,12 +58,17 @@ Every step span also carries `kap.run.id`, `kap.step.id`, `k8s.pod.name` and
 set to the agent's name and `service.namespace` and `k8s.namespace.name` set to
 its namespace.
 
+The run spans of runs that a call of another agent started carry
+`kap.run.depth`, `kap.run.parent.id`, `kap.run.parent.agent`, `kap.run.root.id`
+and `kap.run.root.agent`.
+
 A denied request has the span status `ERROR` with the reason as description,
 `error.type=kap.denied`, and the attributes `kap.decision.source`,
 `kap.decision.reason` and, where they apply, `kap.policy.name`,
 `kap.policy.rule`, `kap.limit` and `kap.budget.name`. Upstream failures set
 `error.type` to the HTTP status code, and tool results that report an error
-set it to `tool_error`.
+set it to `tool_error`. A task that the called agent reports as failed or
+rejected sets it to `task_failed` or `task_rejected`.
 
 Tool calls held for approval carry `kap.approval.id`, `kap.approval.state`
 (the state when the call was answered), `kap.approval.wait_ms` and, once
@@ -83,6 +89,10 @@ for a batch that a sidecar sent twice, belong to the same trace.
 
 The agent receives the `traceparent` header unchanged, so an agent instrumented
 with OpenTelemetry continues the same trace with its own spans.
+
+When an agent calls another agent through the sidecar without a `traceparent`
+header of its own, the sidecar adds one, so the run of the called agent is a
+child of the call and a chain of calls between agents is one trace.
 
 ## Delivery
 

@@ -9,7 +9,7 @@ type AnomalyType string
 
 // Anomaly types.
 const (
-	// AnomalyNewAccess is the first use of a model, tool or host, or the
+	// AnomalyNewAccess is the first use of a model, tool, agent or host, or the
 	// first execution of a program or access to a file, by an agent within
 	// the baseline window.
 	AnomalyNewAccess AnomalyType = "NewAccess"
@@ -38,16 +38,17 @@ type Anomaly struct {
 
 // AnomalousAccess is the target of an access.
 type AnomalousAccess struct {
-	// Kind is Model, Tool, Host, Program or File.
+	// Kind is Model, Tool, Agent, Host, Program or File.
 	Kind string `json:"kind"`
-	// Target is provider/model, server/tool, the host name or a path.
+	// Target is provider/model, server/tool, namespace/name, the host name or
+	// a path.
 	Target string `json:"target"`
 }
 
 // AnomalousMetric compares a total of a run with the agent's recent runs.
 type AnomalousMetric struct {
 	// Name is the total: costMicros, tokens, modelCalls, toolCalls,
-	// egressConnections, denials or durationMs.
+	// agentCalls, egressConnections, denials or durationMs.
 	Name  string `json:"name"`
 	Value int64  `json:"value"`
 	// Threshold is the lowest value that is reported.

@@ -32,7 +32,11 @@ type Run struct {
 	StartedAt  time.Time  `json:"startedAt"`
 	LastStepAt time.Time  `json:"lastStepAt"`
 	EndedAt    *time.Time `json:"endedAt,omitempty"`
-	Summary    RunSummary `json:"summary"`
+	// Origin identifies the call of another agent that started the run, if one
+	// did: the run that made the call, the run at the start of the chain of
+	// calls and the number of calls in it.
+	Origin  *event.Origin `json:"origin,omitempty"`
+	Summary RunSummary    `json:"summary"`
 
 	// Steps are the recorded steps in the order they happened. They are
 	// included only when a run is read through its agent.
@@ -46,6 +50,7 @@ type RunSummary struct {
 	Steps             int64 `json:"steps"`
 	ModelCalls        int64 `json:"modelCalls"`
 	ToolCalls         int64 `json:"toolCalls"`
+	AgentCalls        int64 `json:"agentCalls"`
 	EgressConnections int64 `json:"egressConnections"`
 	Denials           int64 `json:"denials"`
 	InputTokens       int64 `json:"inputTokens"`

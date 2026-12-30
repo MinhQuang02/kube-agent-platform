@@ -13,17 +13,19 @@ import (
 const (
 	AccessModel = "Model"
 	AccessTool  = "Tool"
+	AccessAgent = "Agent"
 	AccessHost  = "Host"
 )
 
-// Access is the use of a model, tool or host by an agent over a period.
+// Access is the use of a model, tool, host or other agent by an agent over a
+// period.
 type Access struct {
 	Namespace string
 	Agent     string
-	// Kind is Model, Tool or Host.
+	// Kind is Model, Tool, Agent or Host.
 	Kind string
-	// Target is provider/model for models, server/tool for tools, and the
-	// host name for hosts.
+	// Target is provider/model for models, server/tool for tools,
+	// namespace/name for agents, and the host name for hosts.
 	Target string
 	// Allowed counts the allowed requests; Denied the requests denied by
 	// capabilities or policies.
@@ -34,25 +36,27 @@ type Access struct {
 }
 
 // accessSteps is a SQL subquery of the inserted steps that used, or were
-// refused the use of, a model, tool or host, and of those that executed a
+// refused the use of, a model, tool, agent or host, and of those that executed a
 // program or accessed a file.
 const accessSteps = `(
     SELECT namespace, agent, run_id, time, allowed,
-        CASE kind WHEN 'ModelCall' THEN 'Model' WHEN 'ToolCall' THEN 'Tool' WHEN 'ProcessExec' THEN 'Program'
+        CASE kind WHEN 'ModelCall' THEN 'Model' WHEN 'ToolCall' THEN 'Tool' WHEN 'AgentCall' THEN 'Agent' WHEN 'ProcessExec' THEN 'Program'
             WHEN 'FileAccess' THEN 'File' ELSE 'Host' END AS access_kind,
         CASE kind
             WHEN 'ModelCall' THEN (data->>'provider') || '/' || coalesce(data->>'model', '')
             WHEN 'ToolCall' THEN (data->>'server') || '/' || (data->>'tool')
+            WHEN 'AgentCall' THEN data->>'peer'
             WHEN 'ProcessExec' THEN data->'process'->>'binary'
             WHEN 'FileAccess' THEN data->>'path'
             ELSE data->>'host'
         END AS target
     FROM kap_inserted_steps
-    WHERE kind IN ('ModelCall', 'ToolCall', 'Egress', 'ProcessExec', 'FileAccess')
+    WHERE kind IN ('ModelCall', 'ToolCall', 'AgentCall', 'Egress', 'ProcessExec', 'FileAccess')
       AND (allowed OR data->'decision'->>'source' IN ('Capability', 'Policy'))
       AND CASE kind
             WHEN 'ModelCall' THEN coalesce(data->>'provider', '') <> ''
             WHEN 'ToolCall' THEN coalesce(data->>'server', '') <> '' AND coalesce(data->>'tool', '') <> ''
+            WHEN 'AgentCall' THEN coalesce(data->>'peer', '') <> ''
             WHEN 'ProcessExec' THEN coalesce(data->'process'->>'binary', '') <> ''
             WHEN 'FileAccess' THEN coalesce(data->>'path', '') <> ''
             ELSE coalesce(data->>'host', '') <> ''
@@ -77,15 +81,15 @@ ON CONFLICT (namespace, agent, kind, target, day) DO UPDATE SET
     last_allowed = greatest(a.last_allowed, EXCLUDED.last_allowed),
     last_denied  = greatest(a.last_denied, EXCLUDED.last_denied)`
 
-// AccessSince returns the use of models, tools and hosts since the start of
-// the UTC day of since: by the agents of all namespaces if namespace is
+// AccessSince returns the use of models, tools, agents and hosts since the
+// start of the UTC day of since: by the agents of all namespaces if namespace is
 // empty, and by one agent if agent is not. Results are ordered by namespace,
 // agent, kind and target.
 func (s *Store) AccessSince(ctx context.Context, namespace, agent string, since time.Time) ([]Access, error) {
 	rows, err := s.pool.Query(ctx, `SELECT namespace, agent, kind, target, sum(allowed), sum(denied),
 			max(last_allowed), max(last_denied)
 		FROM kap_access_daily
-		WHERE day >= $1::date AND kind IN ('Model', 'Tool', 'Host') AND ($2 = '' OR namespace = $2) AND ($3 = '' OR agent = $3)
+		WHERE day >= $1::date AND kind IN ('Model', 'Tool', 'Agent', 'Host') AND ($2 = '' OR namespace = $2) AND ($3 = '' OR agent = $3)
 		GROUP BY namespace, agent, kind, target
 		ORDER BY namespace, agent, kind, target`, since.UTC().Format(time.DateOnly), namespace, agent)
 	if err != nil {

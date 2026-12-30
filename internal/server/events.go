@@ -85,7 +85,7 @@ func (h *EventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for i := range steps {
 		s := &steps[i]
 		switch s.Kind {
-		case event.KindModelCall, event.KindToolCall, event.KindEgress, event.KindRunEnded:
+		case event.KindModelCall, event.KindToolCall, event.KindAgentCall, event.KindEgress, event.KindRunEnded:
 		default:
 			continue
 		}

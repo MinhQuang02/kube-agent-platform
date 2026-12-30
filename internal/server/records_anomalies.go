@@ -182,6 +182,8 @@ func anomalyMessage(a *store.Anomaly) string {
 	case a.Access != nil:
 		what := "use of"
 		switch a.Access.Kind {
+		case "Agent":
+			what = "call to"
 		case "Host":
 			what = "connection to"
 		case "Program":
@@ -219,6 +221,8 @@ func metricFormat(name string) (string, func(int64) string) {
 		return "Model calls", count
 	case "toolCalls":
 		return "Tool calls", count
+	case "agentCalls":
+		return "Calls to agents", count
 	case "egressConnections":
 		return "Egress connections", count
 	case "denials":

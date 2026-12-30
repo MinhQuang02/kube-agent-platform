@@ -14,6 +14,7 @@ import (
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/selection"
@@ -286,8 +287,8 @@ func (a *RecordsAPI) listRuns(w http.ResponseWriter, r *http.Request) {
 			query.Agent = selected
 		}
 	}
-	if q.Get("fieldSelector") != "" {
-		writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, "field selectors are not supported")
+	if err := selectOrigin(&query, q.Get("fieldSelector")); err != nil {
+		writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, err.Error())
 		return
 	}
 	if v := q.Get("limit"); v != "" {
@@ -458,6 +459,38 @@ func agentFromSelector(s string) (string, error) {
 	return agent, nil
 }
 
+// selectOrigin applies a field selector of runs, which selects the runs that
+// calls of other agents started by their parent or root run.
+func selectOrigin(query *store.RunQuery, selector string) error {
+	sel, err := fields.ParseSelector(selector)
+	if err != nil {
+		return fmt.Errorf("invalid field selector: %w", err)
+	}
+	targets := map[string]*string{
+		"origin.root.namespace":   &query.Root.Namespace,
+		"origin.root.agent":       &query.Root.Agent,
+		"origin.root.run":         &query.Root.Run,
+		"origin.parent.namespace": &query.Parent.Namespace,
+		"origin.parent.agent":     &query.Parent.Agent,
+		"origin.parent.run":       &query.Parent.Run,
+	}
+	for _, req := range sel.Requirements() {
+		target, ok := targets[req.Field]
+		switch {
+		case !ok:
+			return fmt.Errorf("field selector %q is not supported; use origin.root or origin.parent with .namespace, .agent or .run", req.Field)
+		case req.Operator != selection.Equals && req.Operator != selection.DoubleEquals:
+			return fmt.Errorf("field selector %q: only = and == are supported", req.Field)
+		case req.Value == "":
+			return fmt.Errorf("field selector %q requires a value", req.Field)
+		case *target != "" && *target != req.Value:
+			return fmt.Errorf("field selector %q is given more than once", req.Field)
+		}
+		*target = req.Value
+	}
+	return nil
+}
+
 func toRun(r *store.Run) recordsv1alpha1.Run {
 	return recordsv1alpha1.Run{
 		TypeMeta: metav1.TypeMeta{Kind: "Run", APIVersion: recordsv1alpha1.GroupVersion.String()},
@@ -472,10 +505,12 @@ func toRun(r *store.Run) recordsv1alpha1.Run {
 		StartedAt:  r.StartedAt,
 		LastStepAt: r.LastStepAt,
 		EndedAt:    r.EndedAt,
+		Origin:     r.Origin,
 		Summary: recordsv1alpha1.RunSummary{
 			Steps:             r.Steps,
 			ModelCalls:        r.ModelCalls,
 			ToolCalls:         r.ToolCalls,
+			AgentCalls:        r.AgentCalls,
 			EgressConnections: r.Egress,
 			Denials:           r.Denials,
 			InputTokens:       r.InputTokens,
@@ -515,6 +550,7 @@ func runTable(version string, runs []recordsv1alpha1.Run, cont string, now time.
 			{Name: "Cost", Type: "string", Description: "Cost of model calls in US dollars."},
 			{Name: "Duration", Type: "string", Description: "Time from the first to the last step."},
 			{Name: "Age", Type: "string", Description: "Time since the run started."},
+			{Name: "Caller", Type: "string", Priority: 1, Description: "The agent whose call started the run."},
 		},
 		Rows: []metav1.TableRow{},
 	}
@@ -529,12 +565,17 @@ func runTable(version string, runs []recordsv1alpha1.Run, cont string, now time.
 			ObjectMeta: run.ObjectMeta,
 		})
 		s := run.Summary
+		caller := "-"
+		if o := run.Origin; o != nil {
+			caller = o.Parent.Namespace + "/" + o.Parent.Agent
+		}
 		t.Rows = append(t.Rows, metav1.TableRow{
 			Cells: []any{
 				run.Name, run.Agent, status, s.Steps, s.Denials, s.InputTokens + s.OutputTokens,
 				"$" + money.Micros(s.CostMicros).String(),
 				duration.HumanDuration(max(end.Sub(run.StartedAt), 0)),
 				duration.HumanDuration(now.Sub(run.StartedAt)),
+				caller,
 			},
 			Object: runtime.RawExtension{Raw: meta},
 		})

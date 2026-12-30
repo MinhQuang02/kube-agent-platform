@@ -25,7 +25,8 @@ import (
 
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;clusterroles;rolebindings;clusterrolebindings,verbs=get;list;watch
 
-// AccessStore reads the observed use of models, tools and hosts by agents.
+// AccessStore reads the observed use of models, tools, hosts and other agents
+// by agents.
 type AccessStore interface {
 	AccessSince(ctx context.Context, namespace, agent string, since time.Time) ([]store.Access, error)
 }
@@ -40,10 +41,12 @@ const DefaultAccessPeriod = 14 * 24 * time.Hour
 type accessSources struct {
 	providers   map[client.ObjectKey]*kapv1alpha1.ModelProvider
 	toolServers map[client.ObjectKey]*kapv1alpha1.ToolServer
-	pods        map[client.ObjectKey][]corev1.Pod
-	rbac        *access.RBAC
-	observed    map[client.ObjectKey][]store.Access
-	since       *time.Time
+	// agents are the agents of all namespaces, which may be called from any.
+	agents   map[client.ObjectKey]*kapv1alpha1.Agent
+	pods     map[client.ObjectKey][]corev1.Pod
+	rbac     *access.RBAC
+	observed map[client.ObjectKey][]store.Access
+	since    *time.Time
 }
 
 // accessSources reads the objects and the observed use that the access graphs
@@ -52,6 +55,7 @@ func (a *RecordsAPI) accessSources(ctx context.Context, ns, agent string) (*acce
 	src := &accessSources{
 		providers:   map[client.ObjectKey]*kapv1alpha1.ModelProvider{},
 		toolServers: map[client.ObjectKey]*kapv1alpha1.ToolServer{},
+		agents:      map[client.ObjectKey]*kapv1alpha1.Agent{},
 		pods:        map[client.ObjectKey][]corev1.Pod{},
 	}
 	providers := &kapv1alpha1.ModelProviderList{}
@@ -67,6 +71,13 @@ func (a *RecordsAPI) accessSources(ctx context.Context, ns, agent string) (*acce
 	}
 	for i := range servers.Items {
 		src.toolServers[client.ObjectKeyFromObject(&servers.Items[i])] = &servers.Items[i]
+	}
+	agents := &kapv1alpha1.AgentList{}
+	if err := a.Agents.List(ctx, agents); err != nil {
+		return nil, err
+	}
+	for i := range agents.Items {
+		src.agents[client.ObjectKeyFromObject(&agents.Items[i])] = &agents.Items[i]
 	}
 	pods := &corev1.PodList{}
 	var podSel client.ListOption = client.HasLabels{kapv1alpha1.LabelAgent}
@@ -121,6 +132,7 @@ func (src *accessSources) compute(agent *kapv1alpha1.Agent) recordsv1alpha1.Agen
 		Agent:         agent,
 		Providers:     map[string]*kapv1alpha1.ModelProvider{},
 		ToolServers:   map[string]*kapv1alpha1.ToolServer{},
+		Agents:        src.agents,
 		Pods:          src.pods[client.ObjectKeyFromObject(agent)],
 		RBAC:          src.rbac,
 		Observed:      src.observed[client.ObjectKeyFromObject(agent)],
@@ -244,6 +256,7 @@ func accessTable(version string, items []recordsv1alpha1.AgentAccess, cont strin
 			{Name: "Unused", Type: "integer", Description: "Grants not used during the observation period."},
 			{Name: "Denied", Type: "integer", Description: "Targets requested and denied during the observation period."},
 			{Name: "Age", Type: "string", Description: "Time since the agent was created."},
+			{Name: "Agents", Type: "integer", Priority: 1, Description: "Grants to call other agents."},
 		},
 		Rows: []metav1.TableRow{},
 	}
@@ -265,7 +278,7 @@ func accessTable(version string, items []recordsv1alpha1.AgentAccess, cont strin
 			Cells: []any{
 				g.Name, len(g.Models), len(g.Tools), len(g.Hosts), len(g.Credentials), len(g.Secrets),
 				counts[recordsv1alpha1.FindingBroadGrant], unused, denied,
-				duration.HumanDuration(now.Sub(g.CreationTimestamp.Time)),
+				duration.HumanDuration(now.Sub(g.CreationTimestamp.Time)), len(g.Agents),
 			},
 			Object: runtime.RawExtension{Raw: objMeta},
 		})

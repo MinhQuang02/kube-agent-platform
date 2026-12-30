@@ -1,5 +1,5 @@
 // Package access computes the access graphs of agents: the models, tools,
-// hosts, credentials and secrets that an agent may reach, according to its
+// agents, hosts, credentials and secrets that an agent may reach, according to its
 // declaration and the cluster's RBAC rules, compared with what it was observed
 // to use.
 package access
@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/selection"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
@@ -28,10 +29,12 @@ type Inputs struct {
 	// Providers and ToolServers are the agent's namespace's, by name.
 	Providers   map[string]*kapv1alpha1.ModelProvider
 	ToolServers map[string]*kapv1alpha1.ToolServer
+	// Agents are the agents of all namespaces.
+	Agents map[client.ObjectKey]*kapv1alpha1.Agent
 	// Pods are the agent's governed pods.
 	Pods []corev1.Pod
 	RBAC *RBAC
-	// Observed is the agent's use of models, tools and hosts since
+	// Observed is the agent's use of models, tools, agents and hosts since
 	// ObservedSince; ObservedSince is nil if recording is not configured.
 	Observed      []store.Access
 	ObservedSince *time.Time
@@ -80,6 +83,15 @@ func Compute(in *Inputs) recordsv1alpha1.AgentAccess {
 				Secret: credentials.Name, Key: credentials.Key, Via: "ToolServer/" + t.Server,
 			})
 		}
+	}
+	for i := range agent.Spec.Agents {
+		g := &agent.Spec.Agents[i]
+		key := client.ObjectKey{Namespace: g.NamespaceOr(agent.Namespace), Name: g.Agent}
+		grant := recordsv1alpha1.Grant{Grant: key.String()}
+		if peer := in.Agents[key]; peer != nil && peer.Spec.A2A.Admits(peer.Namespace, agent.Namespace, agent.Name) {
+			grant.Endpoint = peer.Spec.A2A.URL
+		}
+		a.Agents = append(a.Agents, grant)
 	}
 	if agent.Spec.Egress != nil {
 		for _, h := range agent.Spec.Egress.AllowedHosts {
@@ -168,8 +180,8 @@ func podAccess(a *recordsv1alpha1.AgentAccess, in *Inputs) {
 	}
 }
 
-// observedAccess adds the observed use of models, tools and hosts and assigns
-// it to the grants that cover it.
+// observedAccess adds the observed use of models, tools, agents and hosts and
+// assigns it to the grants that cover it.
 func observedAccess(a *recordsv1alpha1.AgentAccess, observed []store.Access) {
 	for i := range observed {
 		o := &observed[i]
@@ -180,6 +192,8 @@ func observedAccess(a *recordsv1alpha1.AgentAccess, observed []store.Access) {
 			grants, covers = a.Models, coversName
 		case store.AccessTool:
 			grants, covers = a.Tools, coversName
+		case store.AccessAgent:
+			grants, covers = a.Agents, equal
 		case store.AccessHost:
 			grants, covers = a.Hosts, match.Host
 		default:
@@ -204,6 +218,8 @@ func observedAccess(a *recordsv1alpha1.AgentAccess, observed []store.Access) {
 		a.Observed = append(a.Observed, entry)
 	}
 }
+
+func equal(grant, target string) bool { return grant == target }
 
 // coversName reports whether an owner/pattern grant covers an owner/name
 // target. Owners are Kubernetes object names, which contain no slash.
@@ -248,6 +264,7 @@ func findings(a *recordsv1alpha1.AgentAccess, agent *kapv1alpha1.Agent) []record
 		}{
 			{recordsv1alpha1.AccessKindModel, a.Models},
 			{recordsv1alpha1.AccessKindTool, a.Tools},
+			{recordsv1alpha1.AccessKindAgent, a.Agents},
 			{recordsv1alpha1.AccessKindHost, a.Hosts},
 		} {
 			for _, grant := range g.grants {
@@ -283,12 +300,14 @@ func plural(n int64, one, many string) string {
 const (
 	FieldReachesModel         = "reaches.model"
 	FieldReachesTool          = "reaches.tool"
+	FieldReachesAgent         = "reaches.agent"
 	FieldReachesHost          = "reaches.host"
 	FieldReachesModelProvider = "reaches.modelProvider"
 	FieldReachesToolServer    = "reaches.toolServer"
 	FieldReachesSecret        = "reaches.secret"
 	FieldUsesModel            = "uses.model"
 	FieldUsesTool             = "uses.tool"
+	FieldUsesAgent            = "uses.agent"
 	FieldUsesHost             = "uses.host"
 )
 
@@ -307,8 +326,9 @@ func ParseSelector(s string) (*Selector, error) {
 	}
 	for _, r := range sel.Requirements() {
 		switch r.Field {
-		case "metadata.name", "metadata.namespace", FieldReachesModel, FieldReachesTool, FieldReachesHost,
-			FieldReachesModelProvider, FieldReachesToolServer, FieldReachesSecret, FieldUsesModel, FieldUsesTool, FieldUsesHost:
+		case "metadata.name", "metadata.namespace", FieldReachesModel, FieldReachesTool, FieldReachesAgent, FieldReachesHost,
+			FieldReachesModelProvider, FieldReachesToolServer, FieldReachesSecret, FieldUsesModel, FieldUsesTool,
+			FieldUsesAgent, FieldUsesHost:
 		default:
 			return nil, fmt.Errorf("field %q is not supported", r.Field)
 		}
@@ -346,6 +366,8 @@ func matches(a *recordsv1alpha1.AgentAccess, field, value string) bool {
 		return anyGrant(a.Models, coversName)
 	case FieldReachesTool:
 		return anyGrant(a.Tools, coversName)
+	case FieldReachesAgent:
+		return anyGrant(a.Agents, equal)
 	case FieldReachesHost:
 		return anyGrant(a.Hosts, match.Host)
 	case FieldReachesModelProvider:
@@ -367,6 +389,8 @@ func matches(a *recordsv1alpha1.AgentAccess, field, value string) bool {
 		return uses(store.AccessModel)
 	case FieldUsesTool:
 		return uses(store.AccessTool)
+	case FieldUsesAgent:
+		return uses(store.AccessAgent)
 	case FieldUsesHost:
 		return uses(store.AccessHost)
 	}

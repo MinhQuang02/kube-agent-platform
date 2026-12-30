@@ -42,6 +42,8 @@ type AgentSummary struct {
 	// Tools lists the granted tools as server/tool; tool is a glob pattern,
 	// * for all tools of the server.
 	Tools []string `json:"tools,omitempty"`
+	// Agents lists the agents the agent may call, as namespace/name.
+	Agents []string `json:"agents,omitempty"`
 	// Hosts lists the hosts the agent may connect to directly.
 	Hosts []string `json:"hosts,omitempty"`
 	// SLOs lists the names of the agent's service level objectives.
@@ -64,6 +66,7 @@ type Activity struct {
 	Steps             int64 `json:"steps"`
 	ModelCalls        int64 `json:"modelCalls"`
 	ToolCalls         int64 `json:"toolCalls"`
+	AgentCalls        int64 `json:"agentCalls"`
 	EgressConnections int64 `json:"egressConnections"`
 	Denials           int64 `json:"denials"`
 	InputTokens       int64 `json:"inputTokens"`

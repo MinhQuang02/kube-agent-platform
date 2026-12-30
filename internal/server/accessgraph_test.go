@@ -181,7 +181,7 @@ func TestAccessGraphList(t *testing.T) {
 
 	table := decode[metav1.Table](t, apiGet(mux, "alice", p+"/namespaces/team-a/agentaccesses",
 		"Accept", "application/json;as=Table;v=v1;g=meta.k8s.io"))
-	if len(table.Rows) != 2 || len(table.ColumnDefinitions) != 10 {
+	if len(table.Rows) != 2 || len(table.ColumnDefinitions) != 11 {
 		t.Fatalf("table = %+v", table)
 	}
 	if cells := table.Rows[1].Cells; cells[0] != "triage" || cells[1] != float64(1) || cells[5] != float64(1) ||

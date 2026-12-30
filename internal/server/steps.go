@@ -188,8 +188,8 @@ func stepTable(version string, steps []recordsv1alpha1.Step, cont string, now ti
 		ColumnDefinitions: []metav1.TableColumnDefinition{
 			{Name: "Name", Type: "string", Format: "name", Description: "The step ID."},
 			{Name: "Agent", Type: "string", Description: "The agent of the step."},
-			{Name: "Kind", Type: "string", Description: "ModelCall, ToolCall, Egress, RunEnded, or a runtime event: ProcessExec, NetworkConnect, FileAccess."},
-			{Name: "Target", Type: "string", Description: "The model, tool, host, program or file the step acted on."},
+			{Name: "Kind", Type: "string", Description: "ModelCall, ToolCall, AgentCall, Egress, RunEnded, or a runtime event: ProcessExec, NetworkConnect, FileAccess."},
+			{Name: "Target", Type: "string", Description: "The model, tool, agent, host, program or file the step acted on."},
 			{Name: "Decision", Type: "string", Description: "allowed, denied with the deciding layer, or observed for runtime events."},
 			{Name: "Run", Type: "string", Description: "The run of the step."},
 			{Name: "Pod", Type: "string", Description: "The pod of the step.", Priority: 1},

@@ -42,7 +42,7 @@ the namespace, or cluster-wide with --all-namespaces.`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return list.run(cmd.Context()) },
 	}
 	list.addFlags(cmd)
-	cmd.AddCommand(newShowRunCommand(g), newStopRunCommand(g))
+	cmd.AddCommand(newShowRunCommand(g), newTreeCommand(g), newStopRunCommand(g))
 	return cmd
 }
 
@@ -195,7 +195,8 @@ func newShowRunCommand(g *globals) *cobra.Command {
 		Use:   "show RUN_ID",
 		Short: "Show a run and the timeline of its steps",
 		Long: `Show a recorded run with its steps in the order they happened: model calls,
-tool calls, egress connections and the decisions taken for them.
+tool calls, calls to other agents, egress connections and the decisions taken
+for them.
 
 Reading the steps requires get on agents/runs for the run's agent.`,
 		Example: `  kubectl kap runs show run-7f3a9c2e1b4d6a80
@@ -240,11 +241,21 @@ func printRun(out io.Writer, r *recordsv1alpha1.Run, now time.Time) {
 	}
 	fmt.Fprintf(w, "Run:\t%s\n", r.Name)
 	fmt.Fprintf(w, "Agent:\t%s/%s%s\n", r.Namespace, r.Agent, mode)
+	if o := r.Origin; o != nil {
+		fmt.Fprintf(w, "Called by:\t%s/%s, run %s\n", o.Parent.Namespace, o.Parent.Agent, o.Parent.Run)
+		if o.Root != o.Parent {
+			fmt.Fprintf(w, "Root:\t%s/%s, run %s, %d calls up\n", o.Root.Namespace, o.Root.Agent, o.Root.Run, o.Depth)
+		}
+	}
 	fmt.Fprintf(w, "Status:\t%s\n", status)
 	fmt.Fprintf(w, "Started:\t%s (%s ago)\n", r.StartedAt.UTC().Format(time.RFC3339), duration.HumanDuration(now.Sub(r.StartedAt)))
 	fmt.Fprintf(w, "Duration:\t%s\n", formatOffset(end.Sub(r.StartedAt)))
-	fmt.Fprintf(w, "Steps:\t%d (%s, %s, %s)\n", s.Steps,
-		plural(s.ModelCalls, "model call"), plural(s.ToolCalls, "tool call"), plural(s.EgressConnections, "egress connection"))
+	kinds := []string{plural(s.ModelCalls, "model call"), plural(s.ToolCalls, "tool call")}
+	if s.AgentCalls > 0 {
+		kinds = append(kinds, plural(s.AgentCalls, "agent call"))
+	}
+	kinds = append(kinds, plural(s.EgressConnections, "egress connection"))
+	fmt.Fprintf(w, "Steps:\t%d (%s)\n", s.Steps, strings.Join(kinds, ", "))
 	if s.RuntimeEvents > 0 {
 		fmt.Fprintf(w, "Runtime events:\t%d\n", s.RuntimeEvents)
 	}
@@ -321,6 +332,12 @@ func stepDetails(st *event.Step) string {
 	}
 	if a := st.Approval; a != nil {
 		parts = append(parts, approvalDetails(a))
+	}
+	if st.TaskState != "" {
+		parts = append(parts, "task "+st.TaskState)
+	}
+	if st.PeerRun != "" {
+		parts = append(parts, "run "+st.PeerRun)
 	}
 	if st.ToolResultErr {
 		parts = append(parts, "tool returned an error")

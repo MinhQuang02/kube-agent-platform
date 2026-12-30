@@ -33,7 +33,7 @@ type AnomalyOptions struct {
 	// Window is the period of recent history that agents are compared with.
 	Window time.Duration
 	// LearningPeriod is how long an agent must have been active before the
-	// first use of a model, tool or host is an anomaly.
+	// first use of a model, tool, agent or host is an anomaly.
 	LearningPeriod time.Duration
 	// MinRuns is the number of ended runs a baseline needs.
 	MinRuns int
@@ -161,6 +161,7 @@ var runMetrics = []struct {
 	{"tokens", "input_tokens + output_tokens", 10_000},
 	{"modelCalls", "model_calls", 10},
 	{"toolCalls", "tool_calls", 10},
+	{"agentCalls", "agent_calls", 10},
 	{"egressConnections", "egress", 10},
 	{"denials", "denials", 5},
 	{"durationMs", "(extract(epoch FROM ended_at - started_at) * 1000)::bigint", 60_000},

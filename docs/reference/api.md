@@ -80,6 +80,7 @@ carries the agent in the `kap.dev/agent` label.
     "steps": 4,
     "modelCalls": 2,
     "toolCalls": 1,
+    "agentCalls": 0,
     "egressConnections": 0,
     "denials": 1,
     "inputTokens": 1840,
@@ -125,10 +126,25 @@ also include the process executions, network connections and file accesses
 observed in the run's pod, and `summary.runtimeEvents` counts them; `steps`
 and the other counts cover governed requests only.
 
+A run that a [call of another agent](../concepts.md#delegation-between-agents)
+started has an `origin`, taken from the verified token of the call:
+
+```json
+"origin": {
+  "parent": { "namespace": "team-a", "agent": "planner", "run": "run-1c0d8e2f4a6b9375" },
+  "root": { "namespace": "team-a", "agent": "front-desk", "run": "run-7f3a9c2e1b4d6a80" },
+  "depth": 2
+}
+```
+
+`parent` is the run that made the call, `root` the run at the start of the chain
+of calls and `depth` the number of calls in the chain. Readers of the run see
+these names even if they cannot read the runs themselves.
+
 ### Step
 
-A `Step` is one recorded step of an agent: a model call, tool call or egress
-connection with its policy decision, the end of a run, or a runtime event. Its
+A `Step` is one recorded step of an agent: a model call, tool call, call to
+another agent or egress connection with its policy decision, the end of a run, or a runtime event. Its
 name is the step ID, its creation timestamp the time of the step, and it
 carries the agent in the `kap.dev/agent` label. `step` holds the fields of
 the recorded step, which the [sidecar reference](sidecar.md) and the
@@ -235,7 +251,7 @@ are the namespace's agents.
   "lastActivityTime": "2026-12-19T10:41:07.512Z",
   "last24Hours": {
     "runsEnded": 1840, "steps": 6124, "modelCalls": 4410, "toolCalls": 1714,
-    "egressConnections": 0, "denials": 12,
+    "agentCalls": 0, "egressConnections": 0, "denials": 12,
     "inputTokens": 5210400, "outputTokens": 602310, "costMicros": 3984120
   },
   "last7Days": { "runsEnded": 12015, "...": "..." }
@@ -248,6 +264,7 @@ are the namespace's agents.
 | `state` | `Active`, `Suspended` or `Quarantined`. A quarantined agent is reported as `Quarantined` even if it is also suspended. |
 | `ready`, `pods` | The agent's `Ready` condition and its number of running governed pods. |
 | `models`, `tools` | Granted models as `provider/model` and tools as `server/tool`. The second part is a glob pattern; `*` grants all models of the provider or all tools of the server. |
+| `agents` | Agents the agent may call, as `namespace/name`. |
 | `hosts`, `slos` | Hosts the agent may connect to directly, and the names of its SLOs. |
 | `lastActivityTime` | Time of the agent's most recent recorded step within the retention period. |
 | `last24Hours`, `last7Days` | Totals of the agent's recorded steps over the last 24 and 168 hours, in whole hours including the current one. `runsEnded` counts the runs that reported their end, `denials` the requests that were denied, and `costMicros` the cost of model calls in millionths of a US dollar. Absent when recording is not configured. |
@@ -298,13 +315,13 @@ time are the agent's.
 
 | Field | Description |
 |---|---|
-| `models`, `tools`, `hosts` | The agent's grants, with the allowed requests they covered during the observation period and the provider's or tool server's endpoint. |
+| `models`, `tools`, `agents`, `hosts` | The agent's grants, with the allowed requests they covered during the observation period and the endpoint of the provider, tool server or agent. A grant of an agent that does not admit the caller has no endpoint. |
 | `credentials` | Secret keys that the platform uses on the agent's behalf to call its model providers and tool servers. The agent cannot read them, but it can use them through the platform. |
 | `serviceAccounts` | Service accounts of the pod template of a managed agent and of the agent's running pods. |
 | `secrets` | Secrets the agent's pods can read: mounted into its containers as volumes or environment variables (verb `mount`), or readable through the Kubernetes API with the RBAC permissions of their service accounts. `*` stands for all secrets of a namespace or all namespaces. The platform's injected containers are not included. |
 | `permissions` | RBAC rules that apply to the service accounts, through bindings of the account or of the `system:serviceaccounts`, `system:serviceaccounts:<namespace>` and `system:authenticated` groups. Rules of role bindings apply in the binding's namespace; rules without a namespace apply cluster-wide. Bindings labeled `kubernetes.io/bootstrapping`, which Kubernetes creates for every cluster, are excluded. |
 | `observedSince` | Start of the observation period: the beginning of the UTC day 14 days ago by default (`--access-observation-period`). Absent when recording is not configured. |
-| `observed` | Every model (`provider/model`), tool (`server/tool`) and host the agent requested during the observation period, with the grant that covers it. `denied` counts the requests denied by capabilities or policies; denials by run limits, budgets or the agent's state are not access decisions and are not counted. |
+| `observed` | Every model (`provider/model`), tool (`server/tool`), agent (`namespace/name`) and host the agent requested during the observation period, with the grant that covers it. `denied` counts the requests denied by capabilities or policies; denials by run limits, budgets or the agent's state are not access decisions and are not counted. |
 | `findings` | `UnusedGrant`: a grant that covered no allowed request during the observation period, reported only for agents created before it started. `DeniedAccess`: denied requests for a target, without a covering grant or denied by a policy despite one. `BroadGrant`: a grant of all models of a provider, all tools of a server, or all secrets of a namespace or the cluster. |
 
 Grants are an upper bound: guardrail policies may deny requests that grants
@@ -388,8 +405,8 @@ metric:
 |---|---|
 | `type` | `NewAccess` or `RunOutlier`. |
 | `run` | The run in which the anomaly occurred. |
-| `access` | For `NewAccess`: `kind`, which is `Model`, `Tool`, `Host`, `Program` or `File`, and `target`, such as `openai/gpt-5-mini`, `payments/refund`, `api.github.com` or `/usr/bin/curl`. |
-| `metric.name` | For `RunOutlier`: `costMicros`, `tokens`, `modelCalls`, `toolCalls`, `egressConnections`, `denials` or `durationMs`. |
+| `access` | For `NewAccess`: `kind`, which is `Model`, `Tool`, `Agent`, `Host`, `Program` or `File`, and `target`, such as `openai/gpt-5-mini`, `payments/refund`, `api.github.com` or `/usr/bin/curl`. |
+| `metric.name` | For `RunOutlier`: `costMicros`, `tokens`, `modelCalls`, `toolCalls`, `agentCalls`, `egressConnections`, `denials` or `durationMs`. |
 | `metric.value`, `metric.threshold` | The run's total, and the lowest value that is reported. |
 | `metric.percentile95`, `metric.runs` | The 95th percentile of the runs compared with, and their number. |
 
@@ -413,6 +430,7 @@ or a Table when the `Accept` header asks for one, as `kubectl get` does.
 | Query parameter | Description |
 |---|---|
 | `labelSelector` | `kap.dev/agent=<agent>` selects the runs of one agent; no other selector is supported. |
+| `fieldSelector` | Selects runs that calls of other agents started: any of `origin.root.namespace`, `origin.root.agent` and `origin.root.run` for the chains that start at a run, and `origin.parent.namespace`, `origin.parent.agent` and `origin.parent.run` for the runs started directly by a run, with `=` or `==`. |
 | `since` | Excludes runs that started earlier: an RFC 3339 time or a duration such as `1h`. |
 | `limit` | Maximum number of runs, capped at 1000. Defaults to 1000. |
 | `continue` | Continues a list from the `metadata.continue` value of the previous page. |
@@ -562,10 +580,11 @@ evaluates the agents' grants with the same pattern semantics as the sidecar;
 |---|---|
 | `reaches.model=<provider>/<model>` | are granted the model |
 | `reaches.tool=<server>/<tool>` | are granted the tool |
+| `reaches.agent=<namespace>/<agent>` | are granted calls to the agent |
 | `reaches.host=<host>` | may connect to the host directly |
 | `reaches.modelProvider=<name>`, `reaches.toolServer=<name>` | are granted any model of the provider or tool of the server |
 | `reaches.secret=[<namespace>/]<name>` | can read the secret, or use it as a credential; the namespace defaults to the agent's |
-| `uses.model=<provider>/<model>`, `uses.tool=<server>/<tool>`, `uses.host=<host>` | made allowed requests to the target |
+| `uses.model=<provider>/<model>`, `uses.tool=<server>/<tool>`, `uses.agent=<namespace>/<agent>`, `uses.host=<host>` | made allowed requests to the target |
 | `metadata.name`, `metadata.namespace` | have the name or namespace |
 
 Requirements are combined with commas and support `=`, `==` and `!=`:
@@ -667,7 +686,7 @@ kubectl -n kap-system rollout restart deployment/kap-server
 
 The server creates its tables on startup and migrates them on upgrades. Steps
 are stored in daily partitions, the activity of every agent is totaled per
-hour, and its use of models, tools and hosts per day, as steps are recorded.
+hour, and its use of models, tools, agents and hosts per day, as steps are recorded.
 Partitions, runs, activity and access totals and audit records older than the
 retention period, 30 days by default (`--retention`), are
 deleted hourly.

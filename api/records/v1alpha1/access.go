@@ -10,13 +10,14 @@ import (
 const (
 	AccessKindModel  = "Model"
 	AccessKindTool   = "Tool"
+	AccessKindAgent  = "Agent"
 	AccessKindHost   = "Host"
 	AccessKindSecret = "Secret"
 )
 
 // Types of access findings.
 const (
-	// FindingUnusedGrant reports a model, tool or host grant that the agent
+	// FindingUnusedGrant reports a model, tool, agent or host grant that the agent
 	// did not use during the observation period.
 	FindingUnusedGrant = "UnusedGrant"
 	// FindingDeniedAccess reports requests that capabilities or policies
@@ -39,9 +40,10 @@ type AgentAccess struct {
 	// configured.
 	ObservedSince *time.Time `json:"observedSince,omitempty"`
 
-	// Models, Tools and Hosts are the agent's grants with their use.
+	// Models, Tools, Agents and Hosts are the agent's grants with their use.
 	Models []Grant `json:"models,omitempty"`
 	Tools  []Grant `json:"tools,omitempty"`
+	Agents []Grant `json:"agents,omitempty"`
 	Hosts  []Grant `json:"hosts,omitempty"`
 	// Credentials are the secrets the platform uses on the agent's behalf to
 	// call its model providers and tool servers. The agent cannot read them.
@@ -57,21 +59,22 @@ type AgentAccess struct {
 	// the agent's pods, excluding the cluster's default bindings.
 	Permissions []Permission `json:"permissions,omitempty"`
 
-	// Observed lists every model, tool and host the agent requested during
+	// Observed lists every model, tool, agent and host the agent requested during
 	// the observation period, with the grant that covers it.
 	Observed []ObservedAccess `json:"observed,omitempty"`
 	// Findings report unused and overly broad grants and denied requests.
 	Findings []Finding `json:"findings,omitempty"`
 }
 
-// Grant is a model, tool or host grant of an agent and its use during the
+// Grant is a model, tool, agent or host grant of an agent and its use during the
 // observation period.
 type Grant struct {
-	// Grant is provider/model for models, server/tool for tools, and a host
-	// name for hosts. Models and tools are glob patterns; hosts are exact or
-	// "*." wildcards.
+	// Grant is provider/model for models, server/tool for tools,
+	// namespace/name for agents, and a host name for hosts. Models and tools
+	// are glob patterns; hosts are exact or "*." wildcards.
 	Grant string `json:"grant"`
-	// Endpoint is the URL of the model provider or tool server.
+	// Endpoint is the URL of the model provider, tool server or agent. It is
+	// absent for an agent that does not admit calls of this agent.
 	Endpoint string `json:"endpoint,omitempty"`
 	// Allowed counts the allowed requests the grant covered.
 	Allowed     int64      `json:"allowed"`
@@ -114,12 +117,12 @@ type Permission struct {
 	Via string `json:"via"`
 }
 
-// ObservedAccess is the use of a model, tool or host by an agent during the
-// observation period.
+// ObservedAccess is the use of a model, tool, host or other agent by an agent
+// during the observation period.
 type ObservedAccess struct {
-	// Kind is Model, Tool or Host.
+	// Kind is Model, Tool, Agent or Host.
 	Kind string `json:"kind"`
-	// Target is provider/model, server/tool or the host name.
+	// Target is provider/model, server/tool, namespace/name or the host name.
 	Target string `json:"target"`
 	// Grant is the agent's grant that covers the target; empty if none does.
 	Grant string `json:"grant,omitempty"`
@@ -136,7 +139,7 @@ type ObservedAccess struct {
 type Finding struct {
 	// Type is UnusedGrant, DeniedAccess or BroadGrant.
 	Type string `json:"type"`
-	// Kind is Model, Tool, Host or Secret.
+	// Kind is Model, Tool, Agent, Host or Secret.
 	Kind string `json:"kind"`
 	// Target is the grant or the requested target.
 	Target  string `json:"target"`

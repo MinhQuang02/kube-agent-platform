@@ -69,6 +69,7 @@ type Run struct {
 	Steps        int64 `json:"steps"`
 	ModelCalls   int64 `json:"modelCalls"`
 	ToolCalls    int64 `json:"toolCalls"`
+	AgentCalls   int64 `json:"agentCalls"`
 	Egress       int64 `json:"egressConnections"`
 	Denials      int64 `json:"denials"`
 	InputTokens  int64 `json:"inputTokens"`
@@ -78,6 +79,9 @@ type Run struct {
 	CostMicros int64 `json:"costMicros"`
 	// RuntimeEvents counts the runtime events observed in the run's pod.
 	RuntimeEvents int64 `json:"runtimeEvents"`
+	// Origin identifies the call of another agent that started the run, if one
+	// did.
+	Origin *event.Origin `json:"origin,omitempty"`
 }
 
 // RunQuery selects runs, most recently started first.
@@ -86,6 +90,10 @@ type RunQuery struct {
 	Namespace string
 	// Agent restricts the runs to one agent if set.
 	Agent string
+	// Root selects the runs in the chains of calls that start at a run, and
+	// Parent the runs that the calls of a run started. Empty fields match all
+	// values.
+	Root, Parent event.RunRef
 	// Since excludes runs that started earlier.
 	Since time.Time
 	// Limit is the maximum number of runs; it defaults to 100.
@@ -412,7 +420,7 @@ INSERT INTO kap_inserted_steps SELECT * FROM inserted`
 // updateRunsSQL adds the inserted steps to the totals of their runs.
 const updateRunsSQL = `
 INSERT INTO kap_runs AS r (namespace, agent, run_id, mode, started_at, last_step_at, ended_at,
-    steps, model_calls, tool_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events)
+    steps, model_calls, tool_calls, agent_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events, origin)
 SELECT namespace, agent, run_id,
     coalesce(max(data->>'mode'), ''),
     min(time),
@@ -421,12 +429,14 @@ SELECT namespace, agent, run_id,
     count(*) FILTER (WHERE kind IN ` + governedKinds + `),
     count(*) FILTER (WHERE kind = 'ModelCall'),
     count(*) FILTER (WHERE kind = 'ToolCall'),
+    count(*) FILTER (WHERE kind = 'AgentCall'),
     count(*) FILTER (WHERE kind = 'Egress'),
     count(*) FILTER (WHERE kind IN ` + governedKinds + ` AND NOT allowed),
     coalesce(sum((data->'usage'->>'inputTokens')::bigint), 0),
     coalesce(sum((data->'usage'->>'outputTokens')::bigint), 0),
     coalesce(sum((data->'usage'->>'costMicros')::bigint), 0),
-    count(*) FILTER (WHERE kind IN ` + runtimeKinds + `)
+    count(*) FILTER (WHERE kind IN ` + runtimeKinds + `),
+    (array_agg(data->'origin') FILTER (WHERE data ? 'origin'))[1]
 FROM kap_inserted_steps
 WHERE run_id <> ''
 GROUP BY namespace, agent, run_id
@@ -439,29 +449,31 @@ ON CONFLICT (namespace, agent, run_id) DO UPDATE SET
     steps          = r.steps + EXCLUDED.steps,
     model_calls    = r.model_calls + EXCLUDED.model_calls,
     tool_calls     = r.tool_calls + EXCLUDED.tool_calls,
+    agent_calls    = r.agent_calls + EXCLUDED.agent_calls,
     egress         = r.egress + EXCLUDED.egress,
     denials        = r.denials + EXCLUDED.denials,
     input_tokens   = r.input_tokens + EXCLUDED.input_tokens,
     output_tokens  = r.output_tokens + EXCLUDED.output_tokens,
     cost_micros    = r.cost_micros + EXCLUDED.cost_micros,
-    runtime_events = r.runtime_events + EXCLUDED.runtime_events`
+    runtime_events = r.runtime_events + EXCLUDED.runtime_events,
+    origin         = coalesce(r.origin, EXCLUDED.origin)`
 
 // governedKinds and runtimeKinds are SQL lists of the kinds of governed
 // requests and of runtime events. Only governed requests count as the steps
 // of a run.
 const (
-	governedKinds = `('ModelCall', 'ToolCall', 'Egress')`
+	governedKinds = `('ModelCall', 'ToolCall', 'AgentCall', 'Egress')`
 	runtimeKinds  = `('ProcessExec', 'NetworkConnect', 'FileAccess')`
 )
 
 const runColumns = `namespace, agent, run_id, mode, started_at, last_step_at, ended_at,
-    steps, model_calls, tool_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events`
+    steps, model_calls, tool_calls, agent_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events, origin`
 
 func scanRun(row pgx.CollectableRow) (Run, error) {
 	var r Run
 	err := row.Scan(&r.Namespace, &r.Agent, &r.ID, &r.Mode, &r.StartedAt, &r.LastStepAt, &r.EndedAt,
-		&r.Steps, &r.ModelCalls, &r.ToolCalls, &r.Egress, &r.Denials, &r.InputTokens, &r.OutputTokens, &r.CostMicros,
-		&r.RuntimeEvents)
+		&r.Steps, &r.ModelCalls, &r.ToolCalls, &r.AgentCalls, &r.Egress, &r.Denials, &r.InputTokens, &r.OutputTokens, &r.CostMicros,
+		&r.RuntimeEvents, &r.Origin)
 	return r, err
 }
 
@@ -491,6 +503,20 @@ func (s *Store) ListRuns(ctx context.Context, q RunQuery) (RunPage, error) {
 	if q.Agent != "" {
 		args = append(args, q.Agent)
 		where = append(where, fmt.Sprintf("agent = $%d", len(args)))
+	}
+	for _, o := range []struct {
+		link string
+		ref  event.RunRef
+	}{{"root", q.Root}, {"parent", q.Parent}} {
+		if o.ref != (event.RunRef{}) {
+			where = append(where, "origin IS NOT NULL")
+		}
+		for _, f := range []struct{ name, value string }{{"namespace", o.ref.Namespace}, {"agent", o.ref.Agent}, {"run", o.ref.Run}} {
+			if f.value != "" {
+				args = append(args, f.value)
+				where = append(where, fmt.Sprintf("origin->'%s'->>'%s' = $%d", o.link, f.name, len(args)))
+			}
+		}
 	}
 	if !q.Since.IsZero() {
 		args = append(args, q.Since)
