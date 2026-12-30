@@ -34,6 +34,7 @@ const access = {
   observedSince: "2026-12-05T00:00:00Z",
   models: [{ grant: "openai/gpt-5*", endpoint: "https://api.openai.com/v1", allowed: 4210 }],
   tools: [{ grant: "tickets/*", endpoint: "http://tickets.team-a.svc/mcp", allowed: 1714 }],
+  agents: [{ grant: "team-b/researcher", endpoint: "http://researcher.team-b.svc:8080", allowed: 212 }],
   hosts: [{ grant: "api.github.com", allowed: 0 }],
   credentials: [{ secret: "openai-key", key: "apiKey", via: "ModelProvider/openai" }],
   secrets: [{ namespace: "team-a", name: "*", verbs: ["get", "list"], via: "RoleBinding/team-a/triage-secrets → Role/secret-reader" }],
@@ -58,13 +59,30 @@ const run = {
   mode: "Service",
   startedAt: at(0),
   lastStepAt: at(4200),
-  summary: { steps: 4, modelCalls: 2, toolCalls: 1, egressConnections: 1, denials: 1, inputTokens: 1200, outputTokens: 300, costMicros: 6310 },
+  summary: { steps: 5, modelCalls: 2, toolCalls: 1, agentCalls: 1, egressConnections: 1, denials: 1, inputTokens: 1200, outputTokens: 300, costMicros: 6310 },
   steps: [
     { id: "a", time: at(0), kind: "ModelCall", namespace: "team-a", agent: "triage", runID: "run-1", provider: "openai", model: "gpt-5-mini", usage: { inputTokens: 600, outputTokens: 150, costMicros: 3155 }, decision: { allowed: true }, statusCode: 200, durationMs: 1400 },
     { id: "b", time: at(1500), kind: "ToolCall", namespace: "team-a", agent: "triage", runID: "run-1", server: "tickets", tool: "close", decision: { allowed: true }, durationMs: 300 },
     { id: "c", time: at(1900), kind: "Egress", namespace: "team-a", agent: "triage", runID: "run-1", host: "pastebin.com", port: 443, decision: { allowed: false, source: "Capability", reason: "host pastebin.com is not granted" }, durationMs: 0 },
+    { id: "e", time: at(1950), kind: "AgentCall", namespace: "team-a", agent: "triage", runID: "run-1", peer: "team-b/researcher", peerRun: "run-2", method: "SendMessage", taskState: "completed", decision: { allowed: true }, statusCode: 200, durationMs: 40 },
     { id: "d", time: at(2000), kind: "ModelCall", namespace: "team-a", agent: "triage", runID: "run-1", provider: "openai", model: "gpt-5-mini", usage: { inputTokens: 600, outputTokens: 150, costMicros: 3155 }, decision: { allowed: true }, statusCode: 200, durationMs: 2200 },
   ],
+};
+
+const childRun = {
+  ...run,
+  metadata: { name: "run-2", namespace: "team-b" },
+  agent: "researcher",
+  startedAt: at(1960),
+  lastStepAt: at(1985),
+  endedAt: at(1985),
+  summary: { ...run.summary, steps: 2, agentCalls: 0, denials: 0 },
+  steps: undefined,
+  origin: {
+    parent: { namespace: "team-a", agent: "triage", run: "run-1" },
+    root: { namespace: "team-a", agent: "triage", run: "run-1" },
+    depth: 1,
+  },
 };
 
 const approval = {
@@ -141,6 +159,8 @@ async function mockBackend(page: Page) {
         return json(route, access);
       case `GET ${RECORDS}/namespaces/team-a/agents/triage/runs/run-1`:
         return json(route, run);
+      case `GET ${RECORDS}/runs`:
+        return json(route, { metadata: {}, items: [childRun] });
       case `GET ${RECORDS}/anomalies`:
         return json(route, { metadata: {}, items: anomalies });
       case `GET ${RECORDS}/namespaces/team-a/anomalies`:
@@ -183,7 +203,7 @@ test("draws the access graph", async ({ page }) => {
   await page.getByLabel("Token").fill("token");
   await page.getByRole("button", { name: "Sign in" }).click();
   const graph = page.getByRole("figure", { name: "Access graph of triage" });
-  await expect(graph.locator(".react-flow__node-target")).toHaveCount(10);
+  await expect(graph.locator(".react-flow__node-target")).toHaveCount(11);
   await expect(graph.getByText("pastebin.com")).toBeVisible();
   await expect(page.getByRole("cell", { name: "3 requests denied without a grant" })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("access.png"), fullPage: true });
@@ -195,6 +215,7 @@ test("shows a run's timeline", async ({ page }) => {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("pastebin.com:443")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop run" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Delegation" }).getByRole("link", { name: "run-2" })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("run.png"), fullPage: true });
 });
 

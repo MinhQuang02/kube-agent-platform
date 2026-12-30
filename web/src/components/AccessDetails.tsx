@@ -83,13 +83,13 @@ export function AccessDetails({ access }: { access: AgentAccess }) {
       </Card>
 
       <Card>
-        <CardHeader title="Grants" description="Models, tools and egress hosts the agent may request, with the allowed requests each covered." />
+        <CardHeader title="Grants" description="Models, tools, agents and egress hosts the agent may request, with the allowed requests each covered." />
         <GrantsTable access={access} recorded={recorded} />
       </Card>
 
       {recorded && (
         <Card>
-          <CardHeader title="Observed requests" description="Every model, tool and host the agent requested, with the grant that covers it." />
+          <CardHeader title="Observed requests" description="Every model, tool, agent and host the agent requested, with the grant that covers it." />
           {access.observed?.length ? (
             <Table>
               <THead>
@@ -215,6 +215,7 @@ function GrantsTable({ access, recorded }: { access: AgentAccess; recorded: bool
   const rows: { kind: string; g: Grant }[] = [
     ...(access.models ?? []).map((g) => ({ kind: "Model", g })),
     ...(access.tools ?? []).map((g) => ({ kind: "Tool", g })),
+    ...(access.agents ?? []).map((g) => ({ kind: "Agent", g })),
     ...(access.hosts ?? []).map((g) => ({ kind: "Host", g })),
   ];
   if (!rows.length) return <Empty>No grants.</Empty>;

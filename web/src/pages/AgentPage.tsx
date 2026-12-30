@@ -169,7 +169,7 @@ function activityTiles(a: Activity | undefined, period: string) {
       <StatTile
         label={`Denied requests, ${period}`}
         value={a ? count(a.denials) : "-"}
-        detail={a && `${count(a.modelCalls)} model calls · ${count(a.toolCalls)} tool calls · ${count(a.egressConnections)} egress`}
+        detail={a && `${count(a.modelCalls)} model calls · ${count(a.toolCalls)} tool calls${a.agentCalls ? ` · ${count(a.agentCalls)} agent calls` : ""} · ${count(a.egressConnections)} egress`}
       />
       <StatTile label={`Tokens, ${period}`} value={a ? count(a.inputTokens + a.outputTokens) : "-"} detail={a && `${count(a.inputTokens)} in · ${count(a.outputTokens)} out`} />
       <StatTile label={`Cost, ${period}`} value={a ? dollars(a.costMicros) : "-"} />
@@ -217,6 +217,9 @@ function Overview({ summary, agent }: { summary: AgentSummary; agent: Agent | un
             <Field label="Tools">
               <List items={summary.tools} />
             </Field>
+            <Field label="Agents">
+              <List items={summary.agents} />
+            </Field>
             <Field label="Egress hosts">
               <List items={summary.hosts} />
             </Field>
@@ -230,6 +233,7 @@ function Overview({ summary, agent }: { summary: AgentSummary; agent: Agent | un
             <Field label="Tokens">{limits?.maxTokens !== undefined ? count(limits.maxTokens) : "-"}</Field>
             <Field label="Cost">{limits?.maxCost ? `$${limits.maxCost}` : "-"}</Field>
             <Field label="Duration">{limits?.maxDuration ?? "-"}</Field>
+            <Field label="Delegation depth">{limits?.maxDelegationDepth ?? "-"}</Field>
             <Field label="Identical tool calls">{limits?.loopDetection?.maxIdenticalToolCalls ?? "-"}</Field>
           </dl>
         </Card>

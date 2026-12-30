@@ -61,6 +61,8 @@ export interface Agent {
     runtime?: { runtimeClassName?: string };
     models?: { provider: string; allow?: string[] }[];
     tools?: { server: string; allow?: string[] }[];
+    agents?: { agent: string; namespace?: string }[];
+    a2a?: { url: string; callers?: { namespace?: string; agent?: string }[]; agentsOnly?: boolean };
     egress?: { allowedHosts?: string[] };
     limits?: {
       maxSteps?: number;
@@ -68,6 +70,7 @@ export interface Agent {
       maxTokens?: number;
       maxCost?: string;
       maxDuration?: string;
+      maxDelegationDepth?: number;
       loopDetection?: { maxIdenticalToolCalls: number };
     };
     observability?: { payloadCapture?: string };
@@ -91,7 +94,7 @@ export interface Reviewer {
 export interface PolicyRule {
   name: string;
   action: "Deny" | "Audit" | "RequireApproval";
-  match?: { operations?: string[]; models?: string[]; tools?: string[]; hosts?: string[] };
+  match?: { operations?: string[]; models?: string[]; tools?: string[]; agents?: string[]; hosts?: string[] };
   when?: string;
   message?: string;
   approval?: { timeout?: string; reviewers?: Reviewer[] };
@@ -128,6 +131,7 @@ export interface Activity {
   steps: number;
   modelCalls: number;
   toolCalls: number;
+  agentCalls?: number;
   egressConnections: number;
   denials: number;
   inputTokens: number;
@@ -148,6 +152,7 @@ export interface AgentSummary {
   pods: number;
   models?: string[];
   tools?: string[];
+  agents?: string[];
   hosts?: string[];
   slos?: string[];
   lastActivityTime?: string;
@@ -158,6 +163,7 @@ export interface AgentSummary {
 export type StepKind =
   | "ModelCall"
   | "ToolCall"
+  | "AgentCall"
   | "Egress"
   | "RunEnded"
   | "ProcessExec"
@@ -209,6 +215,13 @@ export interface Step {
   tool?: string;
   toolResultError?: boolean;
   approval?: StepApproval;
+  /** The called agent, as namespace/name, and the run the call started. */
+  peer?: string;
+  peerRun?: string;
+  method?: string;
+  taskID?: string;
+  contextID?: string;
+  taskState?: string;
   host?: string;
   port?: number;
   process?: {
@@ -275,7 +288,7 @@ export interface Anomaly {
   run?: string;
   type: AnomalyType;
   message: string;
-  access?: { kind: "Model" | "Tool" | "Host" | "Program" | "File"; target: string };
+  access?: { kind: "Model" | "Tool" | "Agent" | "Host" | "Program" | "File"; target: string };
   metric?: { name: string; value: number; threshold: number; percentile95: number; runs: number };
 }
 
@@ -283,12 +296,26 @@ export interface RunSummary {
   steps: number;
   modelCalls: number;
   toolCalls: number;
+  agentCalls?: number;
   egressConnections: number;
   denials: number;
   inputTokens: number;
   outputTokens: number;
   costMicros: number;
   runtimeEvents?: number;
+}
+
+export interface RunRef {
+  namespace: string;
+  agent: string;
+  run: string;
+}
+
+/** The chain of calls between agents that started a run. */
+export interface RunOrigin {
+  parent: RunRef;
+  root: RunRef;
+  depth: number;
 }
 
 export interface Run {
@@ -298,6 +325,7 @@ export interface Run {
   startedAt: string;
   lastStepAt: string;
   endedAt?: string;
+  origin?: RunOrigin;
   summary: RunSummary;
   steps?: Step[];
 }
@@ -315,7 +343,7 @@ export interface Grant {
 }
 
 export interface ObservedAccess {
-  kind: "Model" | "Tool" | "Host" | "Secret";
+  kind: "Model" | "Tool" | "Agent" | "Host" | "Secret";
   target: string;
   grant?: string;
   allowed: number;
@@ -336,6 +364,7 @@ export interface AgentAccess {
   observedSince?: string;
   models?: Grant[];
   tools?: Grant[];
+  agents?: Grant[];
   hosts?: Grant[];
   credentials?: { secret: string; key: string; via: string }[];
   serviceAccounts?: string[];

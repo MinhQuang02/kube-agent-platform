@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KAP, RECORDS, kubeGet, kubeMergePatch, kubePost, kubePut, request, scoped } from "./client";
+import { refOf, rootOf } from "@/lib/runTree";
+import { ApiError, KAP, RECORDS, kubeGet, kubeMergePatch, kubePost, kubePut, request, scoped } from "./client";
 import type {
   Agent,
   AgentAccess,
@@ -101,6 +102,54 @@ export function useRun(namespace: string, agent: string, run: string) {
     queryKey: ["run", namespace, agent, run],
     queryFn: () => kubeGet<Run>(`${RECORDS}/namespaces/${namespace}/agents/${agent}/runs/${run}`),
     refetchInterval: (q) => (q.state.data?.endedAt ? false : POLL_INTERVAL),
+  });
+}
+
+export interface RunTree {
+  runs: Run[];
+  /** The only namespace whose runs could be listed. */
+  partial?: string;
+  truncated: boolean;
+}
+
+/** Reads the runs of the chain of calls between agents that a run belongs to. */
+export function useRunTree(run: Run, enabled: boolean) {
+  const self = refOf(run);
+  const root = rootOf(run);
+  const isRoot = !run.origin;
+  return useQuery({
+    queryKey: ["run-tree", root, self],
+    enabled,
+    queryFn: async (): Promise<RunTree> => {
+      const list = (namespace?: string) =>
+        kubeGet<List<Run>>(scoped(RECORDS, namespace, "runs"), {
+          fieldSelector: `origin.root.namespace=${root.namespace},origin.root.agent=${root.agent},origin.root.run=${root.run}`,
+          limit: 500,
+        });
+      let partial: string | undefined;
+      const [descendants, rootRun] = await Promise.all([
+        list().catch((err: unknown) => {
+          if (!(err instanceof ApiError) || err.status !== 403) throw err;
+          partial = self.namespace;
+          return list(self.namespace);
+        }),
+        isRoot
+          ? undefined
+          : kubeGet<Run>(`${RECORDS}/namespaces/${root.namespace}/agents/${root.agent}/runs/${root.run}`, { limit: 1 }).catch(
+              (err: unknown) => {
+                if (err instanceof ApiError && (err.status === 403 || err.status === 404)) return undefined;
+                throw err;
+              },
+            ),
+      ]);
+      return {
+        // The run itself is included even if a list omits it.
+        runs: [run, ...(rootRun ? [rootRun] : []), ...descendants.items],
+        partial,
+        truncated: Boolean(descendants.metadata.continue),
+      };
+    },
+    ...live,
   });
 }
 

@@ -19,10 +19,12 @@ export const reachFields = [
   { value: "reaches.modelProvider", label: "Can use model provider", placeholder: "openai" },
   { value: "reaches.tool", label: "Can call tool", placeholder: "tickets/close" },
   { value: "reaches.toolServer", label: "Can use tool server", placeholder: "tickets" },
+  { value: "reaches.agent", label: "Can call agent", placeholder: "team-b/researcher" },
   { value: "reaches.secret", label: "Can read secret", placeholder: "team-a/billing-db" },
   { value: "uses.host", label: "Connected to host", placeholder: "api.github.com" },
   { value: "uses.model", label: "Called model", placeholder: "openai/gpt-5-mini" },
   { value: "uses.tool", label: "Called tool", placeholder: "tickets/close" },
+  { value: "uses.agent", label: "Called agent", placeholder: "team-b/researcher" },
 ] as const;
 
 export function AccessPage() {
@@ -94,6 +96,7 @@ function AccessTable({ items, showNamespace, filtered }: { items: AgentAccess[];
           {showNamespace && <TH>Namespace</TH>}
           <TH className="text-right">Models</TH>
           <TH className="text-right">Tools</TH>
+          <TH className="text-right">Agents</TH>
           <TH className="text-right">Hosts</TH>
           <TH className="text-right">Secrets</TH>
           <TH className="text-right">Credentials</TH>
@@ -114,6 +117,7 @@ function AccessTable({ items, showNamespace, filtered }: { items: AgentAccess[];
               {showNamespace && <TD className="text-muted">{ns}</TD>}
               <TD className="text-right tabular">{a.models?.length ?? 0}</TD>
               <TD className="text-right tabular">{a.tools?.length ?? 0}</TD>
+              <TD className="text-right tabular">{a.agents?.length ?? 0}</TD>
               <TD className="text-right tabular">{a.hosts?.length ?? 0}</TD>
               <TD className="text-right tabular">{a.secrets?.length ?? 0}</TD>
               <TD className="text-right tabular">{a.credentials?.length ?? 0}</TD>

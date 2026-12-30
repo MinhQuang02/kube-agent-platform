@@ -211,6 +211,7 @@ function RuleMatchText({ match }: { match: AgentPolicy["spec"]["rules"][number][
     ["Operations", match?.operations],
     ["Models", match?.models],
     ["Tools", match?.tools],
+    ["Agents", match?.agents],
     ["Hosts", match?.hosts],
   ].filter((r): r is [string, string[]] => Array.isArray(r[1]) && r[1].length > 0);
   if (!rows.length) return <span className="text-muted">every request</span>;

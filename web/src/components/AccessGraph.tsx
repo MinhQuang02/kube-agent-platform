@@ -16,7 +16,7 @@ import type { AgentAccess, Finding } from "@/api/types";
 import { count } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-type Kind = "Agent" | "Model" | "Tool" | "Host" | "Secret" | "ServiceAccount";
+type Kind = "Agent" | "Peer" | "Model" | "Tool" | "Host" | "Secret" | "ServiceAccount";
 type Status = "used" | "unused" | "broad" | "denied" | "observed" | "none";
 
 interface TargetData extends Record<string, unknown> {
@@ -33,6 +33,7 @@ interface SectionData extends Record<string, unknown> {
 
 const kindIcons: Record<Kind, ComponentType<{ className?: string }>> = {
   Agent: Bot,
+  Peer: Bot,
   Model: Sparkles,
   Tool: Wrench,
   Host: Globe,
@@ -138,12 +139,15 @@ export function accessGraph(access: AgentAccess): { nodes: Node[]; edges: Edge[]
     y += 24;
   };
 
-  const grantSections: { kind: "Model" | "Tool" | "Host"; label: string; grants: AgentAccess["models"] }[] = [
+  const grantSections: { kind: "Model" | "Tool" | "Agent" | "Host"; label: string; grants: AgentAccess["models"] }[] = [
     { kind: "Model", label: "Models", grants: access.models },
     { kind: "Tool", label: "Tools", grants: access.tools },
+    { kind: "Agent", label: "Agents", grants: access.agents },
     { kind: "Host", label: "Egress hosts", grants: access.hosts },
   ];
   for (const s of grantSections) {
+    // "Agent" is the node of the graph's own agent.
+    const nodeKind: Kind = s.kind === "Agent" ? "Peer" : s.kind;
     const observed = (access.observed ?? []).filter((o) => o.kind === s.kind);
     const ungranted = observed.filter((o) => !o.grant);
     if (!s.grants?.length && !ungranted.length) continue;
@@ -163,7 +167,7 @@ export function accessGraph(access: AgentAccess): { nodes: Node[]; edges: Edge[]
         id,
         1,
         {
-          kind: s.kind,
+          kind: nodeKind,
           label: g.grant,
           detail: g.endpoint,
           status: unused ? "unused" : broad ? "broad" : "used",
@@ -181,7 +185,7 @@ export function accessGraph(access: AgentAccess): { nodes: Node[]; edges: Edge[]
           oid,
           2,
           {
-            kind: s.kind,
+            kind: nodeKind,
             label: o.target,
             status: o.denied > 0 ? "denied" : "observed",
             note: o.denied > 0 ? `${count(o.denied)} denied` : undefined,
@@ -199,7 +203,7 @@ export function accessGraph(access: AgentAccess): { nodes: Node[]; edges: Edge[]
         break;
       }
       const oid = `observed:${s.kind}:${o.target}`;
-      target(oid, 2, { kind: s.kind, label: o.target, status: "denied", note: `${count(o.denied)} denied, no grant` }, y);
+      target(oid, 2, { kind: nodeKind, label: o.target, status: "denied", note: `${count(o.denied)} denied, no grant` }, y);
       targets++;
       edge(agentID, oid, { denied: true, label: "denied" });
       y += ROW;
