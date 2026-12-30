@@ -148,6 +148,25 @@ outcome of the call and can choose another course of action, whereas a protocol
 error would typically be retried or abort the run. JSON-RPC batches that contain
 tool calls are rejected, so every call is authorized and recorded individually.
 
+### Agent traffic
+
+Calls to other agents over the Agent2Agent (A2A) protocol are routed through the
+sidecar at `/a2a/<agent>`:
+
+```text
+agent ──▶ sidecar /a2a/<agent> ──token──▶ sidecar of the called agent ──X-Kap-Caller──▶ called agent
+```
+
+The sidecar of the calling agent authorizes each message against `spec.agents`,
+the guardrails and the limit of the delegation depth, and adds an identity token
+with the called agent as its audience. The server issues the token only if the
+called agent admits the caller in `spec.a2a`. The sidecar of the called agent
+verifies the token and removes it, starts a run that is linked to the run that
+made the call, and names the caller in a header that no other client can set.
+Agent cards are relayed with their URLs pointing at the sidecar, so clients
+that discover an agent from its card stay on the governed path. See
+[ADR 0021](adr/0021-agent-to-agent-calls.md).
+
 ### Egress
 
 Other outbound connections are authorized by host. For TLS connections the host
@@ -187,8 +206,9 @@ How a run is identified depends on the agent's mode:
 | `Service` | A run ID created by the sidecar for each inbound request and propagated to outbound calls through W3C `traceparent` and `baggage` headers | No, if the agent propagates trace context (as OpenTelemetry instrumentation does) or handles one request at a time |
 
 A call from another agent also starts a run, which is linked to the run that
-made the call, and which continues until the A2A task that it created is
-finished. See [ADR 0021](adr/0021-agent-to-agent-calls.md).
+made the call and to the run at the root of the chain, and which continues until
+the A2A task that it created is finished. The links let the records API return
+the tree of runs that one request caused, across agents and namespaces.
 
 Agents that manage runs themselves can set the run ID explicitly with the
 `X-Kap-Run-Id` request header or the `kap.run.id` baggage member. Requests of a
