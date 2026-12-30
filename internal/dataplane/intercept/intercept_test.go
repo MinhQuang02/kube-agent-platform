@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -394,13 +395,13 @@ func TestInboundRefusesReservedPorts(t *testing.T) {
 
 func TestInboundRefusesOpaqueConnections(t *testing.T) {
 	raw := serverFirst(t)
-	relay := false
+	var relay atomic.Bool
 	in := &Inbound{
 		Handler: func(*url.URL) http.Handler { return http.NotFoundHandler() },
 		Destination: func(net.Conn) (netip.AddrPort, error) {
 			return netip.AddrPortFrom(netip.MustParseAddr("10.0.0.5"), netip.MustParseAddrPort(raw).Port()), nil
 		},
-		RelayOpaque:     func() bool { return relay },
+		RelayOpaque:     relay.Load,
 		ProtocolTimeout: 50 * time.Millisecond,
 	}
 	l := listen(t)
@@ -420,7 +421,7 @@ func TestInboundRefusesOpaqueConnections(t *testing.T) {
 	if err := read(); err == nil {
 		t.Error("an opaque connection was relayed")
 	}
-	relay = true
+	relay.Store(true)
 	if err := read(); err != nil {
 		t.Errorf("an accepted connection was not relayed: %v", err)
 	}
