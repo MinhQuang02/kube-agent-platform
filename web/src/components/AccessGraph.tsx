@@ -46,8 +46,8 @@ function TargetNode({ data }: NodeProps<Node<TargetData>>) {
   return (
     <div
       className={cn(
-        "w-64 rounded-md border bg-surface px-3 py-2 text-left shadow-xs",
-        data.kind === "Agent" ? "border-accent" : "border-line-strong",
+        "w-64 rounded-lg border bg-surface px-3 py-2 text-left shadow-card",
+        data.kind === "Agent" ? "border-accent bg-accent-soft" : "border-line-strong",
         data.status === "unused" && "border-dashed",
         data.status === "denied" && "border-critical",
       )}
@@ -86,7 +86,7 @@ function StatusIcon({ status }: { status: Status }) {
 }
 
 function SectionNode({ data }: NodeProps<Node<SectionData>>) {
-  return <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">{data.label}</div>;
+  return <div className="text-xs font-semibold text-muted">{data.label}</div>;
 }
 
 const nodeTypes = { target: TargetNode, section: SectionNode };
@@ -171,12 +171,12 @@ export function accessGraph(access: AgentAccess): { nodes: Node[]; edges: Edge[]
           label: g.grant,
           detail: g.endpoint,
           status: unused ? "unused" : broad ? "broad" : "used",
-          note: unused ? "unused" : broad ? "broad grant" : undefined,
+          note: [unused ? "unused" : broad && "broad grant", recorded && !unused && `${count(g.allowed)} allowed`].filter(Boolean).join(" · "),
         },
         top,
       );
       targets++;
-      edge(agentID, id, { unused, label: recorded ? `${count(g.allowed)} allowed` : undefined });
+      edge(agentID, id, { unused });
       // Targets observed under a grant that names one target are the grant itself.
       const distinct = covered.filter((o) => o.target !== g.grant);
       distinct.forEach((o, i) => {
@@ -266,19 +266,19 @@ export function accessGraph(access: AgentAccess): { nodes: Node[]; edges: Edge[]
  */
 export function AccessGraph({ access }: { access: AgentAccess }) {
   const graph = useMemo(() => accessGraph(access), [access]);
-  const height = Math.min(720, Math.max(240, (graph.nodes.at(-1)?.position.y ?? 0) + 120));
+  const height = Math.min(860, Math.max(240, (graph.nodes.at(-1)?.position.y ?? 0) + 120));
   if (graph.nodes.length <= 1) {
     return <p className="p-4 text-sm text-muted">The agent has no grants, secrets or service accounts.</p>;
   }
   return (
     <figure aria-label={`Access graph of ${access.metadata.name}`}>
-      <div style={{ height }} className="rounded-md border border-line bg-page">
+      <div style={{ height }} className="rounded-lg border border-line bg-page">
         <ReactFlow
           nodes={graph.nodes}
           edges={graph.edges}
           nodeTypes={nodeTypes}
           fitView
-          fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
+          fitViewOptions={{ padding: "28px", maxZoom: 1 }}
           minZoom={0.2}
           nodesConnectable={false}
           nodesDraggable={false}

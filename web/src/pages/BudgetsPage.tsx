@@ -20,7 +20,7 @@ export function BudgetsPage() {
         description="Spending limits on the model calls of the agents they select, reset at the start of each UTC period."
       />
       <Card>
-        <QueryState query={budgets} empty={(l) => !l.items.length && <Empty>No budgets.</Empty>}>
+        <QueryState query={budgets} empty={(l) => !l.items.length && <Empty art="budgets" hint="An AgentBudget limits what the agents it selects spend in a period.">No budgets.</Empty>}>
           {(list) => (
             <Table>
               <THead>

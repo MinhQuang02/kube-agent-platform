@@ -88,6 +88,13 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Agent calls in access graphs, anomalies, metrics, traces and the audit log
 - [x] Release v0.4.0
 
+## Milestone 10: Console design
+
+- [x] Logo, wordmark and illustrations
+- [x] Navigation by task, a summary of what needs attention, and layouts for small screens
+- [x] Light and dark themes that meet the WCAG AA contrast ratios
+- [ ] Release v0.5.0
+
 ## Later
 
 - Delegated user identity through token exchange

@@ -7,10 +7,11 @@ import type { AuditReport } from "@/api/types";
 import { useNamespace } from "@/app/namespace";
 import { PageHeader } from "@/components/PageHeader";
 import { StatTile } from "@/components/StatTile";
+import { Toolbar } from "@/components/Toolbar";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
-import { ErrorState, Loading } from "@/components/ui/state";
+import { Empty, ErrorState, Loading } from "@/components/ui/state";
 import { count, dateTime } from "@/lib/format";
 
 /** A page of an agent's audit chain, as the records API serves it. */
@@ -61,7 +62,7 @@ export function AuditPage() {
         description="Verify that an agent's recorded steps are complete and unmodified: the hash chain links every step to the previous one, and signed checkpoints attest the chain's head."
       />
       <Card>
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+        <Toolbar>
           <Select
             value={selected}
             onChange={(e) => setParams(e.target.value ? { agent: e.target.value } : {}, { replace: true })}
@@ -80,11 +81,11 @@ export function AuditPage() {
             })}
           </Select>
           {agents.error !== null && <span className="text-sm text-critical-ink">{errorMessage(agents.error)}</span>}
-        </div>
+        </Toolbar>
         {selNamespace && selName ? (
           <AuditAgent key={selected} namespace={selNamespace} agent={selName} />
         ) : (
-          <p className="p-6 text-sm text-muted">Select an agent to verify or export its audit chain.</p>
+          <Empty art="records">Select an agent to verify or export its audit chain.</Empty>
         )}
       </Card>
     </>

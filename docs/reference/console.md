@@ -10,7 +10,7 @@ installed with the platform as the `kap-console` Deployment and Service in the
 
 | Page | Content |
 |---|---|
-| Fleet | Every agent with its owner, mode, state, pods and activity over the last 24 hours, with totals for the namespace or the cluster. |
+| Fleet | What needs attention: tool calls that await approval, anomalies of the last 24 hours and quarantined agents. Every agent with its owner, mode, pods, state and activity over the last 24 hours, with totals for the namespace or the cluster. |
 | Agent | Activity over 24 hours and 7 days, the declaration, capabilities, run limits, SLOs and conditions; the agent's runs and steps; its access graph and findings; its pods and Kubernetes events. Actions: suspend, resume, quarantine, release. |
 | Runs | Recorded runs, most recently started first. |
 | Run | The run's totals and its timeline: every step with its offset, target, decision and duration, and the recorded data of each step. For runs with calls between agents, the tree of runs that the calls connect, across agents and namespaces, with their status and cost. Action: stop the run. |
@@ -24,6 +24,10 @@ installed with the platform as the `kap-console` Deployment and Service in the
 
 The namespace selector at the top restricts every page to a namespace. Users
 who may not list namespaces type the namespace they work in.
+
+The console follows the light or dark theme of the operating system. The
+account menu selects a theme for the browser. Below a width of 1024 pixels, the
+navigation moves to a menu.
 
 ## Access
 

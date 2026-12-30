@@ -87,7 +87,7 @@ export function AccessPage() {
 }
 
 function AccessTable({ items, showNamespace, filtered }: { items: AgentAccess[]; showNamespace: boolean; filtered: boolean }) {
-  if (!items.length) return <Empty>{filtered ? "No agent matches." : "No agents found."}</Empty>;
+  if (!items.length) return <Empty art={filtered ? "search" : "agents"}>{filtered ? "No agent matches." : "No agents found."}</Empty>;
   return (
     <Table>
       <THead>

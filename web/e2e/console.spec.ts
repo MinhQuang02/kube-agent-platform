@@ -29,6 +29,27 @@ const summary = {
   },
 };
 
+type Activity = Partial<typeof summary.last24Hours>;
+const other = (namespace: string, name: string, description: string, owner: string, minutes: number, activity: Activity, more = {}) => ({
+  ...summary,
+  metadata: { name, namespace },
+  description,
+  owner,
+  lastActivityTime: new Date(Date.now() - minutes * 60_000).toISOString(),
+  last24Hours: { ...summary.last24Hours, denials: 0, ...activity },
+  ...more,
+});
+
+const fleet = [
+  summary,
+  other("team-a", "refunds", "Prepares refunds for review", "payments", 4, { runsEnded: 41, costMicros: 3_870_000, denials: 1 }),
+  other("team-b", "researcher", "Answers questions from the document store", "knowledge", 2, { runsEnded: 128, costMicros: 9_420_000, inputTokens: 842_000 }, { pods: 3 }),
+  other("team-b", "release-notes", "Drafts release notes from merged changes", "developer-tools", 190, { runsEnded: 6, costMicros: 410_000 }, { mode: "Scheduled", pods: 0 }),
+  other("platform", "cluster-doctor", "Diagnoses failing workloads", "sre", 35, { runsEnded: 17, costMicros: 2_160_000 }, { workload: "Attached", pods: 1 }),
+  other("platform", "invoice-import", "Imports supplier invoices", "finance", 1500, { runsEnded: 0, costMicros: 0 }, { state: "Suspended", pods: 0 }),
+  other("team-c", "web-scout", "Collects public product pages", "growth", 58, { runsEnded: 9, costMicros: 780_000, denials: 212 }, { state: "Quarantined", pods: 1 }),
+];
+
 const access = {
   metadata: { name: "triage", namespace: "team-a" },
   observedSince: "2026-12-05T00:00:00Z",
@@ -125,6 +146,32 @@ const anomalies = [
   },
 ];
 
+const policies = [
+  {
+    metadata: { name: "ticket-safety", namespace: "team-a", creationTimestamp: at(-9 * 86_400_000) },
+    spec: {
+      mode: "Enforce",
+      agentSelector: { matchLabels: { tier: "production" } },
+      rules: [
+        { name: "review-bulk-close", action: "RequireApproval", match: { tools: ["tickets/close_all"] }, message: "Bulk closes need a support lead." },
+        { name: "no-external-mail", action: "Deny", match: { tools: ["mail/send"] }, when: "!tool.arguments.to.endsWith('@example.com')" },
+      ],
+    },
+    status: { matchedAgents: 4, conditions: [{ type: "Ready", status: "True" }] },
+  },
+  {
+    metadata: { name: "large-models", namespace: "platform", creationTimestamp: at(-2 * 86_400_000) },
+    spec: { mode: "DryRun", agentSelector: {}, rules: [{ name: "audit-large-models", action: "Audit", match: { models: ["openai/gpt-5"] } }] },
+    status: { matchedAgents: 2, conditions: [{ type: "Ready", status: "True" }] },
+  },
+];
+
+const budget = (name: string, cost: string, limit: string, more = {}) => ({
+  metadata: { name, namespace: "team-a" },
+  spec: { period: "Monthly", limit: { cost: limit }, alertThresholds: [50, 80] },
+  status: { usage: { cost, tokens: 1_204_000 }, matchedAgents: 3, conditions: [{ type: "Ready", status: "True" }], ...more },
+});
+
 async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
@@ -150,7 +197,7 @@ async function mockBackend(page: Page) {
       case "POST /api/k8s/apis/authorization.k8s.io/v1/selfsubjectaccessreviews":
         return json(route, { status: { allowed: true } });
       case `GET ${RECORDS}/agentsummaries`:
-        return json(route, { metadata: {}, items: [summary] });
+        return json(route, { metadata: {}, items: fleet });
       case `GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`:
         return json(route, summary);
       case `GET ${KAP}/namespaces/team-a/agents/triage`:
@@ -167,6 +214,14 @@ async function mockBackend(page: Page) {
         return json(route, { metadata: {}, items: anomalies.slice(0, 1) });
       case `GET ${RECORDS}/approvals`:
         return json(route, { metadata: {}, items: [approval] });
+      case `GET ${KAP}/agentpolicies`:
+        return json(route, { metadata: {}, items: policies });
+      case `GET ${KAP}/agentbudgets`:
+        return json(route, { metadata: {}, items: [budget("support", "31.40", "100"), budget("research", "88.12", "100"), budget("trial", "20", "20", { conditions: [{ type: "Exhausted", status: "True" }] })] });
+      case `GET ${RECORDS}/agentaccesses`:
+        return json(route, { metadata: {}, items: [access] });
+      case `GET ${RECORDS}/steps`:
+        return json(route, { metadata: {}, items: [] });
       default:
         return json(route, { message: `${url.pathname} not found` }, 404);
     }
@@ -194,9 +249,76 @@ test("signs in and shows the fleet", async ({ page }) => {
   await page.getByLabel("Token").fill("token");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("link", { name: "triage" })).toBeVisible();
-  await expect(page.getByText("Cost, last 24 hours")).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Last activity" })).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: test.info().outputPath("fleet.png"), fullPage: true });
 });
+
+test("shows the sign-in page", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Sign in to Kube Agent Platform" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("sign-in.png"), fullPage: true });
+});
+
+test("filters the fleet and links to what needs attention", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("group", { name: "State" }).getByRole("button", { name: /Suspended/ }).click();
+  await expect(page.getByRole("link", { name: "invoice-import" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "triage" })).toBeHidden();
+  await page.getByRole("link", { name: "1 tool call awaits approval" }).click();
+  await expect(page.getByRole("heading", { name: "Approvals" })).toBeVisible();
+});
+
+test("keeps the chosen theme", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Account of alice" }).click();
+  await page.getByRole("menuitemradio", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.screenshot({ path: test.info().outputPath("menu.png") });
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("fits the screen and opens the navigation", async ({ page }) => {
+    await page.goto("/runs/team-a/triage/run-1");
+    await page.getByLabel("Token").fill("token");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByText("pastebin.com:443")).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("run.png") });
+    expect(await page.locator("html").evaluate((e) => e.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    await page.getByRole("link", { name: "Fleet" }).click();
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Fleet" })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("fleet.png") });
+  });
+});
+
+for (const [path, heading, text] of [
+  ["/agents/team-a/triage", "triage Active", "Service level objectives"],
+  ["/policies", "Policies", "ticket-safety"],
+  ["/budgets", "Budgets", "research"],
+  ["/access", "Access", "Broad grant"],
+  ["/steps", "Steps", "No steps match."],
+  ["/audit", "Audit", "Select an agent to verify or export its audit chain."],
+] as const) {
+  test(`shows ${path}`, async ({ page }) => {
+    await page.goto(path);
+    await page.getByLabel("Token").fill("token");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { name: heading, exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByText(text).first()).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("page.png") });
+  });
+}
 
 test("draws the access graph", async ({ page }) => {
   await page.goto("/agents/team-a/triage?tab=access");

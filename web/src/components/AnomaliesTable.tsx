@@ -29,7 +29,7 @@ export function AnomaliesTable({
   showAgent?: boolean;
   showNamespace?: boolean;
 }) {
-  if (anomalies.length === 0) return <Empty>No anomalies match.</Empty>;
+  if (anomalies.length === 0) return <Empty art="anomalies">No anomalies match.</Empty>;
   return (
     <Table>
       <THead>

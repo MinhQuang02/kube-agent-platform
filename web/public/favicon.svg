@@ -1,1 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1757ac"/><path d="M9 8h3.2v6.6L18.4 8h4l-6.6 7 7 9h-4.1l-5.1-6.8-1.4 1.5V24H9z" fill="#fff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <linearGradient id="pod" x1="14" y1="6" x2="50" y2="58" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#2f55e0"/>
+    <stop offset="1" stop-color="#1f35a3"/>
+  </linearGradient>
+  <path d="M32 7l21.7 12.5v25L32 57 10.3 44.5v-25z" fill="url(#pod)" stroke="url(#pod)" stroke-width="8" stroke-linejoin="round"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round">
+    <path d="M24 20v24" stroke-width="6"/>
+    <path d="M26 32l13-10M26 32l13 10" stroke-width="4.5"/>
+  </g>
+  <g fill="#5fe3c0">
+    <circle cx="40.5" cy="21" r="5"/>
+    <circle cx="40.5" cy="43" r="5"/>
+  </g>
+</svg>

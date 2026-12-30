@@ -15,7 +15,7 @@ export function StepsTable({
   showAgent?: boolean;
   showNamespace?: boolean;
 }) {
-  if (steps.length === 0) return <Empty>No steps match.</Empty>;
+  if (steps.length === 0) return <Empty art="search">No steps match.</Empty>;
   return (
     <Table>
       <THead>

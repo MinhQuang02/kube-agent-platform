@@ -60,7 +60,7 @@ export function PoliciesPage() {
     <>
       <PageHeader title="Policies" description="Guardrails evaluated for every model call, tool call and egress connection of the agents they select." />
       <Card>
-        <QueryState query={policies} empty={(l) => !l.items.length && <Empty>No policies.</Empty>}>
+        <QueryState query={policies} empty={(l) => !l.items.length && <Empty art="policies" hint="An AgentPolicy denies, audits or holds requests of the agents it selects.">No policies.</Empty>}>
           {(list) => (
             <Table>
               <THead>
@@ -134,7 +134,7 @@ function PolicyDetails({ policy }: { policy: AgentPolicy }) {
   return (
     <div className="flex flex-col gap-4">
       <Card>
-        <dl className="grid grid-cols-[10rem_minmax(0,1fr)] gap-x-4 gap-y-2 p-4 text-sm">
+        <dl className="grid grid-cols-[minmax(6rem,10rem)_minmax(0,1fr)] gap-x-4 gap-y-2 p-4 text-sm">
           <dt className="text-muted">Mode</dt>
           <dd>
             <ModeLabel mode={policy.spec.mode} />

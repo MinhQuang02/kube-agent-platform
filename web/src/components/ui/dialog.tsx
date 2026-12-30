@@ -19,8 +19,8 @@ export function Dialog({
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-40 bg-black/40" />
-        <D.Content className="fixed top-1/2 left-1/2 z-50 w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-surface p-5 shadow-xl">
+        <D.Overlay className="fixed inset-0 z-40 bg-black/50" />
+        <D.Content className="fixed top-1/2 left-1/2 z-50 w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line bg-surface p-6 shadow-pop">
           <D.Title className="text-base font-semibold">{title}</D.Title>
           {description ? (
             <D.Description className="mt-1.5 text-sm text-muted">{description}</D.Description>
