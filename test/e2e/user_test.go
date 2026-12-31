@@ -166,6 +166,9 @@ ALICE=$(login alice assistants admins,staff) || exit 1
 BOB=$(login bob assistants staff) || exit 1
 OTHER=$(login alice another-service admins) || exit 1
 ask alice /assist '%[2]s' "Authorization: Bearer $ALICE" 'X-Kap-Run-Id: run-alice' 'X-Kap-User: root'
+# The script is repeated until the assistant is reachable: stop before the calls
+# that are counted.
+[ "$status" = 200 ] || exit 1
 ask intruder /assist '%[2]s' "Authorization: Bearer $BOB" 'X-Kap-Run-Id: run-alice'
 ask unnamed /assist '%[2]s' 'X-Kap-Run-Id: run-alice'
 ask anonymous /assist '%[2]s' 'X-Kap-Run-Id: run-anonymous' 'X-Kap-User: alice'
