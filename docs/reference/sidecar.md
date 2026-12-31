@@ -102,7 +102,8 @@ result with `isError: true` and the reason. The sidecar cancels a pending
 approval when the call's run is stopped or the agent is suspended,
 quarantined or locked down. When the agent closes a held request, the approval
 stays pending: a retry of the same call in the same run waits on the same
-approval, and proceeds at once if it was approved meanwhile.
+approval, and proceeds at once if it was approved meanwhile. The server cancels
+an approval that is still pending when the run ends, since no call can use it.
 
 Keepalives do not extend client timeouts that bound the total duration of a
 request, which some MCP client libraries apply, often 30 or 60 seconds. When

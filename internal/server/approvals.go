@@ -25,6 +25,7 @@ import (
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -37,6 +38,7 @@ type ApprovalStore interface {
 	DecideApproval(ctx context.Context, namespace, id string, approve bool, reviewer, reason string) (*store.Approval, error)
 	UseApproval(ctx context.Context, namespace, id string) (*store.Approval, error)
 	CancelApproval(ctx context.Context, namespace, id, reason string) (*store.Approval, error)
+	CancelApprovalsOfRuns(ctx context.Context, ended []store.RunEnd, reason string) ([]store.Approval, error)
 	ExpireApprovals(ctx context.Context) ([]store.Approval, error)
 	Approvals(ctx context.Context, refs []store.ApprovalRef) ([]store.Approval, error)
 	PendingApprovals(ctx context.Context) ([]store.ApprovalCount, error)
@@ -171,6 +173,31 @@ func (a *Approvals) expire(ctx context.Context) {
 	for i := range expired {
 		a.changed(ctx, &expired[i])
 	}
+}
+
+// Record implements Recorder: it cancels the pending approvals of runs that
+// ended. An approval allows a call of its run only, so a decision would have no
+// effect. Failures are logged rather than returned, so that the sidecar does
+// not send the batch again; the approvals expire then.
+func (a *Approvals) Record(ctx context.Context, steps []event.Step) error {
+	var ended []store.RunEnd
+	for i := range steps {
+		if s := &steps[i]; s.Kind == event.KindRunEnded && s.RunID != "" {
+			ended = append(ended, store.RunEnd{Namespace: s.Namespace, Agent: s.Agent, Run: s.RunID, Pod: s.Pod, Time: s.Time})
+		}
+	}
+	if len(ended) == 0 {
+		return nil
+	}
+	canceled, err := a.Store.CancelApprovalsOfRuns(ctx, ended, "the run ended")
+	if err != nil {
+		a.log().Error("canceling the approvals of ended runs failed", "error", err)
+		return nil
+	}
+	for i := range canceled {
+		a.changed(ctx, &canceled[i])
+	}
+	return nil
 }
 
 // requested reports a new request.
