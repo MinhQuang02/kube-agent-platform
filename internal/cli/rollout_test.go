@@ -173,18 +173,22 @@ func TestRolloutWait(t *testing.T) {
 		strings.Count(out, "step 2 of 2 at 50%: gate errors: the candidate has 7 of 20 runs") != 1 {
 		t.Errorf("exit %d: %s%s", code, out, errOut)
 	}
-	api.agent.Status.CandidateRevision = ""
-	api.agent.Status.Rollout = &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutRejected, Revision: "triage-4", Message: "gate errors failed"}
+	api.changeAgent(func(a *kapv1alpha1.Agent) {
+		a.Status.CandidateRevision = ""
+		a.Status.Rollout = &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutRejected, Revision: "triage-4", Message: "gate errors failed"}
+	})
 	if code, out, _ := kap("rollout", "status", "triage", "--wait"); code != 1 || !strings.Contains(out, "Rejected:   triage-4") {
 		t.Errorf("rejected: exit %d: %s", code, out)
 	}
-	api.agent.Status.StableRevision, api.agent.Status.CandidateRevision = "triage-4", ""
-	api.agent.Status.Rollout = &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutComplete, Revision: "triage-4"}
+	api.changeAgent(func(a *kapv1alpha1.Agent) {
+		a.Status.StableRevision, a.Status.CandidateRevision = "triage-4", ""
+		a.Status.Rollout = &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutComplete, Revision: "triage-4"}
+	})
 	if code, out, _ := kap("rollout", "status", "triage", "--wait"); code != 0 || !strings.Contains(out, "Complete") {
 		t.Errorf("complete: exit %d: %s", code, out)
 	}
 	// A status of an earlier generation does not end the wait.
-	api.agent.Generation++
+	api.changeAgent(func(a *kapv1alpha1.Agent) { a.Generation++ })
 	if code, _, _ := kap("rollout", "status", "triage", "--wait", "--timeout", "50ms"); code != 1 {
 		t.Error("the wait ended before the controller observed the agent")
 	}
