@@ -46,6 +46,7 @@ const fleet = [
   other("team-b", "researcher", "Answers questions from the document store", "knowledge", 2, { runsEnded: 128, costMicros: 9_420_000, inputTokens: 842_000 }, { pods: 3 }),
   other("team-b", "release-notes", "Drafts release notes from merged changes", "developer-tools", 190, { runsEnded: 6, costMicros: 410_000 }, { mode: "Scheduled", pods: 0 }),
   other("platform", "cluster-doctor", "Diagnoses failing workloads", "sre", 35, { runsEnded: 17, costMicros: 2_160_000 }, { workload: "Attached", pods: 1 }),
+  other("platform", "backup-auditor", "Checks that backups can be restored", "sre", 600, { runsEnded: 0, costMicros: 0 }, { ready: false, pods: 0 }),
   other("platform", "invoice-import", "Imports supplier invoices", "finance", 1500, { runsEnded: 0, costMicros: 0 }, { state: "Suspended", pods: 0 }),
   other("team-c", "web-scout", "Collects public product pages", "growth", 58, { runsEnded: 9, costMicros: 780_000, denials: 212 }, { state: "Quarantined", pods: 1 }),
 ];

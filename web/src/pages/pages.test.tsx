@@ -64,6 +64,25 @@ describe("fleet", () => {
     expect(screen.getByRole("link", { name: "writer" })).toBeInTheDocument();
   });
 
+  it("points to agents that are not ready", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries`]: {
+        metadata: {},
+        items: [
+          summary,
+          { ...summary, metadata: { name: "writer", namespace: "team-a" }, ready: false, pods: 0 },
+          { ...summary, metadata: { name: "paused", namespace: "team-a" }, ready: false, state: "Suspended" },
+        ],
+      },
+    });
+    renderApp("/", "team-a");
+    expect(await screen.findByText("1 active · 1 not ready · 1 suspended · 0 quarantined")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "1 agent is not ready" }));
+    expect(screen.getByRole("link", { name: "writer" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "triage" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getByText("Not ready")).toBeInTheDocument();
+  });
+
   it("shows API errors", async () => {
     fakeBackend({
       [`GET ${RECORDS}/agentsummaries`]: status(403, { message: "agentsummaries is forbidden", reason: "Forbidden" }),
@@ -91,6 +110,24 @@ describe("agent", () => {
     const patch = calls.find((c) => c.method === "PATCH");
     expect(patch?.headers.get("Content-Type")).toBe("application/merge-patch+json");
     expect(patch?.body).toEqual({ spec: { quarantine: { reason: "exfiltration attempt" } } });
+  });
+
+  it("says why an agent is not ready", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: { ...summary, ready: false, pods: 0 },
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: {
+        ...agent,
+        status: {
+          pods: 0,
+          conditions: [{ type: "Ready", status: "False", reason: "WaitingForPods", message: "0 of 1 pods of the Deployment are available" }],
+        },
+      },
+    });
+    renderApp("/agents/team-a/triage");
+    const notice = (await screen.findByText("This agent is not ready.")).closest("[role=status]") as HTMLElement;
+    expect(await within(notice).findByText("0 of 1 pods of the Deployment are available")).toBeInTheDocument();
+    expect(within(notice).getByRole("link", { name: "Show its pods and events" })).toHaveAttribute("href", "/agents/team-a/triage?tab=pods");
+    expect(screen.getByText("Not ready")).toBeInTheDocument();
   });
 
   it("hides actions the user may not take", async () => {
