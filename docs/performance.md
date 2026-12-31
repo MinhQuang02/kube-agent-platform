@@ -52,6 +52,22 @@ Model calls typically take hundreds of milliseconds to seconds, so the sidecar
 adds well under one percent to their latency. A single agent sends far fewer
 requests than the throughput above.
 
+## Start of tasks
+
+A task waits until its pod has started: scheduling, the init container, the sidecar, and
+loading the agent's framework. A [warm pool](concepts.md#warm-pools) does this before the
+task exists. Measured on the workstation with the `openai-agents` example, whose image was
+already on the node, from the creation of the AgentTask to the agent's first model call,
+five tasks each:
+
+| Agent | First model call after |
+|---|---|
+| New pod for each task | 4.3 to 5.3 s |
+| Warm pool | 0.34 to 0.43 s |
+
+The difference is larger when the node has to pull the image, when nodes have to be added,
+and with a sandboxed runtime such as gVisor.
+
 ## Objectives
 
 | Objective | Target | Workstation | CI runner |
