@@ -13,7 +13,10 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/types"
 
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
@@ -53,7 +56,7 @@ func newEventsHandler(t *testing.T) (*EventsHandler, *memoryRecorder) {
 func TestEventsHandlerAttributesEventsToTheCaller(t *testing.T) {
 	h, rec := newEventsHandler(t)
 	body := `[
-		{"kind":"ModelCall","namespace":"team-b","agent":"spoofed","pod":"other","runID":"r1","decision":{"allowed":true}},
+		{"kind":"ModelCall","namespace":"team-b","agent":"spoofed","pod":"other","revision":"spoofed","runID":"r1","decision":{"allowed":true}},
 		{"kind":"Unknown","runID":"r1"},
 		{"kind":"RunEnded","runID":"r1","decision":{"allowed":true},"runUsage":{"steps":1}}
 	]`
@@ -70,9 +73,30 @@ func TestEventsHandlerAttributesEventsToTheCaller(t *testing.T) {
 		t.Fatalf("recorded %d steps", len(rec.steps))
 	}
 	for _, s := range rec.steps {
-		if s.Namespace != "team-a" || s.Agent != "triage" || s.Pod != "triage-abc" {
-			t.Errorf("step attributed to %s/%s pod %s", s.Namespace, s.Agent, s.Pod)
+		if s.Namespace != "team-a" || s.Agent != "triage" || s.Pod != "triage-abc" || s.Revision != "" {
+			t.Errorf("step attributed to %s/%s revision %q pod %s", s.Namespace, s.Agent, s.Revision, s.Pod)
 		}
+	}
+}
+
+func TestEventsHandlerRecordsTheRevisionOfThePod(t *testing.T) {
+	ch, c := newHandler(t)
+	rec := &memoryRecorder{}
+	h := &EventsHandler{Auth: ch.Auth, Pods: ch.Pods, Recorder: rec}
+	pod := &corev1.Pod{}
+	if err := c.Get(t.Context(), types.NamespacedName{Namespace: "team-a", Name: "triage-abc"}, pod); err != nil {
+		t.Fatal(err)
+	}
+	pod.Labels[kapv1alpha1.LabelRevision] = "triage-2"
+	if err := c.Update(t.Context(), pod); err != nil {
+		t.Fatal(err)
+	}
+	body := `[{"kind":"ModelCall","revision":"triage-1","runID":"r1","decision":{"allowed":true}}]`
+	if w := postEvents(h, "agent", body); w.Code != http.StatusAccepted || len(rec.steps) != 1 {
+		t.Fatalf("status = %d %s, recorded %d steps", w.Code, w.Body, len(rec.steps))
+	}
+	if got := rec.steps[0].Revision; got != "triage-2" {
+		t.Errorf("revision = %q, want that of the pod", got)
 	}
 }
 

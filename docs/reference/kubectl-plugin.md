@@ -52,6 +52,7 @@ Lists recorded runs, most recently started first.
 | `-A`, `--all-namespaces` | List the runs of all namespaces. |
 | `--agent` | List only the runs of one agent. |
 | `--user` | List only the runs that [acted for the user](../concepts.md#acting-for-users) with this subject or name. |
+| `--revision` | List only the runs of this revision of an agent. |
 | `--since` | List only runs started within a duration, such as `1h`, or since an RFC 3339 time. |
 | `--limit` | Maximum number of runs, 50 by default; `0` lists all. |
 | `-o`, `--output` | `json` or `yaml` instead of a table. |

@@ -28,7 +28,10 @@ type Run struct {
 
 	Agent string `json:"agent"`
 	// Mode is the workload mode of the agent: Service, Task or Scheduled.
-	Mode       string     `json:"mode,omitempty"`
+	Mode string `json:"mode,omitempty"`
+	// Revision is the name of the AgentRevision that executed the run, if the
+	// agent has revisions.
+	Revision   string     `json:"revision,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`
 	LastStepAt time.Time  `json:"lastStepAt"`
 	EndedAt    *time.Time `json:"endedAt,omitempty"`
@@ -56,8 +59,13 @@ type RunSummary struct {
 	AgentCalls        int64 `json:"agentCalls"`
 	EgressConnections int64 `json:"egressConnections"`
 	Denials           int64 `json:"denials"`
-	InputTokens       int64 `json:"inputTokens"`
-	OutputTokens      int64 `json:"outputTokens"`
+	// Errors counts the allowed model, tool and agent calls that failed: the
+	// upstream answered with a server error or not at all. ToolErrors counts
+	// the tool calls whose result reports an error.
+	Errors       int64 `json:"errors"`
+	ToolErrors   int64 `json:"toolErrors"`
+	InputTokens  int64 `json:"inputTokens"`
+	OutputTokens int64 `json:"outputTokens"`
 	// CostMicros is the cost of the run's model calls in millionths of a US
 	// dollar.
 	CostMicros int64 `json:"costMicros"`

@@ -58,6 +58,7 @@ const (
 	attrRunID          = "kap.run.id"
 	attrStepID         = "kap.step.id"
 	attrAgentMode      = "kap.agent.mode"
+	attrAgentRevision  = "kap.agent.revision"
 	attrToolServer     = "kap.tool_server.name"
 	attrCost           = "kap.cost.usd"
 	attrStream         = "kap.model.stream"
@@ -216,6 +217,9 @@ func (c *converter) runSpan(st *event.Step, tc event.TraceContext, hasParent boo
 	}
 	if hasParent {
 		stub.Parent = spanContext(tid, tc.SpanID, true)
+	}
+	if st.Revision != "" {
+		stub.Attributes = append(stub.Attributes, attribute.String(attrAgentRevision, st.Revision))
 	}
 	if u := st.User; u != nil {
 		stub.Attributes = append(stub.Attributes, attribute.String(attrUserID, u.Subject))

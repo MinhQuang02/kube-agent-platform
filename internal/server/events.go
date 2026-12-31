@@ -40,8 +40,8 @@ func (rs Recorders) Record(ctx context.Context, steps []event.Step) error {
 	return nil
 }
 
-// EventsHandler accepts batches of step events from sidecars. The agent,
-// namespace and pod of every event are set from the caller's verified
+// EventsHandler accepts batches of step events from sidecars. The agent, its
+// revision, the namespace and the pod of every event are set from the caller's verified
 // identity, so a sidecar can only report events of its own agent.
 type EventsHandler struct {
 	Auth     Authenticator
@@ -89,7 +89,7 @@ func (h *EventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			continue
 		}
-		s.Namespace, s.Agent, s.Pod = caller.Namespace, agent, caller.PodName
+		s.Namespace, s.Agent, s.Pod, s.Revision = caller.Namespace, agent, caller.PodName, caller.Revision
 		accepted = append(accepted, *s)
 	}
 	if err := h.Recorder.Record(r.Context(), accepted); err != nil {

@@ -84,6 +84,14 @@ type Run struct {
 	Origin *event.Origin `json:"origin,omitempty"`
 	// User is the user that the run acted for, if it had one.
 	User *event.User `json:"user,omitempty"`
+	// Revision is the revision of the agent that executed the run, if the
+	// agent has revisions.
+	Revision string `json:"revision,omitempty"`
+	// Errors counts the allowed model, tool and agent calls that failed: the
+	// upstream answered with a server error or not at all. ToolErrors counts
+	// the tool calls whose result reports an error.
+	Errors     int64 `json:"errors"`
+	ToolErrors int64 `json:"toolErrors"`
 }
 
 // UserQuery selects the runs of a user. Empty fields match all values.
@@ -99,6 +107,8 @@ type RunQuery struct {
 	Namespace string
 	// Agent restricts the runs to one agent if set.
 	Agent string
+	// Revision restricts the runs to one revision of an agent if set.
+	Revision string
 	// Root selects the runs in the chains of calls that start at a run, and
 	// Parent the runs that the calls of a run started. Empty fields match all
 	// values.
@@ -431,7 +441,8 @@ INSERT INTO kap_inserted_steps SELECT * FROM inserted`
 // updateRunsSQL adds the inserted steps to the totals of their runs.
 const updateRunsSQL = `
 INSERT INTO kap_runs AS r (namespace, agent, run_id, mode, started_at, last_step_at, ended_at,
-    steps, model_calls, tool_calls, agent_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events, origin, run_user)
+    steps, model_calls, tool_calls, agent_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events, origin, run_user,
+    revision, errors, tool_errors)
 SELECT namespace, agent, run_id,
     coalesce(max(data->>'mode'), ''),
     min(time),
@@ -448,7 +459,12 @@ SELECT namespace, agent, run_id,
     coalesce(sum((data->'usage'->>'costMicros')::bigint), 0),
     count(*) FILTER (WHERE kind IN ` + runtimeKinds + `),
     (array_agg(data->'origin') FILTER (WHERE data ? 'origin'))[1],
-    (array_agg(data->'user') FILTER (WHERE data ? 'user'))[1]
+    (array_agg(data->'user') FILTER (WHERE data ? 'user'))[1],
+    coalesce(max(data->>'revision'), ''),
+    count(*) FILTER (WHERE kind IN ('ModelCall', 'ToolCall', 'AgentCall') AND allowed AND
+        (coalesce((data->>'statusCode')::int, 0) >= 500 OR
+         coalesce((data->>'statusCode')::int, 0) = 0 AND coalesce(data->>'error', '') <> '')),
+    count(*) FILTER (WHERE kind = 'ToolCall' AND allowed AND data->'toolResultError' = 'true')
 FROM kap_inserted_steps
 WHERE run_id <> ''
 GROUP BY namespace, agent, run_id
@@ -469,7 +485,10 @@ ON CONFLICT (namespace, agent, run_id) DO UPDATE SET
     cost_micros    = r.cost_micros + EXCLUDED.cost_micros,
     runtime_events = r.runtime_events + EXCLUDED.runtime_events,
     origin         = coalesce(r.origin, EXCLUDED.origin),
-    run_user       = coalesce(r.run_user, EXCLUDED.run_user)`
+    run_user       = coalesce(r.run_user, EXCLUDED.run_user),
+    revision       = CASE WHEN r.revision = '' THEN EXCLUDED.revision ELSE r.revision END,
+    errors         = r.errors + EXCLUDED.errors,
+    tool_errors    = r.tool_errors + EXCLUDED.tool_errors`
 
 // governedKinds and runtimeKinds are SQL lists of the kinds of governed
 // requests and of runtime events. Only governed requests count as the steps
@@ -480,13 +499,14 @@ const (
 )
 
 const runColumns = `namespace, agent, run_id, mode, started_at, last_step_at, ended_at,
-    steps, model_calls, tool_calls, agent_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events, origin, run_user`
+    steps, model_calls, tool_calls, agent_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events, origin, run_user,
+    revision, errors, tool_errors`
 
 func scanRun(row pgx.CollectableRow) (Run, error) {
 	var r Run
 	err := row.Scan(&r.Namespace, &r.Agent, &r.ID, &r.Mode, &r.StartedAt, &r.LastStepAt, &r.EndedAt,
 		&r.Steps, &r.ModelCalls, &r.ToolCalls, &r.AgentCalls, &r.Egress, &r.Denials, &r.InputTokens, &r.OutputTokens, &r.CostMicros,
-		&r.RuntimeEvents, &r.Origin, &r.User)
+		&r.RuntimeEvents, &r.Origin, &r.User, &r.Revision, &r.Errors, &r.ToolErrors)
 	return r, err
 }
 
@@ -516,6 +536,10 @@ func (s *Store) ListRuns(ctx context.Context, q RunQuery) (RunPage, error) {
 	if q.Agent != "" {
 		args = append(args, q.Agent)
 		where = append(where, fmt.Sprintf("agent = $%d", len(args)))
+	}
+	if q.Revision != "" {
+		args = append(args, q.Revision)
+		where = append(where, fmt.Sprintf("revision <> '' AND revision = $%d", len(args)))
 	}
 	for _, o := range []struct {
 		link string

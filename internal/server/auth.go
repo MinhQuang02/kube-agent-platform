@@ -29,6 +29,9 @@ type Caller struct {
 	PodUID         string
 	// NodeName is the node of the pod, if the token carries it.
 	NodeName string
+	// Revision is the revision of the agent that the pod runs, if the agent
+	// has revisions. It is known once a PodVerifier verified the pod.
+	Revision string
 }
 
 // ErrUnauthenticated is returned for missing, invalid or unsuitable tokens.
