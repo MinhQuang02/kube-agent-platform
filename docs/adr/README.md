@@ -29,6 +29,7 @@ decision that changes is superseded by a new record.
 | [0021](0021-agent-to-agent-calls.md) | Govern calls between agents over A2A | Accepted |
 | [0022](0022-delegated-user-identity.md) | Act for users with exchanged tokens | Accepted |
 | [0023](0023-agent-revisions.md) | Roll out agents as revisions | Accepted |
+| [0024](0024-rollout-gates.md) | Decide rollouts by the runs of the candidate | Accepted |
 
 ## Template
 

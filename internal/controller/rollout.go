@@ -189,6 +189,9 @@ func (r *AgentReconciler) judge(ctx context.Context, agent *kapv1alpha1.Agent, o
 			current.Name, stable.Name, len(steps))
 	}
 	ro := st.Rollout
+	if g := failedGate(ro, current.Status.Analysis); g != nil {
+		return verdictReject, fmt.Sprintf("gate %s failed: %s", g.Name, g.Message), nil
+	}
 	if ro.Phase == kapv1alpha1.RolloutAwaitingPromotion {
 		if agent.Spec.Rollout.Promotion == kapv1alpha1.RolloutPromotionManual {
 			return verdictProgress, "", nil
@@ -207,6 +210,9 @@ func (r *AgentReconciler) judge(ctx context.Context, agent *kapv1alpha1.Agent, o
 		return verdictReject, pods.failure, nil
 	}
 	waiting := pods.waiting
+	if waiting == "" {
+		waiting = r.waitingForRuns(agent, current.Status.Analysis, now)
+	}
 	if agent.Spec.Suspend {
 		waiting = "the agent is suspended"
 	}
@@ -233,6 +239,48 @@ func (r *AgentReconciler) judge(ctx context.Context, agent *kapv1alpha1.Agent, o
 		return verdictProgress, "", nil
 	}
 	return verdictPromote, "", nil
+}
+
+// analysisMaxAge is the age up to which the analysis of a candidate's runs is
+// accepted. The server renews it more often while a rollout is in progress.
+const analysisMaxAge = 5 * time.Minute
+
+// failedGate returns a gate that the candidate failed since its rollout started.
+func failedGate(ro *kapv1alpha1.RolloutStatus, a *kapv1alpha1.RevisionAnalysis) *kapv1alpha1.GateStatus {
+	if a == nil || a.ObservedAt.Before(ro.StartedAt) {
+		return nil
+	}
+	for i := range a.Gates {
+		if a.Gates[i].Result == kapv1alpha1.GateFailed {
+			return &a.Gates[i]
+		}
+	}
+	return nil
+}
+
+// waitingForRuns describes the runs that the current step still needs, if any.
+func (r *AgentReconciler) waitingForRuns(agent *kapv1alpha1.Agent, a *kapv1alpha1.RevisionAnalysis, now metav1.Time) string {
+	ro, spec := agent.Status.Rollout, agent.Spec.Rollout
+	minRuns := int64(ptr.Deref(spec.Steps[ro.Step-1].MinRuns, 0))
+	if minRuns == 0 && len(spec.Gates) == 0 {
+		return ""
+	}
+	if a == nil || a.Step != ro.Step || a.ObservedAt.Before(ro.StepStartedAt) || now.Sub(a.ObservedAt.Time) > analysisMaxAge {
+		return "waiting for the analysis of the candidate's runs"
+	}
+	if a.StepRuns < minRuns {
+		return fmt.Sprintf("%d of %d runs of the step have ended", a.StepRuns, minRuns)
+	}
+	for _, g := range spec.Gates {
+		i := slices.IndexFunc(a.Gates, func(s kapv1alpha1.GateStatus) bool { return s.Name == g.Name })
+		if i < 0 {
+			return "waiting for the analysis of gate " + g.Name
+		}
+		if s := &a.Gates[i]; s.Result != kapv1alpha1.GatePassed {
+			return fmt.Sprintf("gate %s: %s", g.Name, s.Message)
+		}
+	}
+	return ""
 }
 
 // stepTimeLeft returns how much of the minimum duration of the current step is

@@ -394,3 +394,72 @@ func TestTaskShares(t *testing.T) {
 		t.Errorf("%d of 5000 tasks run the candidate at 20%%", n)
 	}
 }
+
+func setAnalysis(t *testing.T, ns, name string, a kapv1alpha1.RevisionAnalysis) {
+	t.Helper()
+	eventually(t, "analysis of "+name, func() error {
+		rev := &kapv1alpha1.AgentRevision{}
+		if err := get(t, ns, name, rev); err != nil {
+			return err
+		}
+		original := rev.DeepCopy()
+		a.ObservedAt = metav1.NewTime(time.Now().Add(time.Second))
+		rev.Status.Analysis = &a
+		return k8sClient.Status().Patch(context.Background(), rev, client.MergeFrom(original))
+	})
+}
+
+func waitForMessage(t *testing.T, agent *kapv1alpha1.Agent, want string) {
+	t.Helper()
+	eventually(t, "message "+want, func() error {
+		current := &kapv1alpha1.Agent{}
+		if err := k8sClient.Get(context.Background(), client.ObjectKeyFromObject(agent), current); err != nil {
+			return err
+		}
+		if current.Status.Rollout == nil || current.Status.Rollout.Message != want {
+			return fmt.Errorf("rollout = %+v", current.Status.Rollout)
+		}
+		return nil
+	})
+}
+
+func TestRolloutGates(t *testing.T) {
+	requireEnvtest(t)
+	ns := newNamespace(t)
+	agent := createAgent(t, ns, func(a *kapv1alpha1.Agent) {
+		a.Spec.Mode = kapv1alpha1.AgentModeTask
+		a.Spec.Rollout = &kapv1alpha1.RolloutSpec{
+			Steps:     []kapv1alpha1.RolloutStep{{Weight: 50, MinRuns: ptr.To[int32](10)}, {Weight: 100}},
+			Gates:     []kapv1alpha1.RolloutGate{{Name: "errors", Measure: kapv1alpha1.MeasureErrorRate, Threshold: "5"}},
+			Promotion: kapv1alpha1.RolloutPromotionManual,
+		}
+	})
+	waitForRollout(t, agent, kapv1alpha1.RolloutComplete, "triage-1", "", 0)
+	updateAgent(t, agent, setImage("example.com/triage:2.0"))
+	waitForMessage(t, agent, "waiting for the analysis of the candidate's runs")
+
+	passed := []kapv1alpha1.GateStatus{{Name: "errors", Result: kapv1alpha1.GatePassed}}
+	setAnalysis(t, ns, "triage-2", kapv1alpha1.RevisionAnalysis{Step: 1, Runs: 4, StepRuns: 4, Gates: passed})
+	waitForMessage(t, agent, "4 of 10 runs of the step have ended")
+	setAnalysis(t, ns, "triage-2", kapv1alpha1.RevisionAnalysis{Step: 1, Runs: 10, StepRuns: 10,
+		Gates: []kapv1alpha1.GateStatus{{Name: "errors", Result: kapv1alpha1.GatePending, Message: "the candidate has 10 of 12 runs"}}})
+	waitForMessage(t, agent, "gate errors: the candidate has 10 of 12 runs")
+
+	// The analysis of an earlier step does not end the next one.
+	setAnalysis(t, ns, "triage-2", kapv1alpha1.RevisionAnalysis{Step: 1, Runs: 12, StepRuns: 12, Gates: passed})
+	waitForRollout(t, agent, kapv1alpha1.RolloutProgressing, "triage-1", "triage-2", 2)
+	waitForMessage(t, agent, "waiting for the analysis of the candidate's runs")
+	setAnalysis(t, ns, "triage-2", kapv1alpha1.RevisionAnalysis{Step: 2, Runs: 13, StepRuns: 1, Gates: passed})
+	waitForRollout(t, agent, kapv1alpha1.RolloutAwaitingPromotion, "triage-1", "triage-2", 2)
+
+	// A gate that fails later still rejects the candidate.
+	setAnalysis(t, ns, "triage-2", kapv1alpha1.RevisionAnalysis{Step: 2, Runs: 20, StepRuns: 8,
+		Gates: []kapv1alpha1.GateStatus{{Name: "errors", Result: kapv1alpha1.GateFailed, Message: "the percentage of failed calls is 12, and must be at most 5"}}})
+	current := waitForRollout(t, agent, kapv1alpha1.RolloutRejected, "triage-1", "", 0)
+	if current.Status.Rollout.Message != "gate errors failed: the percentage of failed calls is 12, and must be at most 5" {
+		t.Errorf("message = %q", current.Status.Rollout.Message)
+	}
+	if rev := waitForRevision(t, ns, "triage-2", kapv1alpha1.RevisionRejected); rev.Status.Analysis == nil {
+		t.Error("the analysis of the rejected revision is lost")
+	}
+}

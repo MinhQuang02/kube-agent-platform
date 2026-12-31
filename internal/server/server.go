@@ -68,6 +68,9 @@ type Options struct {
 	// Scores records the evaluation scores of runs; nil if recording is not
 	// configured.
 	Scores ScoreStore
+	// Revisions measures the runs of revisions for the gates of rollouts; nil if
+	// recording is not configured, in which case rollouts with gates wait.
+	Revisions RevisionStore
 	// Approvals records approvals of held tool calls; nil if the server has
 	// no database, in which case held tool calls are denied.
 	Approvals ApprovalStore
@@ -215,6 +218,13 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		if err := mgr.Add(status); err != nil {
 			return nil, err
 		}
+	}
+	rollouts := &RolloutAnalyzer{Client: mgr.GetClient(), Runs: o.Revisions, Logger: o.Logger}
+	if o.Metrics != nil {
+		rollouts.RegisterMetrics(o.Metrics)
+	}
+	if err := mgr.Add(rollouts); err != nil {
+		return nil, err
 	}
 	if o.Checkpoints != nil {
 		if err := mgr.Add(&Checkpointer{Store: o.Checkpoints, Reader: mgr.GetAPIReader(), Namespace: o.Namespace,
