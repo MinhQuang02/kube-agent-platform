@@ -1,0 +1,59 @@
+# Scores the runs of the runbook assistant every minute with evaluator.py, which
+# the ConfigMap runbook-evaluator holds.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: runbook-evaluator
+  namespace: kap-examples
+---
+# Allows the evaluator to read runs and to score them, and nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: runbook-evaluator
+  namespace: kap-examples
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kap-run-evaluator
+subjects:
+  - kind: ServiceAccount
+    name: runbook-evaluator
+    namespace: kap-examples
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: runbook-evaluator
+  namespace: kap-examples
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          serviceAccountName: runbook-evaluator
+          restartPolicy: Never
+          containers:
+            - name: evaluator
+              image: python:3.13-slim
+              command: ["python", "/evaluator/evaluator.py"]
+              env:
+                - name: AGENT
+                  value: runbook-assistant
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65532
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: evaluator
+                  mountPath: /evaluator
+          volumes:
+            - name: evaluator
+              configMap:
+                name: runbook-evaluator

@@ -82,9 +82,9 @@ A new revision starts as the **candidate**, next to the **stable** revision:
   executes. `status.revision` of an AgentTask names its revision.
 
 A step ends when the candidate's pods are available, `minDuration` has passed and the
-[gates](#gates) pass. After the last one, the candidate becomes the stable revision, or waits for an operator if
-`promotion` is `Manual`. Without `steps`, a new revision replaces the stable one at once,
-and the agent only keeps its history.
+[gates](#gates) pass. After the last one, the candidate becomes the stable revision, or
+waits for an operator if `promotion` is `Manual`. Without `steps`, a new revision replaces
+the stable one at once, and the agent only keeps its history.
 
 Pods are governed by the grants and limits of the revision that they run: a new tool is
 available to the candidate, but not to the stable revision. There are three exceptions,
@@ -97,8 +97,9 @@ which take effect without steps:
   rolled out.
 
 A candidate that fails a gate, or whose pods do not become available within the
-Deployment's progress deadline, is **rejected**: its pods are removed, and the agent keeps running the stable revision.
-The platform does not try it again until the settings change or an operator asks for it.
+Deployment's progress deadline, is **rejected**: its pods are removed, and the agent keeps
+running the stable revision. The platform does not try it again until the settings change
+or an operator asks for it.
 
 The agent's status names the `stableRevision` and the `candidateRevision`, and describes
 the `rollout`. The `RolledOut` condition is `True` when the agent runs the revision of its
@@ -168,7 +169,7 @@ waits for promotion.
 are set, the stricter one applies.
 
 Gates consider the runs of the candidate that ended since its rollout started. The stable
-revision is measured by its runs since one day before. A gate is undecided until the
+revision is always measured too, by its runs since one day before. A gate is undecided until the
 candidate, and for `maxRegression` also the stable revision, has the `minRuns` of the gate,
 which defaults to that of the first step. The rollout waits for undecided gates; an
 operator can promote the candidate without them.
@@ -180,7 +181,9 @@ kubectl kap rollout status support -n team-support
 ```
 
 Gates and `minRuns` require that the server records runs in a database. See
-[ADR 0024](adr/0024-rollout-gates.md).
+[ADR 0024](adr/0024-rollout-gates.md), and the
+[`rollout` example](../examples/README.md#rollout-a-changed-prompt-that-has-to-prove-itself)
+for an agent whose runs are scored by a scheduled job.
 
 ### Fleet inventory
 

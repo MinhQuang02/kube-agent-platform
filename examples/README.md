@@ -12,6 +12,7 @@ bounded by the limits and guardrails of its Agent resource.
 | [crewai](crewai) | CrewAI | Scheduled | A multi-agent crew on a cron schedule |
 | [a2a](a2a) | OpenAI Agents SDK, A2A Python SDK | Task and Service | An agent that delegates to another agent, and the tree of their runs |
 | [users](users) | OpenAI Agents SDK, Keycloak | Service | An agent that acts for the signed-in user, with tokens that only the tool server accepts |
+| [rollout](rollout) | LangGraph | Service | A changed prompt that takes over in steps, and is rejected if its runs score worse |
 | [attach](attach) | OpenAI SDK | Service, attached | Governing an existing Deployment without changing it |
 | [mcp-server](mcp-server) | MCP Python SDK | | The tool server that the examples use |
 
@@ -187,6 +188,53 @@ The records name the employee of each run:
 
 ```sh
 kubectl kap runs -n kap-examples --user bob
+```
+
+## Rollout: a changed prompt that has to prove itself
+
+The runbook assistant is the LangGraph agent with a `rollout`: a change serves half of
+the requests until five of its runs have ended and pass the gates. One of the gates is
+the score `grounded`, which a small evaluator records for each run: 1 if the agent read
+the runbooks before it answered, and 0 otherwise.
+
+```sh
+kubectl -n kap-examples create configmap runbook-evaluator --from-file=examples/rollout/evaluator.py
+kubectl apply -f examples/rollout/agent.yaml -f examples/rollout/evaluator.yaml
+kubectl -n kap-examples rollout status deployment/runbook-assistant
+```
+
+Keep asking questions from a pod in the cluster:
+
+```sh
+kubectl -n kap-examples run questions --restart=Never --image=curlimages/curl:8.17.0 --command -- \
+  sh -c 'while true; do curl -s http://runbook-assistant/chat -H "content-type: application/json" \
+    -d "{\"message\": \"How do I respond to a disk pressure alert?\"}"; echo; sleep 5; done'
+```
+
+Now change the prompt for faster answers, which makes the agent skip the runbooks:
+
+```sh
+kubectl -n kap-examples get agent runbook-assistant -o json |
+  jq '(.spec.workload.template.spec.containers[0].env[] | select(.name == "SYSTEM_PROMPT")).value =
+    "You are an operations assistant. Answer at once from your own knowledge. Do not call tools."' |
+  kubectl apply -f -
+kubectl kap rollout status runbook-assistant -n kap-examples --wait
+```
+
+The new revision runs next to the stable one, and answers without the runbooks. Once five
+of its runs have scores, the gate `grounded` fails, and the agent continues with the
+stable revision:
+
+```sh
+kubectl kap rollout history runbook-assistant -n kap-examples
+kubectl kap runs -n kap-examples --agent runbook-assistant --revision runbook-assistant-2
+```
+
+Return the agent to the settings of the stable revision, and remove the pod that asks:
+
+```sh
+kubectl kap rollout undo runbook-assistant -n kap-examples
+kubectl -n kap-examples delete pod questions
 ```
 
 ## Attaching an existing workload

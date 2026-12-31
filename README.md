@@ -77,6 +77,7 @@ flowchart LR
 | Keyless model access with token and cost accounting (OpenAI and Anthropic APIs) | Available |
 | Per-run limits on steps, tool calls, tokens, cost and duration, and loop detection | Available |
 | Run kill switch for individual runs | Available |
+| Progressive delivery: each change of an agent is a revision that takes over in steps, next to the stable one and with its own grants; gates on failures, denials, cost, duration and evaluation scores of its runs reject it if it is worse | Available |
 | Human approval of sensitive tool calls: `RequireApproval` rules hold calls until a reviewer decides them from `kubectl`, the console or a webhook notification | Available |
 | MCP tool call authorization with argument-level rules | Available |
 | Agent identity tokens for tool servers: short-lived JWTs naming the agent, pod and run, verifiable with a published key set | Available |
@@ -87,14 +88,15 @@ flowchart LR
 | Prometheus metrics, alerting rules and Grafana dashboards for the fleet, each agent and the platform | Available |
 | Service level objectives per agent, with generated burn rate alerts | Available |
 | Flight recorder: every run and step recorded in PostgreSQL, readable with `kubectl get runs.records.kap.dev` and `kubectl get steps.records.kap.dev` through an aggregated API | Available |
+| Evaluation scores: people and evaluation tools rate recorded runs through the API, `kubectl kap` or a scheduled job | Available |
 | Tamper-evident audit log: per-agent hash chains with signed checkpoints, exportable for verification | Available |
 | OpenTelemetry traces of every run, following the generative AI semantic conventions and joining callers' traces | Available |
 | Fleet inventory: every agent's declaration, state and activity over the last 24 hours and 7 days, with `kubectl get agentsummaries` | Available |
 | Access graphs and blast radius: grants, credentials, readable secrets and RBAC permissions of every agent compared with its observed use, with findings and reverse queries | Available |
 | Anomaly detection: first uses of models, tools, hosts and programs, and runs far above an agent's usual totals, compared with the agent's own history | Available |
 | Runtime events: process executions, network connections and credential file accesses observed by Tetragon in agent containers, recorded in run timelines | Available |
-| `kubectl kap` plugin: run timelines, run stop, approvals, anomalies, suspend, quarantine, audit export and verification | Available |
-| Web console: fleet, agent details, run timelines, steps, access graphs and reverse queries, policies, budgets, approvals, anomalies, audit verification and incident actions, with each user's own Kubernetes permissions | Available |
+| `kubectl kap` plugin: run timelines, run stop, rollouts, approvals, anomalies, suspend, quarantine, audit export and verification | Available |
+| Web console: fleet, agent details, rollouts, run timelines, steps, access graphs and reverse queries, policies, budgets, approvals, anomalies, audit verification and incident actions, with each user's own Kubernetes permissions | Available |
 
 ## Quick start
 
@@ -169,7 +171,7 @@ spec:
 ## Documentation
 
 - [Getting started](docs/getting-started.md)
-- [Examples](examples/README.md): LangGraph, OpenAI Agents SDK, CrewAI and an attached workload
+- [Examples](examples/README.md): LangGraph, OpenAI Agents SDK, CrewAI, agents that call each other, users, a rollout and an attached workload
 - [Helm chart reference](docs/reference/helm.md)
 - [Concepts](docs/concepts.md)
 - [Architecture](docs/architecture.md)
