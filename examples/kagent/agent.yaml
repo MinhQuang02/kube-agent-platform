@@ -1,0 +1,31 @@
+# Governs the pods that kagent deploys for the agent "runbook-helper".
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: runbook-helper
+  namespace: kap-examples
+  labels:
+    kap.dev/example: "true"
+spec:
+  mode: Service
+  owner: team-platform
+  description: Answers questions from the runbooks, defined with kagent.
+  workload:
+    selector:
+      matchLabels:
+        app: kagent
+        kagent: runbook-helper
+  models:
+    - provider: openai
+      allow: ["gpt-5-mini"]
+  tools:
+    - server: demo-tools
+  egress:
+    # Agents of kagent keep their sessions in its controller.
+    allowedHosts: ["kagent-controller.kagent"]
+  limits:
+    maxSteps: 20
+    maxCost: "0.20"
+    maxDuration: 2m
+    loopDetection:
+      maxIdenticalToolCalls: 3

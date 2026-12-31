@@ -30,7 +30,8 @@ An agent's pods come from exactly one of two sources:
   ServiceAccount (`kap-agent-<name>`) unless the template names one.
 - **Attached** (`spec.workload.selector`): KAP governs existing pods in the same
   namespace that match the label selector, for example pods deployed by a Helm
-  chart. KAP does not change how those pods are deployed.
+  chart, or by [kagent](../examples/README.md#kagent-governing-the-agents-of-another-platform).
+  KAP does not change how those pods are deployed.
 
 ### Operational states
 
