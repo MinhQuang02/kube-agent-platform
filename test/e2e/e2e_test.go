@@ -23,6 +23,7 @@ import (
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 )
@@ -48,17 +49,31 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "loading kubeconfig: %v\n", err)
 		os.Exit(1)
 	}
-	c, err = client.New(cfg, client.Options{Scheme: scheme})
+	watching, err := client.NewWithWatch(cfg, client.Options{Scheme: scheme})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "creating client: %v\n", err)
 		os.Exit(1)
 	}
+	c = interceptor.NewClient(watching, interceptor.Funcs{Create: createInRuntimeClass})
 	clientset, err = kubernetes.NewForConfig(cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "creating clientset: %v\n", err)
 		os.Exit(1)
 	}
 	os.Exit(m.Run())
+}
+
+// createInRuntimeClass creates an object. Agents run with the RuntimeClass that
+// AGENT_RUNTIME_CLASS names, so that the tests also cover sandboxed runtimes.
+func createInRuntimeClass(ctx context.Context, w client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+	agent, ok := obj.(*kapv1alpha1.Agent)
+	if class := os.Getenv("AGENT_RUNTIME_CLASS"); ok && class != "" && agent.Spec.Workload.Template != nil {
+		if agent.Spec.Runtime == nil {
+			agent.Spec.Runtime = &kapv1alpha1.RuntimeSpec{}
+		}
+		agent.Spec.Runtime.RuntimeClassName = &class
+	}
+	return w.Create(ctx, obj, opts...)
 }
 
 func namespace(t *testing.T) string {

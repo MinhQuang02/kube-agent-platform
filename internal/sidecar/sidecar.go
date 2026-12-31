@@ -11,7 +11,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
@@ -208,24 +210,59 @@ func (s *Sidecar) Listen() error {
 	}); err != nil {
 		return fail(err)
 	}
-	var reserved []uint16
-	for _, srv := range servers {
-		if a, ok := srv.listener.Addr().(*net.TCPAddr); ok {
-			reserved = append(reserved, uint16(a.Port))
+	if s.opts.InboundAddr != "" {
+		listeners, err := listenPerFamily(s.opts.InboundAddr)
+		if err != nil {
+			return fail(fmt.Errorf("%s listener: %w", ListenerInbound, err))
 		}
-	}
-	if err := add(ListenerInbound, s.opts.InboundAddr, func(l net.Listener) func(context.Context) error {
-		if a, ok := l.Addr().(*net.TCPAddr); ok {
-			reserved = append(reserved, uint16(a.Port))
+		first := len(servers)
+		for _, l := range listeners {
+			servers = append(servers, server{name: ListenerInbound, listener: l})
 		}
-		in := &intercept.Inbound{Handler: s.proxy.Inbound, Logger: s.log, ReservedPorts: reserved,
-			RelayOpaque: s.proxy.AcceptsUnauthenticated}
-		return func(ctx context.Context) error { return in.Serve(ctx, l) }
-	}); err != nil {
-		return fail(err)
+		var reserved []uint16
+		for _, srv := range servers {
+			if a, ok := srv.listener.Addr().(*net.TCPAddr); ok {
+				reserved = append(reserved, uint16(a.Port))
+			}
+		}
+		for i, l := range listeners {
+			in := &intercept.Inbound{Handler: s.proxy.Inbound, Logger: s.log, ReservedPorts: reserved,
+				RelayOpaque: s.proxy.AcceptsUnauthenticated}
+			servers[first+i].serve = func(ctx context.Context) error { return in.Serve(ctx, l) }
+		}
 	}
 	s.servers = servers
 	return nil
+}
+
+// listenPerFamily listens on an address, and on one without a host with a socket
+// for IPv4 and one for IPv6. gVisor does not report the original destination of
+// redirected IPv4 connections that a socket for both accepts.
+func listenPerFamily(addr string) ([]net.Listener, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	if host != "" {
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			return nil, err
+		}
+		return []net.Listener{l}, nil
+	}
+	v4, err := net.Listen("tcp4", addr)
+	if err != nil {
+		return nil, err
+	}
+	v6, err := net.Listen("tcp6", net.JoinHostPort("", strconv.Itoa(v4.Addr().(*net.TCPAddr).Port)))
+	if errors.Is(err, syscall.EAFNOSUPPORT) {
+		return []net.Listener{v4}, nil
+	}
+	if err != nil {
+		_ = v4.Close()
+		return nil, err
+	}
+	return []net.Listener{v4, v6}, nil
 }
 
 // Addr returns the address of an open listener, or nil.

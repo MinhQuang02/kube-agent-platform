@@ -158,6 +158,31 @@ Run the server with `--quarantine-on-bypass=false` to record the event without
 quarantining. Detection is unavailable in sandboxes that do not provide the
 socket tables; the sidecar then logs a warning at startup.
 
+## Sandboxed runtimes
+
+With `spec.runtime.runtimeClassName`, the pods of an agent run in a sandbox that keeps
+agent containers away from the node's kernel. The sidecar and `kap-init` run in the
+same sandbox as the agent, so the runtime must support the redirection rules.
+
+**gVisor** is covered by the end-to-end tests. It must run with raw sockets enabled,
+which its iptables support depends on:
+
+```toml
+# /etc/containerd/runsc.toml on the nodes
+[runsc_config]
+  net-raw = "true"
+```
+
+The setting does not give agent containers raw sockets, because injection drops their
+`NET_RAW` capability. Without it, `kap-init` fails with `unable to initialize table
+'nat'`, and the pod does not start.
+
+Tetragon observes the node's kernel and therefore not what processes do inside a
+gVisor sandbox, so agents in gVisor have no [runtime events](runtime-events.md).
+
+Other runtimes, such as Kata Containers, are not tested. Their guest kernel needs the
+iptables targets `REDIRECT` and `REJECT` and the matches `owner` and `conntrack`.
+
 ## Pod Security Standards
 
 `kap-init` needs the `NET_ADMIN` and `NET_RAW` capabilities and runs as root,

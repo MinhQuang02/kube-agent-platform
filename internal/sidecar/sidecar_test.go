@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -104,6 +106,47 @@ func getStatus(t *testing.T, admin string) Status {
 		t.Fatal(err)
 	}
 	return st
+}
+
+func TestListenPerFamily(t *testing.T) {
+	listeners, err := listenPerFamily(":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, l := range listeners {
+			_ = l.Close()
+		}
+	})
+	port := listeners[0].Addr().(*net.TCPAddr).Port
+	for i, l := range listeners {
+		a := l.Addr().(*net.TCPAddr)
+		if a.Port != port || (a.IP.To4() != nil) != (i == 0) {
+			t.Errorf("listener %d = %v", i, a)
+		}
+	}
+	hosts := []string{"127.0.0.1", "::1"}[:len(listeners)]
+	for i, host := range hosts {
+		conn, err := net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.Close()
+		accepted, err := listeners[i].Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = accepted.Close()
+	}
+
+	one, err := listenPerFamily("127.0.0.1:0")
+	if err != nil || len(one) != 1 {
+		t.Fatalf("listeners of an address = %v, %v", one, err)
+	}
+	_ = one[0].Close()
+	if _, err := listenPerFamily("invalid"); err == nil {
+		t.Error("an invalid address was accepted")
+	}
 }
 
 func TestSidecar(t *testing.T) {

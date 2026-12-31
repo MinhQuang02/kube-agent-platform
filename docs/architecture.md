@@ -372,8 +372,8 @@ prompt injection, or compromised. The design therefore:
 - treats policy evaluation errors as denials for `Deny` rules;
 - provides quarantine through NetworkPolicy, which is independent of the sidecar;
 - records decisions in a tamper-evident audit log;
-- supports sandboxed runtimes such as gVisor and Kata Containers through
-  `spec.runtime.runtimeClassName`.
+- runs agents in a sandboxed runtime set with `spec.runtime.runtimeClassName`;
+  [gVisor](reference/injection.md#sandboxed-runtimes) is tested end to end.
 
 The [threat model](security/threat-model.md) lists the threats these measures
 address and the risks that remain.
