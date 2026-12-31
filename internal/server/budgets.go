@@ -460,6 +460,6 @@ func (b *BudgetStatus) alert(ctx context.Context, ab *kapv1alpha1.AgentBudget, p
 	if crossed >= 100 {
 		reason = "BudgetExhausted"
 	}
-	b.Recorder.Eventf(ab, nil, kind, reason, "Alert", note)
+	b.Recorder.Eventf(ab, nil, kind, reason, "Alert", "%s", note)
 	return nil
 }
