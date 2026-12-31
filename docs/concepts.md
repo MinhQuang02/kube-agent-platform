@@ -70,7 +70,9 @@ spec:
 An **AgentRevision** is an immutable snapshot of the settings that determine what the
 agent does: its pod template, runtime, models, tools, callable agents, egress and
 limits. Changing any of them creates the next revision, such as `support-7`. Other
-settings, such as `replicas`, `owner` or `slos`, do not.
+settings, such as `replicas`, `owner` or `slos`, do not. The pods of a `Service` agent are
+replaced once when `spec.rollout` is added or removed, because they carry the label
+`kap.dev/revision`.
 
 A new revision starts as the **candidate**, next to the **stable** revision:
 
