@@ -324,6 +324,11 @@ jobs:
       - name: Install gVisor
         if: matrix.runtime-class == 'gvisor'
         run: test/e2e/gvisor/install.sh kap-e2e "$GVISOR_VERSION"
+      - name: Install agent-sandbox
+        run: |
+          version=$(go list -m -f '{{.Version}}' sigs.k8s.io/agent-sandbox)
+          kubectl apply --server-side -f "https://github.com/kubernetes-sigs/agent-sandbox/releases/download/$version/sandbox-with-extensions.yaml"
+          kubectl -n agent-sandbox-system rollout status deployment/agent-sandbox-controller --timeout=180s
       - name: Load images into kind
         run: kind load docker-image "$CONTROLLER_IMG" "$SERVER_IMG" "$SIDECAR_IMG" "$INIT_IMG" "$CONSOLE_IMG" "$MOCKLLM_IMG" --name kap-e2e
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
@@ -344,6 +349,7 @@ jobs:
         env:
           KAP_E2E_OTLP_RECEIVER: kap-e2e-otlp/otlp-receiver
           AGENT_RUNTIME_CLASS: ${{ matrix.runtime-class }}
+          KAP_E2E_AGENT_SANDBOX: "true"
         run: make test-e2e
       - name: Collect diagnostics
         if: failure()
@@ -360,6 +366,8 @@ jobs:
           kubectl -n kap-e2e-otlp logs deployment/otlp-receiver --tail=50
           kubectl -n kap-system logs deployment/kap-postgres --tail=50
           kubectl get agents,agenttasks,agentpolicies -A -o yaml
+          kubectl get sandboxes,sandboxclaims,sandboxwarmpools -A -o yaml
+          kubectl -n agent-sandbox-system logs deployment/agent-sandbox-controller --tail=200
           for pod in $(kubectl get pods -A -l kap.dev/agent -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{" "}{end}'); do
             echo "--- sidecar logs of $pod"
             kubectl -n "${pod%%/*}" logs "${pod##*/}" -c kap-sidecar --tail=100 || true

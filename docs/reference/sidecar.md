@@ -134,6 +134,29 @@ timeout error, and agents typically call the tool again: the retry waits on the
 pending approval. Raise the client's request timeout for tools that require
 approval if the agent should wait for the decision in one call.
 
+### Reading the task
+
+`GET /task`, whose address is in the environment variable `KAP_TASK_URL`, returns the
+input of the AgentTask that the pod executes. The response arrives as soon as the pod
+has a task: at once in the pod of a Job, and when a task claims the sandbox in a
+[warm pool](../concepts.md#warm-pools).
+
+```sh
+input=$(curl --silent --fail "$KAP_TASK_URL")
+```
+
+| Response | Meaning |
+|---|---|
+| `200` | The body is `spec.input` of the task as plain text, and the header `X-Kap-Task` its name. Every further request returns the same task. |
+| `204` | The pod had no task within the duration of the query parameter `wait`, for example `?wait=30s`. Without the parameter, the request waits for any length of time. |
+| `404` | The agent is not a `Task` agent. |
+| `503` | The sidecar has no configuration yet. |
+
+Set no read timeout in the HTTP client, or repeat requests with `wait`. While the server
+cannot be reached, the request keeps waiting. Reading the task is not a step of the run.
+It restarts the duration of the run, so that `limits.maxDuration` does not count the time
+in which the pod waited.
+
 ## Run attribution
 
 Each model call, tool call, agent call and egress connection belongs to a run:

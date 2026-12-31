@@ -123,10 +123,10 @@ type Usage struct {
 
 // Run is the state of one run.
 type Run struct {
-	id      string
-	started time.Time
+	id string
 
 	mu             sync.Mutex
+	started        time.Time
 	usage          Usage
 	lastActive     time.Time
 	identicalCalls map[[sha256.Size]byte]int64
@@ -172,6 +172,20 @@ func (t *Tracker) SetRoot(id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.root = id
+}
+
+// RestartRoot makes the duration of the root run count from now. A pod that waits
+// for its task may have made requests before, for example to list its tools.
+func (t *Tracker) RestartRoot() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	r, ok := t.runs[t.root]
+	if !ok {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.started = t.now()
 }
 
 // scope returns the runs that the work of a run counts toward: the root run,

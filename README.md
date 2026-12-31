@@ -72,6 +72,7 @@ flowchart LR
 |---|---|
 | Managed `Service`, `Task` and `Scheduled` agent workloads, and attach mode for existing pods | Available |
 | `AgentTask` execution with maximum run duration and termination on request | Available |
+| Warm pools: tasks start at once in sandboxes that wait for them, each used for a single task, optionally isolated by gVisor | Available |
 | Suspend and network quarantine of an agent | Available |
 | Capability grants for models, tools and egress hosts, and CEL guardrail policies, enforced by an injected sidecar | Available |
 | Keyless model access with token and cost accounting (OpenAI and Anthropic APIs) | Available |

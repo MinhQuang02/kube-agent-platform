@@ -103,6 +103,28 @@ shows each model call and tool call:
 kubectl kap runs show -n kap-examples "$(kubectl -n kap-examples get agenttask disk-pressure-handover -o jsonpath='{.status.runID}')"
 ```
 
+Most of the time until the first model call goes into starting the pod and loading the
+libraries. In a cluster with
+[agent-sandbox](../docs/operations/runbook.md#warm-pools), the agent can do both before
+there is a task. Keep one sandbox ready, and create the task again:
+
+```sh
+kubectl -n kap-examples patch agent incident-summarizer --type merge \
+  -p '{"spec": {"runtime": {"warmPool": {"size": 1}}}}'
+kubectl -n kap-examples wait agent/incident-summarizer --for=condition=WarmPoolReady --timeout=3m
+kubectl -n kap-examples delete agenttask disk-pressure-handover
+kubectl apply -f examples/openai-agents/agent.yaml
+kubectl -n kap-examples get agenttask disk-pressure-handover --watch
+```
+
+`kubectl apply` keeps the patched field, because the file does not contain it. The task now
+runs in a sandbox, so read its output with the pod's name:
+
+```sh
+kubectl -n kap-examples logs -c agent \
+  "$(kubectl -n kap-examples get agenttask disk-pressure-handover -o jsonpath='{.status.podName}')"
+```
+
 ## CrewAI: a scheduled agent
 
 ```sh

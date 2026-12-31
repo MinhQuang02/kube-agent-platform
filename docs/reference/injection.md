@@ -50,6 +50,7 @@ Every other container receives these variables unless it defines them itself:
 |---|---|
 | `KAP_AGENT` | The agent's name |
 | `KAP_PROXY_URL` | `http://127.0.0.1:15000` |
+| `KAP_TASK_URL` | For `Task` agents, the address at which the agent [reads its task](sidecar.md#reading-the-task) |
 | `OPENAI_BASE_URL`, `OPENAI_API_KEY` | The proxy endpoint of the first `OpenAI` provider in `spec.models`, and a placeholder key |
 | `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` | The proxy endpoint of the first `Anthropic` provider in `spec.models`, and a placeholder key |
 | `KAP_LLM_<PROVIDER>_URL` | The proxy endpoint of each granted ModelProvider |

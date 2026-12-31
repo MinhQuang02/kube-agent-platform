@@ -18,7 +18,7 @@ delimited into runs:
 | Mode | Workload managed by KAP | What a run is |
 |---|---|---|
 | `Service` | Deployment | The handling of one inbound request |
-| `Task` | One Job per `AgentTask` | One task, executed in its own pod |
+| `Task` | One Job per `AgentTask`, or a sandbox of a [warm pool](#warm-pools) | One task, executed in its own pod |
 | `Scheduled` | CronJob | One scheduled execution |
 
 ### Managed and attached agents
@@ -687,8 +687,11 @@ exceeded by the cost of the calls in flight when it runs out. See
 
 ## Tasks
 
-An **AgentTask** is a unit of work for a Task agent. Its `spec.input` is passed
-to the agent containers in the `KAP_TASK_INPUT` environment variable. The task
+An **AgentTask** is a unit of work for a Task agent. The agent reads its `spec.input`
+with a GET request to the address in the environment variable `KAP_TASK_URL`, which the
+sidecar serves; see [Reading the task](reference/sidecar.md#reading-the-task). Unless the
+agent has a [warm pool](#warm-pools), the variable `KAP_TASK_INPUT` contains the input as
+well. The task
 progresses through the phases `Pending`, `Running`, and then `Succeeded`,
 `Failed` or `Terminated`. A task is terminated when it exceeds the agent's
 `limits.maxDuration` or when the `kap.dev/terminate` annotation is set on it:
@@ -698,6 +701,44 @@ kubectl annotate agenttask triage-ticket-4711 kap.dev/terminate="runaway tool lo
 ```
 
 The task records the run ID, start and completion times, and the run's usage.
-Its `Ready` condition is `True` while the task's Job runs and becomes `False`
-when the task ends, with the outcome as its reason: `JobSucceeded`, `JobFailed`
-or `RunTerminated`. Read the result of a finished task from its phase.
+Its `Ready` condition is `True` while the task's pod runs and becomes `False`
+when the task ends, with the outcome as its reason: `JobSucceeded` or
+`SandboxSucceeded`, `JobFailed` or `SandboxFailed`, or `RunTerminated`. Read the result
+of a finished task from its phase.
+
+### Warm pools
+
+By default a task waits for its pod to be scheduled and started. A **warm pool** keeps
+pods of the agent running that wait for a task:
+
+```yaml
+spec:
+  mode: Task
+  runtime:
+    runtimeClassName: gvisor   # optional
+    warmPool:
+      size: 3
+```
+
+Each task takes a sandbox out of the pool, which starts another one in its place. A
+sandbox executes a single task and is deleted afterwards, so tasks are isolated from each
+other as they are without a pool. If no sandbox is ready, the task starts in a new one.
+
+- Warm pools need [agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox)
+  v1.0 or later with its extensions; see the
+  [runbook](operations/runbook.md#warm-pools). Without it, the agent's condition
+  `WarmPoolReady` is `False` with the reason `AgentSandboxNotInstalled`, and tasks run
+  as Jobs.
+- The agent must read its task from `KAP_TASK_URL`. Its containers start before the task
+  exists, so `KAP_TASK_INPUT` is not set. Load libraries and connect to tools first, then
+  read the task: the work done before does not delay it.
+- `limits.maxDuration` counts from the creation of the task, not from the start of the
+  pod.
+- A change of the agent replaces the sandboxes that wait. Tasks that are created after the
+  change wait for the new sandboxes.
+- With a [rollout](#revisions-and-rollouts), the sandboxes run the stable revision, and
+  the tasks of a candidate run as Jobs.
+- Suspending the agent removes the waiting sandboxes.
+
+`status.warmPool` shows how many sandboxes are ready. See
+[ADR 0025](adr/0025-warm-pools.md).

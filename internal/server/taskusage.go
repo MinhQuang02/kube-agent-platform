@@ -20,8 +20,9 @@ import (
 // TaskUsage reports the usage of a task's run in the status of its AgentTask
 // when the sidecar of the task's pod reports the end of the run.
 type TaskUsage struct {
-	// Pods reads the pods of tasks, which carry the name of their AgentTask in
-	// a label; APIReader reads pods that the cache does not hold yet.
+	// Pods reads the pods of tasks and the AgentTasks. The pod of a Job carries the
+	// name of its AgentTask in a label, and the AgentTask of a sandbox names its
+	// pod. APIReader reads pods that the cache does not hold yet.
 	Pods      client.Reader
 	APIReader client.Reader
 	// Tasks patches the status of AgentTasks.
@@ -57,11 +58,18 @@ func (u *TaskUsage) report(ctx context.Context, s *event.Step) error {
 	if err != nil {
 		return err
 	}
-	name := pod.Labels[kapv1alpha1.LabelAgentTask]
 	// The run of a task's pod is identified by the pod's UID; other runs of
 	// the pod, named by the agent, are not the task's.
-	if name == "" || s.RunID != string(pod.UID) {
+	if s.RunID != string(pod.UID) {
 		return nil
+	}
+	name := pod.Labels[kapv1alpha1.LabelAgentTask]
+	if name == "" {
+		executed, err := taskOfPod(ctx, u.Pods, s.Namespace, string(pod.UID))
+		if err != nil || executed == nil {
+			return err
+		}
+		name = executed.Name
 	}
 	usage := kapv1alpha1.RunUsage{
 		Steps:  int32(min(s.RunUsage.Steps, int64(^uint32(0)>>1))),

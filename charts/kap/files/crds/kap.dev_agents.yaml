@@ -436,6 +436,25 @@ spec:
                       RuntimeClassName selects the RuntimeClass, for example a gVisor or Kata
                       Containers runtime, used for the agent's pods.
                     type: string
+                  warmPool:
+                    description: |-
+                      WarmPool keeps pods of a Task agent running before their task exists, so
+                      that tasks start without waiting for a pod. It requires agent-sandbox in the
+                      cluster; without it, each task starts a pod of its own. The agent reads its
+                      task from the URL in the KAP_TASK_URL environment variable, because
+                      KAP_TASK_INPUT is not set in these pods.
+                    properties:
+                      size:
+                        description: |-
+                          Size is the number of sandboxes that wait for a task. A sandbox that
+                          receives a task is replaced.
+                        format: int32
+                        maximum: 500
+                        minimum: 1
+                        type: integer
+                    required:
+                    - size
+                    type: object
                 type: object
               schedule:
                 description: Schedule configures managed Scheduled agents.
@@ -708,6 +727,9 @@ spec:
             - message: rollout is only supported for managed Service and Task agents
               rule: '!has(self.rollout) || (has(self.workload.template) && self.mode
                 in [''Service'', ''Task''])'
+            - message: runtime.warmPool is only supported for managed Task agents
+              rule: '!has(self.runtime) || !has(self.runtime.warmPool) || (has(self.workload.template)
+                && self.mode == ''Task'')'
           status:
             description: AgentStatus defines the observed state of an Agent.
             properties:
@@ -845,6 +867,33 @@ spec:
                   StableRevision is the name of the AgentRevision that the agent runs, if the
                   agent has a rollout.
                 type: string
+              warmPool:
+                description: WarmPool is the state of the agent's pre-warmed sandboxes.
+                properties:
+                  name:
+                    description: Name of the SandboxWarmPool that matches the agent's
+                      current settings.
+                    type: string
+                  ready:
+                    description: Ready is the number of sandboxes that can receive
+                      a task.
+                    format: int32
+                    type: integer
+                  revision:
+                    description: |-
+                      Revision is the name of the AgentRevision that the sandboxes run, if the
+                      agent has a rollout. Tasks of a candidate do not use the pool.
+                    type: string
+                  size:
+                    description: Size is the number of sandboxes that the pool should
+                      hold.
+                    format: int32
+                    type: integer
+                required:
+                - name
+                - ready
+                - size
+                type: object
               workload:
                 description: Workload references the workload object managed for the
                   agent, if any.

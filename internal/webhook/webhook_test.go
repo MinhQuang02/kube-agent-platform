@@ -9,6 +9,7 @@ import (
 	jsonpatch "github.com/evanphx/json-patch/v5"
 	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -461,5 +462,49 @@ func TestInjectForRevision(t *testing.T) {
 				t.Errorf("pod of revision %q: %s is set: %v", name, v, ok)
 			}
 		}
+	}
+}
+
+// TestInjectTemplate checks that a pod created from an injected template is what
+// the webhook would have made of a pod created from the original one.
+func TestInjectTemplate(t *testing.T) {
+	i := newInjector(t)
+	agent := &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: "team-a"},
+		Spec: kapv1alpha1.AgentSpec{Mode: kapv1alpha1.AgentModeTask, Models: []kapv1alpha1.ModelAccess{{Provider: "openai"}}}}
+	i.APIReader = fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(agent).Build()
+	pod := agentPod(map[string]string{kapv1alpha1.LabelAgent: "worker"})
+	want, resp := mutate(t, i, "team-a", pod)
+	if !resp.Allowed {
+		t.Fatalf("denied: %s", resp.Result.Message)
+	}
+
+	tpl := &corev1.PodTemplateSpec{ObjectMeta: *pod.ObjectMeta.DeepCopy(), Spec: *pod.Spec.DeepCopy()}
+	if err := i.InjectTemplate(context.Background(), agent, tpl); err != nil {
+		t.Fatal(err)
+	}
+	created := &corev1.Pod{ObjectMeta: *tpl.ObjectMeta.DeepCopy(), Spec: *tpl.Spec.DeepCopy()}
+	got, resp := mutate(t, i, "team-a", created)
+	if !resp.Allowed {
+		t.Fatalf("denied: %s", resp.Result.Message)
+	}
+	if !equality.Semantic.DeepEqual(got, want) {
+		t.Errorf("pod of the injected template differs:\ngot  %+v\nwant %+v", got, want)
+	}
+	if env := envOf(&tpl.Spec.Containers[0]); env[kapv1alpha1.EnvTaskURL] != ProxyURL+"/task" || env["OPENAI_BASE_URL"] == "" {
+		t.Errorf("env = %v", env)
+	}
+	again := tpl.DeepCopy()
+	if err := i.InjectTemplate(context.Background(), agent, again); err != nil || !equality.Semantic.DeepEqual(again, tpl) {
+		t.Errorf("a second injection changes the template: %v", err)
+	}
+
+	service := agent.DeepCopy()
+	service.Spec.Mode = kapv1alpha1.AgentModeService
+	tpl = &corev1.PodTemplateSpec{ObjectMeta: *pod.ObjectMeta.DeepCopy(), Spec: *pod.Spec.DeepCopy()}
+	if err := i.InjectTemplate(context.Background(), service, tpl); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := envOf(&tpl.Spec.Containers[0])[kapv1alpha1.EnvTaskURL]; ok {
+		t.Error("a service agent has the address of a task")
 	}
 }

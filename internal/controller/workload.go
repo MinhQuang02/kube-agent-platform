@@ -20,13 +20,16 @@ const maxNameLength = 63
 // boundedName joins prefix and name, shortening the result with a hash suffix
 // when it would exceed the Kubernetes name length limit.
 func boundedName(prefix, name string) string {
-	full := prefix + name
-	if len(full) <= maxNameLength {
+	return boundedNameTo(maxNameLength, prefix+name)
+}
+
+func boundedNameTo(limit int, full string) string {
+	if len(full) <= limit {
 		return full
 	}
 	sum := sha256.Sum256([]byte(full))
 	suffix := hex.EncodeToString(sum[:])[:8]
-	return full[:maxNameLength-len(suffix)-1] + "-" + suffix
+	return full[:limit-len(suffix)-1] + "-" + suffix
 }
 
 // ServiceAccountName returns the name of the ServiceAccount the platform

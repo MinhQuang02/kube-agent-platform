@@ -59,6 +59,9 @@ func TestHash(t *testing.T) {
 		"replicas": func(a *kapv1alpha1.Agent) { a.Spec.Replicas = ptr.To[int32](5) },
 		"suspend":  func(a *kapv1alpha1.Agent) { a.Spec.Suspend = true },
 		"rollout":  func(a *kapv1alpha1.Agent) { a.Spec.Rollout.Steps = []kapv1alpha1.RolloutStep{{Weight: 10}} },
+		"warm pool": func(a *kapv1alpha1.Agent) {
+			a.Spec.Runtime = &kapv1alpha1.RuntimeSpec{WarmPool: &kapv1alpha1.WarmPoolSpec{Size: 3}}
+		},
 	}
 	for name, mutate := range same {
 		a := testAgent()
@@ -74,6 +77,9 @@ func TestHash(t *testing.T) {
 		"agent":  func(a *kapv1alpha1.Agent) { a.Spec.Agents = nil },
 		"egress": func(a *kapv1alpha1.Agent) { a.Spec.Egress.AllowedHosts = nil },
 		"limits": func(a *kapv1alpha1.Agent) { a.Spec.Limits.MaxSteps = ptr.To[int32](11) },
+		"runtime": func(a *kapv1alpha1.Agent) {
+			a.Spec.Runtime = &kapv1alpha1.RuntimeSpec{RuntimeClassName: ptr.To("gvisor"), WarmPool: &kapv1alpha1.WarmPoolSpec{Size: 3}}
+		},
 	}
 	for name, mutate := range different {
 		a := testAgent()
@@ -97,8 +103,12 @@ func TestApplyRestoresTheSnapshot(t *testing.T) {
 	changed.Spec.Workload.Template.Spec.Containers[0].Image = "triage:2"
 	changed.Spec.Tools, changed.Spec.Limits, changed.Spec.Egress = nil, nil, nil
 	changed.Spec.Suspend = true
+	changed.Spec.Runtime = &kapv1alpha1.RuntimeSpec{RuntimeClassName: ptr.To("gvisor"), WarmPool: &kapv1alpha1.WarmPoolSpec{Size: 3}}
 
 	got := Apply(changed, rev)
+	if rt := got.Spec.Runtime; rt == nil || rt.RuntimeClassName != nil || rt.WarmPool == nil || rt.WarmPool.Size != 3 {
+		t.Errorf("runtime = %+v, want that of the revision with the agent's warm pool", got.Spec.Runtime)
+	}
 	if got.Spec.Workload.Template.Spec.Containers[0].Image != "triage:1" || len(got.Spec.Tools) != 2 || got.Spec.Limits == nil || got.Spec.Egress == nil {
 		t.Errorf("spec = %+v, want the settings of the revision", got.Spec)
 	}

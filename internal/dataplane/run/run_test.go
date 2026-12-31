@@ -351,3 +351,29 @@ func TestRootRunBoundsAllRuns(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestRestartRoot(t *testing.T) {
+	tr, clock := newTracker(Limits{MaxDuration: time.Minute})
+	tr.RestartRoot() // There is no root run.
+	tr.SetRoot("pod")
+	tr.RestartRoot() // It made no request yet.
+	r := tr.Run("pod")
+	if err := tr.AdmitToolCall(r, "server", "list", nil); err != nil {
+		t.Fatal(err)
+	}
+	clock.advance(time.Hour)
+	if err := tr.AdmitToolCall(r, "server", "get", nil); err == nil {
+		t.Fatal("the run outlived its maximum duration")
+	}
+	tr.RestartRoot()
+	if err := tr.AdmitToolCall(r, "server", "get", nil); err != nil {
+		t.Errorf("after the restart: %v", err)
+	}
+	if u := tr.Usage(r); u.ToolCalls != 2 || !u.Started.Equal(clock.now()) {
+		t.Errorf("usage = %+v", u)
+	}
+	clock.advance(time.Minute)
+	if err := tr.AdmitToolCall(r, "server", "search", nil); err == nil {
+		t.Error("the restarted run has no maximum duration")
+	}
+}

@@ -1,14 +1,15 @@
 """An incident summarizer built with the OpenAI Agents SDK, run as a task.
 
-The platform starts one pod per AgentTask and passes the task's input in
-KAP_TASK_INPUT. The OpenAI client reads OPENAI_BASE_URL and OPENAI_API_KEY,
-which the platform points at the sidecar, and the demo-tools MCP server is
-reached through the sidecar at KAP_MCP_DEMO_TOOLS_URL.
+Each AgentTask runs in a pod of its own, which reads the task's input from the
+sidecar at KAP_TASK_URL. The OpenAI client reads OPENAI_BASE_URL and
+OPENAI_API_KEY, which the platform points at the sidecar, and the demo-tools MCP
+server is reached through the sidecar at KAP_MCP_DEMO_TOOLS_URL.
 """
 
 import asyncio
 import os
 import sys
+import urllib.request
 
 from agents import Agent, OpenAIChatCompletionsModel, Runner, set_tracing_disabled
 from agents.mcp import MCPServerStreamableHttp
@@ -21,10 +22,16 @@ INSTRUCTIONS = (
 )
 
 
+def read_task() -> str:
+    """Waits for the pod's task. In a warm pool, that takes until a task claims the pod."""
+    with urllib.request.urlopen(os.environ["KAP_TASK_URL"]) as response:
+        return response.read().decode().strip()
+
+
 async def main() -> int:
-    task = os.environ.get("KAP_TASK_INPUT", "").strip()
+    task = read_task()
     if not task:
-        print("KAP_TASK_INPUT is empty", file=sys.stderr)
+        print("the input of the task is empty", file=sys.stderr)
         return 2
 
     # Chat Completions is served by every OpenAI-compatible API, and model

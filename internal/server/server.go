@@ -22,6 +22,7 @@ import (
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/task"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
@@ -130,6 +131,21 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		}
 	}
 
+	tasksChanged := &Notifier{}
+	taskInformer, err := mgr.GetCache().GetInformer(context.Background(), &kapv1alpha1.AgentTask{})
+	if err != nil {
+		return nil, fmt.Errorf("creating informer: %w", err)
+	}
+	if _, err := taskInformer.AddEventHandler(toolscache.ResourceEventHandlerFuncs{
+		AddFunc:    func(any) { tasksChanged.Notify() },
+		UpdateFunc: func(any, any) { tasksChanged.Notify() },
+	}); err != nil {
+		return nil, fmt.Errorf("watching changes: %w", err)
+	}
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &kapv1alpha1.AgentTask{}, indexTaskRun, taskRun); err != nil {
+		return nil, fmt.Errorf("indexing tasks: %w", err)
+	}
+
 	// The access graphs of the records API read RBAC objects; their informers
 	// start with the manager rather than on the first request.
 	for _, obj := range []client.Object{&rbacv1.Role{}, &rbacv1.ClusterRole{}, &rbacv1.RoleBinding{}, &rbacv1.ClusterRoleBinding{}} {
@@ -149,6 +165,8 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		MaxWait:  o.MaxWait,
 		Logger:   o.Logger,
 	})
+	mux.Handle(task.ServerPath, &TasksHandler{Auth: auth, Pods: pods, Reader: mgr.GetClient(), Notifier: tasksChanged,
+		MaxWait: o.MaxWait, Logger: o.Logger})
 	var scores *Scores
 	if o.Scores != nil {
 		scores = &Scores{Store: o.Scores}
@@ -254,7 +272,7 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 	}
 
 	var synced atomic.Bool
-	err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+	err = mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
 		if !mgr.GetCache().WaitForCacheSync(ctx) {
 			return nil
 		}

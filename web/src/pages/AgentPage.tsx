@@ -1,4 +1,4 @@
-import { Ban, CircleAlert, Coins, PauseCircle, PlayCircle, ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-react";
+import { AlertTriangle, Ban, CircleAlert, Coins, PauseCircle, PlayCircle, ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import {
@@ -214,6 +214,24 @@ function NotReady({ condition }: { condition: Condition | undefined }) {
   );
 }
 
+function WarmPool({ agent }: { agent: Agent }) {
+  const pool = agent.status?.warmPool;
+  if (pool) {
+    return (
+      <>
+        {pool.ready} of {pool.size} sandboxes ready
+      </>
+    );
+  }
+  const condition = agent.status?.conditions?.find((c) => c.type === "WarmPoolReady");
+  return (
+    <span className="flex items-start gap-1.5">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+      <span className="min-w-0 break-words">{condition?.message || condition?.reason || "Not created yet"}</span>
+    </span>
+  );
+}
+
 function OpenRollout({ agent }: { agent: Agent }) {
   const revisions = useAgentRevisions(agent.metadata.namespace ?? "", agent.metadata.name);
   return <RolloutCard agent={agent} revisions={revisions.data} />;
@@ -260,6 +278,11 @@ function Overview({ summary, agent }: { summary: AgentSummary; agent: Agent | un
               </Field>
             )}
             {spec?.runtime?.runtimeClassName && <Field label="Runtime class">{spec.runtime.runtimeClassName}</Field>}
+            {agent && spec?.runtime?.warmPool && (
+              <Field label="Warm pool">
+                <WarmPool agent={agent} />
+              </Field>
+            )}
             {agent?.status?.serviceAccountName && <Field label="Service account">{agent.status.serviceAccountName}</Field>}
             {spec?.quarantine && <Field label="Quarantine reason">{spec.quarantine.reason || "-"}</Field>}
             <Field label="Payload capture">{spec?.observability?.payloadCapture ?? "None"}</Field>

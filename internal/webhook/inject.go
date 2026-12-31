@@ -27,6 +27,7 @@ import (
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/proxy"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/task"
 	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 )
 
@@ -122,6 +123,22 @@ func (i *Injector) Handle(ctx context.Context, req admission.Request) admission.
 	return admission.PatchResponseFromRaw(req.Object.Raw, patched)
 }
 
+// InjectTemplate injects the data plane into the pod template of an agent, with
+// the result that Handle has for a pod created from it. The webhook still handles
+// these pods, so the template cannot be used to change what is injected.
+func (i *Injector) InjectTemplate(ctx context.Context, agent *kapv1alpha1.Agent, tpl *corev1.PodTemplateSpec) error {
+	env, err := i.agentEnv(ctx, agent, tpl.Labels[kapv1alpha1.LabelRevision])
+	if err != nil {
+		return err
+	}
+	pod := &corev1.Pod{ObjectMeta: tpl.ObjectMeta, Spec: tpl.Spec}
+	if err := i.inject(pod, agent, env); err != nil {
+		return err
+	}
+	tpl.ObjectMeta, tpl.Spec = pod.ObjectMeta, pod.Spec
+	return nil
+}
+
 // agentFor returns the agent that governs a pod, or nil.
 func (i *Injector) agentFor(ctx context.Context, namespace string, pod *corev1.Pod) (*kapv1alpha1.Agent, error) {
 	if name := pod.Labels[kapv1alpha1.LabelAgent]; name != "" {
@@ -184,6 +201,9 @@ func (i *Injector) agentEnv(ctx context.Context, agent *kapv1alpha1.Agent, podRe
 	env := []corev1.EnvVar{
 		{Name: "KAP_AGENT", Value: agent.Name},
 		{Name: "KAP_PROXY_URL", Value: ProxyURL},
+	}
+	if agent.Spec.Mode == kapv1alpha1.AgentModeTask {
+		env = append(env, corev1.EnvVar{Name: kapv1alpha1.EnvTaskURL, Value: ProxyURL + task.Path})
 	}
 	var openAI, anthropic bool
 	for _, m := range agent.Spec.Models {

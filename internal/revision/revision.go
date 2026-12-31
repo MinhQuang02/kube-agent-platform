@@ -17,6 +17,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
@@ -28,7 +29,7 @@ func Snapshot(spec *kapv1alpha1.AgentSpec) kapv1alpha1.AgentRevisionSpec {
 	s := spec.DeepCopy()
 	return kapv1alpha1.AgentRevisionSpec{
 		Template: s.Workload.Template,
-		Runtime:  s.Runtime,
+		Runtime:  versionedRuntime(s.Runtime),
 		Models:   s.Models,
 		Tools:    s.Tools,
 		Agents:   s.Agents,
@@ -37,11 +38,26 @@ func Snapshot(spec *kapv1alpha1.AgentSpec) kapv1alpha1.AgentRevisionSpec {
 	}
 }
 
+// versionedRuntime returns the runtime settings without those that do not change
+// what the agent does: the size of its warm pool.
+func versionedRuntime(rt *kapv1alpha1.RuntimeSpec) *kapv1alpha1.RuntimeSpec {
+	if rt == nil {
+		return nil
+	}
+	out := *rt
+	out.WarmPool = nil
+	if out == (kapv1alpha1.RuntimeSpec{}) {
+		return nil
+	}
+	return &out
+}
+
 // Hash identifies the settings of a revision. Revisions with the same settings
 // have the same hash, regardless of their agent and number.
 func Hash(spec *kapv1alpha1.AgentRevisionSpec) (string, error) {
 	s := *spec
 	s.Agent, s.Revision = "", 0
+	s.Runtime = versionedRuntime(s.Runtime)
 	data, err := json.Marshal(&s)
 	if err != nil {
 		return "", fmt.Errorf("encoding the settings of a revision: %w", err)
@@ -55,6 +71,12 @@ func Apply(agent *kapv1alpha1.Agent, rev *kapv1alpha1.AgentRevision) *kapv1alpha
 	out, s := agent.DeepCopy(), rev.Spec.DeepCopy()
 	out.Spec.Workload.Template = s.Template
 	out.Spec.Runtime = s.Runtime
+	if rt := agent.Spec.Runtime; rt != nil && rt.WarmPool != nil {
+		if out.Spec.Runtime == nil {
+			out.Spec.Runtime = &kapv1alpha1.RuntimeSpec{}
+		}
+		out.Spec.Runtime.WarmPool = ptr.To(*rt.WarmPool)
+	}
 	out.Spec.Models = s.Models
 	out.Spec.Tools = s.Tools
 	out.Spec.Agents = s.Agents
