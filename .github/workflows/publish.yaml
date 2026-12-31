@@ -50,6 +50,9 @@ jobs:
           tags: |
             type=raw,value=main
             type=sha,format=short
+      - name: Get the commit date
+        id: commit
+        run: echo "date=$(TZ=UTC git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD)" >> "$GITHUB_OUTPUT"
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -60,6 +63,7 @@ jobs:
             BINARY=${{ matrix.component }}
             VERSION=main
             COMMIT=${{ github.sha }}
+            DATE=${{ steps.commit.outputs.date }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
