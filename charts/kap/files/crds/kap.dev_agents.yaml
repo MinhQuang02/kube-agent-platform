@@ -808,6 +808,12 @@ spec:
                       ReplacedRevision is the revision that was stable before, while pods of it
                       still run. They keep its grants and limits until they end.
                     type: string
+                  revision:
+                    description: |-
+                      Revision is the name of the AgentRevision with the settings of the agent's
+                      spec, which the phase refers to. It is the candidate while a rollout is in
+                      progress, and the stable revision once it is complete.
+                    type: string
                   startedAt:
                     description: StartedAt is when the rollout of the candidate started.
                     format: date-time

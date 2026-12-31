@@ -78,12 +78,87 @@ export interface Agent {
     suspend?: boolean;
     quarantine?: { reason?: string };
     slos?: ServiceLevelObjective[];
+    rollout?: RolloutSpec;
   };
   status?: {
     conditions?: Condition[];
     serviceAccountName?: string;
     workload?: { kind: string; name: string };
     pods: number;
+    stableRevision?: string;
+    candidateRevision?: string;
+    rollout?: RolloutStatus;
+  };
+}
+
+export type RolloutMeasure =
+  | "ErrorRate"
+  | "ToolErrorRate"
+  | "DenialRate"
+  | "CostPerRun"
+  | "TokensPerRun"
+  | "StepsPerRun"
+  | "DurationPerRun"
+  | "Score";
+
+export interface RolloutGate {
+  name: string;
+  measure: RolloutMeasure;
+  score?: string;
+  threshold?: string;
+  maxRegression?: string;
+  minRuns?: number;
+}
+
+export interface RolloutSpec {
+  steps?: { weight: number; minDuration?: string; minRuns?: number }[];
+  gates?: RolloutGate[];
+  promotion?: "Automatic" | "Manual";
+}
+
+export type RolloutPhase = "Progressing" | "AwaitingPromotion" | "Replacing" | "Complete" | "Rejected";
+
+export interface RolloutStatus {
+  phase: RolloutPhase;
+  /** The revision with the settings of the agent's spec. */
+  revision?: string;
+  step?: number;
+  weight?: number;
+  startedAt?: string;
+  stepStartedAt?: string;
+  replacedRevision?: string;
+  message?: string;
+}
+
+export interface GateStatus {
+  name: string;
+  result: "Pending" | "Passed" | "Failed";
+  value?: string;
+  stableValue?: string;
+  limit?: string;
+  message?: string;
+}
+
+/** A snapshot of the settings of an agent, which a rollout replaces as a whole. */
+export interface AgentRevision {
+  metadata: ObjectMeta;
+  spec: {
+    agent: string;
+    revision: number;
+    template?: { metadata?: unknown; spec?: { containers?: { name: string; image?: string; env?: unknown[] }[] } };
+    runtime?: unknown;
+    models?: unknown[];
+    tools?: unknown[];
+    agents?: unknown[];
+    egress?: unknown;
+    limits?: unknown;
+  };
+  status?: {
+    phase?: "Candidate" | "Stable" | "Superseded" | "Rejected";
+    promotedAt?: string;
+    rejectedAt?: string;
+    message?: string;
+    analysis?: { observedAt: string; step: number; runs: number; stepRuns: number; stableRuns: number; gates?: GateStatus[] };
   };
 }
 
@@ -150,6 +225,8 @@ export interface AgentSummary {
   workload: "Managed" | "Attached";
   state: AgentState;
   ready: boolean;
+  /** The phase of the rollout of the latest revision, if the agent has revisions. */
+  rollout?: RolloutPhase;
   pods: number;
   models?: string[];
   tools?: string[];
@@ -336,8 +413,19 @@ export interface Run {
   endedAt?: string;
   origin?: RunOrigin;
   user?: RunUser;
+  /** The revision of the agent that executed the run, if the agent has revisions. */
+  revision?: string;
+  scores?: RunScore[];
   summary: RunSummary;
   steps?: Step[];
+}
+
+/** How well a run went in one respect, from 0 to 1. */
+export interface RunScore {
+  name: string;
+  value: number;
+  comment?: string;
+  scorer?: string;
 }
 
 export interface StepObject {

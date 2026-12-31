@@ -111,7 +111,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Rollouts in steps for service and task agents, with promotion, rejection and rollback
 - [x] The revision, failed calls and evaluation scores of each run
 - [x] Gates that compare a candidate with the stable revision and reject it if it is worse
-- [ ] Rollouts in `kubectl kap` and the console, metrics and an alert
+- [x] Rollouts in `kubectl kap` and the console, metrics and an alert
 - [ ] End-to-end tests and an example
 - [ ] Release v0.7.0
 

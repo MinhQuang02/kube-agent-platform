@@ -237,6 +237,56 @@ kubectl kap deny 3f9c2a7b1e0d4c5a -n shop --reason "refunds of this order are di
 | `kubectl kap quarantine AGENT [--reason R]` | Sets `spec.quarantine`: a NetworkPolicy blocks all traffic of the agent's pods. |
 | `kubectl kap release AGENT` | Clears `spec.quarantine`. |
 
+## Rollouts
+
+These commands apply to agents with a
+[rollout](../concepts.md#revisions-and-rollouts).
+
+### `kubectl kap rollout status AGENT`
+
+Shows the stable revision and the candidate, the current step, and the outcome of the
+gates:
+
+```
+Agent:       team-support/support
+Phase:       Progressing
+Stable:      support-6
+Candidate:   support-7
+Step:        1 of 2 at 10%, since 25m
+Runs:        34 ended, 34 of them during step 1
+Message:     34 of 50 runs of the step have ended
+
+GATE      RESULT    VALUE    STABLE   LIMIT    MESSAGE
+errors    Passed    1.2      0.9      2.9      -
+cost      Passed    0.0121   0.0114   0.0137   -
+answers   Pending   0.86     -        -        the candidate has 12 of 20 runs with a score
+```
+
+| Flag | Description |
+|---|---|
+| `--wait` | Wait until the rollout of the agent's current spec ends. The command succeeds when the revision is stable or waits for promotion, and exits with code 1 when it was rejected. |
+| `--timeout` | How long to wait, for example `2h`. Without it, the command waits without a limit. |
+
+In a deployment pipeline, use `--wait` after applying the Agent.
+
+### `kubectl kap rollout history AGENT`
+
+Lists the revisions of an agent, the latest first, with their phase and images. To see
+the runs of a revision, use `kubectl kap runs --agent AGENT --revision REVISION`.
+
+### `kubectl kap rollout promote AGENT`, `reject AGENT` and `retry AGENT`
+
+`promote` makes the revision of the agent's spec the stable one without waiting for the
+remaining steps and gates, and `reject` ends the rollout in progress. `retry` rolls out the
+settings of a rejected revision again, as a new revision.
+
+### `kubectl kap rollout undo AGENT`
+
+Replaces the pod template, runtime, grants and limits in the agent's spec with those of an
+earlier revision: the stable one if another is being rolled out or was rejected, and
+otherwise the one that was stable before. `--to` names another revision. If the agent is
+deployed from a repository, revert the change there as well.
+
 ## Audit chains
 
 ### `kubectl kap audit export AGENT`
@@ -278,6 +328,8 @@ kubectl kap audit verify -f triage-audit.json --keys audit-keys.pem
 | `runs score` | `create` on `runs/scores` in `records.kap.dev` |
 | `steps` | `list` on `steps.records.kap.dev` in the namespace, or cluster-wide with `-A`; with `--agent` alone, `get` on `agents/steps` for the agent |
 | `runs stop`, `suspend`, `resume`, `quarantine`, `release` | `patch` on `agents.kap.dev` |
+| `rollout status`, `rollout history` | `get` on `agents.kap.dev` and `list` on `agentrevisions.kap.dev` |
+| `rollout promote`, `reject`, `retry` and `undo` | These, and `patch` on `agents.kap.dev` |
 | `anomalies` | `list` on `anomalies.records.kap.dev` in the namespace, or cluster-wide with `-A` |
 | `approvals`, `approvals show` | `list` or `get` on `approvals.records.kap.dev` |
 | `approve`, `deny` | `update` on `approvals/approval` in `records.kap.dev`, and membership in the reviewers of the rules that list reviewers |

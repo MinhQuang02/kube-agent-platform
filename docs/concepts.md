@@ -110,9 +110,12 @@ spec. Operators decide about a revision with an annotation that names it:
 | `rollout.kap.dev/reject=<revision>` | Rejects the candidate |
 | `rollout.kap.dev/retry=<revision>` | Rolls out the settings of the rejected revision again, as a new revision |
 
+The [kubectl plugin](reference/kubectl-plugin.md#rollouts) and the web console set these
+annotations:
+
 ```sh
-kubectl get agentrevisions -n team-support
-kubectl annotate agent support -n team-support rollout.kap.dev/promote=support-7 --overwrite
+kubectl kap rollout status support -n team-support
+kubectl kap rollout promote support -n team-support
 ```
 
 Each run records the revision that executed it. The agent keeps `historyLimit` (default
@@ -173,7 +176,7 @@ operator can promote the candidate without them.
 The status of the candidate's AgentRevision shows the measured values:
 
 ```sh
-kubectl get agentrevision support-7 -n team-support -o yaml
+kubectl kap rollout status support -n team-support
 ```
 
 Gates and `minRuns` require that the server records runs in a database. See

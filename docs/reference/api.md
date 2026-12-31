@@ -616,6 +616,9 @@ support-assistant   team-support   Service   Active   2      1840       12      
 
 Summaries are served without recording, with their activity fields absent.
 
+For agents with [revisions](../concepts.md#revisions-and-rollouts), `rollout` is the
+phase of the rollout of the latest one, such as `AwaitingPromotion`.
+
 ### List and read access graphs
 
 ```text

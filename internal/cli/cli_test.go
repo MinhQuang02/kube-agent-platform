@@ -49,6 +49,9 @@ type fakeAPI struct {
 	// list them in all namespaces.
 	delegated  []recordsv1alpha1.Run
 	namespaced bool
+	// agent and revisions are served by the kap.dev API.
+	agent     *kapv1alpha1.Agent
+	revisions []kapv1alpha1.AgentRevision
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -191,6 +194,11 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ObjectMeta: metav1.ObjectMeta{Name: certs.AuditPublicKeysConfigMapName, Namespace: "kap-system"},
 			Data:       map[string]string{"key.pem": f.pubPEM},
 		})
+	case "GET /apis/kap.dev/v1alpha1/namespaces/team-a/agents/triage":
+		writeTestJSON(w, http.StatusOK, f.agent)
+	case "GET /apis/kap.dev/v1alpha1/namespaces/team-a/agentrevisions":
+		writeTestJSON(w, http.StatusOK, kapv1alpha1.AgentRevisionList{
+			TypeMeta: metav1.TypeMeta{Kind: "AgentRevisionList", APIVersion: "kap.dev/v1alpha1"}, Items: f.revisions})
 	case "PATCH /apis/kap.dev/v1alpha1/namespaces/team-a/agents/triage":
 		body, _ := io.ReadAll(r.Body)
 		f.mu.Lock()

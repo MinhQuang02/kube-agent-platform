@@ -42,7 +42,7 @@ const other = (namespace: string, name: string, description: string, owner: stri
 
 const fleet = [
   summary,
-  other("team-a", "refunds", "Prepares refunds for review", "payments", 4, { runsEnded: 41, costMicros: 3_870_000, denials: 1 }),
+  other("team-a", "refunds", "Prepares refunds for review", "payments", 4, { runsEnded: 41, costMicros: 3_870_000, denials: 1 }, { rollout: "Progressing", pods: 5 }),
   other("team-b", "researcher", "Answers questions from the document store", "knowledge", 2, { runsEnded: 128, costMicros: 9_420_000, inputTokens: 842_000 }, { pods: 3 }),
   other("team-b", "release-notes", "Drafts release notes from merged changes", "developer-tools", 190, { runsEnded: 6, costMicros: 410_000 }, { mode: "Scheduled", pods: 0 }),
   other("platform", "cluster-doctor", "Diagnoses failing workloads", "sre", 35, { runsEnded: 17, costMicros: 2_160_000 }, { workload: "Attached", pods: 1 }),
@@ -151,6 +151,70 @@ const anomalies = [
   },
 ];
 
+const revisionOf = (n: number, status: object, image: string, prompt: string, more = {}) => ({
+  metadata: { name: `refunds-${n}`, namespace: "team-a", creationTimestamp: at(-(14 - n) * 86_400_000) },
+  spec: {
+    agent: "refunds",
+    revision: n,
+    template: { spec: { containers: [{ name: "agent", image, env: [{ name: "SYSTEM_PROMPT", value: prompt }] }] } },
+    models: [{ provider: "openai", allow: ["gpt-5-mini"] }],
+    tools: [{ server: "payments", allow: ["lookup"] }],
+    ...more,
+  },
+  status,
+});
+
+const revisions = [
+  revisionOf(5, { phase: "Superseded", promotedAt: at(-9 * 86_400_000) }, "registry.example.com/payments/refunds:2.3.0", "Prepare refunds."),
+  revisionOf(6, { phase: "Rejected", rejectedAt: at(-7 * 86_400_000), message: "gate errors failed: 11.4 exceeds the limit of 3" }, "registry.example.com/payments/refunds:2.4.0", "Prepare refunds."),
+  revisionOf(7, { phase: "Stable", promotedAt: at(-6 * 86_400_000) }, "registry.example.com/payments/refunds:2.4.1", "Prepare refunds for review. Never issue a refund yourself."),
+  revisionOf(
+    8,
+    {
+      phase: "Candidate",
+      analysis: {
+        observedAt: at(290_000),
+        step: 2,
+        runs: 118,
+        stepRuns: 71,
+        stableRuns: 402,
+        gates: [
+          { name: "errors", result: "Passed", value: "1.2", stableValue: "0.9", limit: "2.9" },
+          { name: "cost", result: "Passed", value: "0.0121", stableValue: "0.0114", limit: "0.0137" },
+          { name: "answers", result: "Pending", value: "0.86", limit: "0.8", message: "the candidate has 12 of 20 runs with a score" },
+        ],
+      },
+    },
+    "registry.example.com/payments/refunds:2.5.0",
+    "Prepare refunds for review. Never issue a refund yourself. Explain the policy that applies to the customer, and quote the paragraph.",
+    { tools: [{ server: "payments", allow: ["lookup", "draft_refund"] }], limits: { maxCost: "0.50" } },
+  ),
+];
+
+const refunds = {
+  metadata: { name: "refunds", namespace: "team-a", generation: 12 },
+  spec: {
+    mode: "Service",
+    workload: { template: {} },
+    rollout: {
+      steps: [{ weight: 10, minRuns: 30 }, { weight: 25, minRuns: 100 }, { weight: 50, minDuration: "2h0m0s" }],
+      gates: [
+        { name: "errors", measure: "ErrorRate", threshold: "5", maxRegression: "2" },
+        { name: "cost", measure: "CostPerRun", maxRegression: "20" },
+        { name: "answers", measure: "Score", score: "groundedness", threshold: "0.8", minRuns: 20 },
+      ],
+      promotion: "Manual",
+    },
+  },
+  status: {
+    pods: 5,
+    stableRevision: "refunds-7",
+    candidateRevision: "refunds-8",
+    rollout: { phase: "Progressing", revision: "refunds-8", step: 2, weight: 25, startedAt: at(-3 * 3_600_000), stepStartedAt: at(-48 * 60_000), message: "71 of 100 runs of the step have ended" },
+    conditions: [{ type: "RolledOut", status: "False", reason: "Progressing", observedGeneration: 12 }],
+  },
+};
+
 const policies = [
   {
     metadata: { name: "ticket-safety", namespace: "team-a", creationTimestamp: at(-9 * 86_400_000) },
@@ -207,6 +271,12 @@ async function mockBackend(page: Page) {
         return json(route, summary);
       case `GET ${KAP}/namespaces/team-a/agents/triage`:
         return json(route, { metadata: { name: "triage", namespace: "team-a" }, spec: { mode: "Service", workload: {} }, status: { pods: 2 } });
+      case `GET ${RECORDS}/namespaces/team-a/agentsummaries/refunds`:
+        return json(route, fleet[1]);
+      case `GET ${KAP}/namespaces/team-a/agents/refunds`:
+        return json(route, refunds);
+      case `GET ${KAP}/namespaces/team-a/agentrevisions`:
+        return json(route, { metadata: {}, items: revisions });
       case `GET ${RECORDS}/namespaces/team-a/agentaccesses/triage`:
         return json(route, access);
       case `GET ${RECORDS}/namespaces/team-a/agents/triage/runs/run-1`:
@@ -324,6 +394,22 @@ for (const [path, heading, text] of [
     await page.screenshot({ path: test.info().outputPath("page.png") });
   });
 }
+
+test("shows a rollout and the history of revisions", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1500 });
+  await page.goto("/agents/team-a/refunds?tab=revisions");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("table", { name: "Gates" }).getByText("the candidate has 12 of 20 runs with a score")).toBeVisible();
+  await expect(page.getByRole("table", { name: "Changes" }).getByText("tools[payments].allow")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Promote" })).toBeVisible();
+  const cutOff = await page.locator("main, main .overflow-x-auto").evaluateAll((all) => all.map((e) => e.scrollWidth - e.clientWidth));
+  expect(Math.max(...cutOff)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: test.info().outputPath("rollout.png"), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 2000 });
+  expect(await page.locator("html").evaluate((e) => e.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: test.info().outputPath("rollout-phone.png"), fullPage: true });
+});
 
 test("draws the access graph", async ({ page }) => {
   await page.goto("/agents/team-a/triage?tab=access");

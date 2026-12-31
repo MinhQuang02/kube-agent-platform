@@ -69,8 +69,8 @@ func NewCommand(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Operate agents governed by the Kube Agent Platform",
 		Long: `kubectl kap inspects and controls the agents that the Kube Agent Platform governs:
 it lists recorded runs and their steps, stops runs, decides tool calls held
-for approval, suspends and quarantines agents, and exports and verifies audit
-chains.`,
+for approval, controls the rollout of new revisions, suspends and quarantines
+agents, and exports and verifies audit chains.`,
 		Annotations:   map[string]string{cobra.CommandDisplayNameAnnotation: "kubectl kap"},
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -83,7 +83,7 @@ chains.`,
 	f.StringVarP(&g.namespace, "namespace", "n", "", "The namespace of the agents.")
 	f.StringVar(&g.platformNamespace, "platform-namespace", "kap-system", "The namespace in which the platform is installed.")
 
-	root.AddCommand(newRunsCommand(g), newStepsCommand(g), newAuditCommand(g), newAnomaliesCommand(g), newApprovalsCommand(g),
+	root.AddCommand(newRunsCommand(g), newStepsCommand(g), newAuditCommand(g), newAnomaliesCommand(g), newApprovalsCommand(g), newRolloutCommand(g),
 		newDecideCommand(g, recordsv1alpha1.ApprovalApproved), newDecideCommand(g, recordsv1alpha1.ApprovalDenied))
 	root.AddCommand(newAgentCommands(g)...)
 	root.AddCommand(&cobra.Command{
@@ -136,6 +136,7 @@ func (g *globals) connect() (*session, error) {
 	// every API of the cluster on each invocation.
 	mapper := meta.NewDefaultRESTMapper(nil)
 	mapper.Add(kapv1alpha1.GroupVersion.WithKind("Agent"), meta.RESTScopeNamespace)
+	mapper.Add(kapv1alpha1.GroupVersion.WithKind("AgentRevision"), meta.RESTScopeNamespace)
 	mapper.Add(corev1.SchemeGroupVersion.WithKind("ConfigMap"), meta.RESTScopeNamespace)
 	kube, err := client.New(cfg, client.Options{Scheme: scheme, Mapper: mapper})
 	if err != nil {

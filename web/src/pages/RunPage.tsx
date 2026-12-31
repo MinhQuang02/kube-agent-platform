@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/input";
 import { Empty, QueryState } from "@/components/ui/state";
+import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { count, dateTime, dollars, shortDuration } from "@/lib/format";
 import { deniedBy, stepDetails, stepOutcome, stepTarget } from "@/lib/steps";
 import { cn } from "@/lib/utils";
@@ -44,6 +45,7 @@ export function RunPage() {
                 on behalf of <UserName user={run.data.user} />
               </>
             )}
+            {run.data?.revision && <> · revision {run.data.revision}</>}
           </>
         }
         actions={run.data && !run.data.endedAt && <StopRun namespace={namespace} agent={agent} run={runID} />}
@@ -108,9 +110,40 @@ function RunDetails({ run }: { run: Run }) {
         <StatTile label="Cost" value={dollars(s.costMicros)} detail={s.runtimeEvents ? `${count(s.runtimeEvents)} runtime events` : undefined} />
       </div>
       <DelegationCard run={run} />
+      <RunScores run={run} />
       <RunAnomalies run={run} />
       <Timeline run={run} />
     </>
+  );
+}
+
+/** Lists the evaluation scores of a run, if it has any. */
+function RunScores({ run }: { run: Run }) {
+  if (!run.scores?.length) return null;
+  return (
+    <Card className="mb-5">
+      <CardHeader title="Scores" description="How evaluators rated the run, from 0 to 1." />
+      <Table aria-label="Scores of the run">
+        <THead>
+          <tr>
+            <TH>Score</TH>
+            <TH className="text-right">Value</TH>
+            <TH>Comment</TH>
+            <TH>Recorded by</TH>
+          </tr>
+        </THead>
+        <TBody>
+          {run.scores.map((s) => (
+            <TR key={s.name}>
+              <TD>{s.name}</TD>
+              <TD className="text-right tabular">{s.value}</TD>
+              <TD className="break-words">{s.comment ? <AgentText>{s.comment}</AgentText> : <span className="text-muted">-</span>}</TD>
+              <TD className="break-all text-muted">{s.scorer ?? "-"}</TD>
+            </TR>
+          ))}
+        </TBody>
+      </Table>
+    </Card>
   );
 }
 

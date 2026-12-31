@@ -341,6 +341,7 @@ func (r *AgentReconciler) event(agent *kapv1alpha1.Agent, e rolloutEvent) {
 
 func setRolledOut(agent *kapv1alpha1.Agent, stable, current *kapv1alpha1.AgentRevision) {
 	st := &agent.Status
+	st.Rollout.Revision = current.Name
 	message := st.Rollout.Message
 	if stable.Name != current.Name {
 		message = fmt.Sprintf("the agent runs revision %s; revision %s: %s", stable.Name, current.Name, orDefault(message, "in progress"))
