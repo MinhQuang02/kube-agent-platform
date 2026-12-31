@@ -153,10 +153,8 @@ func TestRolloutInSteps(t *testing.T) {
 		t.Errorf("stable image = %s", got)
 	}
 	waitForRevision(t, ns, "triage-2", kapv1alpha1.RevisionCandidate)
-	current := waitForAgentCondition(t, agent, kapv1alpha1.ConditionRolledOut, metav1.ConditionFalse, "Progressing")
-	if c := meta.FindStatusCondition(current.Status.Conditions, kapv1alpha1.ConditionRolledOut); c.Message != "the agent runs revision triage-1; revision triage-2: 0 of 1 pods are available" {
-		t.Errorf("message = %q", c.Message)
-	}
+	waitForAgentCondition(t, agent, kapv1alpha1.ConditionRolledOut, metav1.ConditionFalse, "Progressing")
+	waitForAgentMessage(t, agent, kapv1alpha1.ConditionRolledOut, "the agent runs revision triage-1; revision triage-2: 0 of 1 pods are available")
 
 	serve(t, ns, candidateName)
 	waitForRollout(t, agent, kapv1alpha1.RolloutProgressing, "triage-1", "triage-2", 2)
@@ -167,7 +165,7 @@ func TestRolloutInSteps(t *testing.T) {
 
 	// The promoted revision replaces the stable one; the candidate's pods serve
 	// until it has pods.
-	current = waitForRollout(t, agent, kapv1alpha1.RolloutReplacing, "triage-2", "", 0)
+	current := waitForRollout(t, agent, kapv1alpha1.RolloutReplacing, "triage-2", "", 0)
 	if current.Status.Rollout.ReplacedRevision != "triage-1" || current.Status.LatestRevision != 2 {
 		t.Errorf("status = %+v", current.Status)
 	}
