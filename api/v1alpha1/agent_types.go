@@ -69,6 +69,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="self.mode != 'Scheduled' || !has(self.workload.template) || has(self.schedule)",message="schedule is required for managed Scheduled agents"
 // +kubebuilder:validation:XValidation:rule="!has(self.replicas) || self.mode == 'Service'",message="replicas is only supported for Service agents"
 // +kubebuilder:validation:XValidation:rule="!has(self.a2a) || self.mode == 'Service'",message="a2a is only supported for Service agents"
+// +kubebuilder:validation:XValidation:rule="!has(self.users) || self.mode == 'Service'",message="users is only supported for Service agents"
 type AgentSpec struct {
 	// Mode determines which workload the platform manages and how runs are delimited.
 	// +kubebuilder:default=Service
@@ -130,6 +131,13 @@ type AgentSpec struct {
 	// agents may call it. Agents without it cannot be called through the platform.
 	// +optional
 	A2A *A2ASpec `json:"a2a,omitempty"`
+
+	// Users declares the identity provider that authenticates the users of the
+	// agent. The platform verifies the token of each request, attributes the run
+	// to its user, and can call tool servers and other agents on the user's
+	// behalf.
+	// +optional
+	Users *UsersSpec `json:"users,omitempty"`
 
 	// Egress lists the external hosts the agent may connect to directly. All other
 	// outbound connections are denied.
@@ -391,6 +399,52 @@ func (s *A2ASpec) Admits(own, callerNamespace, callerAgent string) bool {
 		}
 	}
 	return false
+}
+
+// UsersSpec describes how the users of an agent are authenticated.
+type UsersSpec struct {
+	// IdentityProvider is the name of the IdentityProvider, in the agent's
+	// namespace, that issues the tokens of the users.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	IdentityProvider string `json:"identityProvider"`
+
+	// Audiences lists the audiences that identify the agent. A token must be
+	// issued for at least one of them. Other agents that call the agent on behalf
+	// of a user request tokens for the first.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=2048
+	Audiences []string `json:"audiences"`
+
+	// Header carries the token of a request, in the Authorization header with
+	// the Bearer scheme.
+	// +kubebuilder:default=Authorization
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9-]+$`
+	// +kubebuilder:validation:MaxLength=128
+	// +optional
+	Header string `json:"header,omitempty"`
+
+	// Required rejects every inbound request without the token of a user. The
+	// HTTP probes declared by the pod's containers remain available. Requests
+	// with an invalid token are rejected in any case.
+	// +optional
+	Required bool `json:"required,omitempty"`
+
+	// ForwardToken passes the token on to the agent, for agents that verify it
+	// themselves. By default, the platform removes it, and agents learn only the
+	// user's subject from the X-Kap-User header.
+	// +optional
+	ForwardToken bool `json:"forwardToken,omitempty"`
+}
+
+// HeaderOrDefault returns the header that carries the token of a request.
+func (s *UsersSpec) HeaderOrDefault() string {
+	if s.Header == "" {
+		return "Authorization"
+	}
+	return s.Header
 }
 
 // EgressSpec defines direct outbound access for an agent.

@@ -121,3 +121,44 @@ func (r *ToolServerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Named("toolserver").
 		Complete(r)
 }
+
+// IdentityProviderReconciler reports whether IdentityProviders are usable.
+type IdentityProviderReconciler struct {
+	client.Client
+	// APIReader reads Secrets without caching them.
+	APIReader client.Reader
+}
+
+// +kubebuilder:rbac:groups=kap.dev,resources=identityproviders,verbs=get;list;watch
+// +kubebuilder:rbac:groups=kap.dev,resources=identityproviders/status,verbs=get;update;patch
+
+// Reconcile updates the Ready condition of an IdentityProvider.
+func (r *IdentityProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	p := &kapv1alpha1.IdentityProvider{}
+	if err := r.Get(ctx, req.NamespacedName, p); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	original := p.DeepCopy()
+	ok, msg, err := checkCredentials(ctx, r.APIReader, p.Namespace, p.Spec.ClientSecretRef())
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	reason := kapv1alpha1.ReasonCredentialsFound
+	if !ok {
+		reason = kapv1alpha1.ReasonCredentialsMissing
+	}
+	p.Status.ObservedGeneration = p.Generation
+	setCondition(&p.Status.Conditions, p.Generation, kapv1alpha1.ConditionReady, ok, reason, msg)
+	if err := r.Status().Patch(ctx, p, client.MergeFrom(original)); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	return ctrl.Result{RequeueAfter: credentialsRecheckInterval}, nil
+}
+
+// SetupWithManager registers the reconciler with the manager.
+func (r *IdentityProviderReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&kapv1alpha1.IdentityProvider{}).
+		Named("identityprovider").
+		Complete(r)
+}

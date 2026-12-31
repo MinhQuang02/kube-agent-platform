@@ -13,6 +13,7 @@ import (
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/llm"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/run"
+	"github.com/MinhQuang02/kube-agent-platform/internal/oidc"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
@@ -26,6 +27,16 @@ const FeatureApprovals = "approvals"
 // every request.
 const FeatureA2A = "a2a"
 
+// FeatureUsers names the ability to call tool servers on behalf of users. A
+// sidecar that does not send it would call them without the user's token.
+const FeatureUsers = "users"
+
+// Features returns the features that the sidecar supports, as the value of the
+// query parameter.
+func Features() string {
+	return strings.Join([]string{FeatureApprovals, FeatureA2A, FeatureUsers}, ",")
+}
+
 // Bundle carries the resources that determine an agent's configuration. It is
 // the unit distributed to sidecars and can also be loaded from a file.
 type Bundle struct {
@@ -36,6 +47,10 @@ type Bundle struct {
 	Policies    []kapv1alpha1.AgentPolicy   `json:"policies,omitempty"`
 	Providers   []kapv1alpha1.ModelProvider `json:"providers,omitempty"`
 	ToolServers []kapv1alpha1.ToolServer    `json:"toolServers,omitempty"`
+
+	// IdentityProvider authenticates the agent's users. It is absent if the agent
+	// names none or one that does not exist.
+	IdentityProvider *kapv1alpha1.IdentityProvider `json:"identityProvider,omitempty"`
 
 	// Peers lists the agents that the agent may call: those that its spec
 	// grants and that admit it.
@@ -64,6 +79,15 @@ type PeerRef struct {
 	Name      string `json:"name"`
 	// URL is the base URL of the agent's A2A server.
 	URL string `json:"url"`
+	// Users describes the tokens of users that the agent accepts, if any.
+	Users *PeerUsers `json:"users,omitempty"`
+}
+
+// PeerUsers describes the tokens with which users authenticate to another agent.
+type PeerUsers struct {
+	Issuer   string `json:"issuer"`
+	Audience string `json:"audience"`
+	Header   string `json:"header"`
 }
 
 // CredentialKey returns the key of a secret reference in Bundle.Credentials.
@@ -93,6 +117,26 @@ type ToolServer struct {
 	// IdentityHeader is the header that carries the agent's identity token,
 	// or empty if the server does not receive one.
 	IdentityHeader string
+	// User describes the token of the run's user that calls carry, or is nil if
+	// the server is not called on behalf of users.
+	User *UserToken
+}
+
+// UserToken describes a token that is requested on behalf of a user.
+type UserToken struct {
+	Header string
+	Target oidc.Target
+}
+
+// Users describes how the agent's users are authenticated.
+type Users struct {
+	// Provider is nil if the agent names an IdentityProvider that does not exist
+	// or is not valid. Users cannot be authenticated then.
+	Provider     *oidc.Provider
+	Audiences    []string
+	Header       string
+	Required     bool
+	ForwardToken bool
 }
 
 // Peer is another agent prepared for proxying.
@@ -102,6 +146,8 @@ type Peer struct {
 	// not exist, serves no A2A at a valid URL or does not admit calls of this
 	// agent.
 	URL *url.URL
+	// Users describes the tokens of users that the agent accepts, or is nil.
+	Users *PeerUsers
 }
 
 // Snapshot is the immutable configuration enforced by the data plane.
@@ -118,7 +164,10 @@ type Snapshot struct {
 	Peers map[string]*Peer
 	// A2A describes how other agents may call the agent. It is nil if they may
 	// not.
-	A2A            *kapv1alpha1.A2ASpec
+	A2A *kapv1alpha1.A2ASpec
+	// Users describes how the agent's users are authenticated. It is nil if they
+	// are not.
+	Users          *Users
 	PayloadCapture kapv1alpha1.PayloadCaptureMode
 	Suspended      bool
 	Quarantined    bool
@@ -156,6 +205,10 @@ func Build(compiler *policy.Compiler, b *Bundle) (*Snapshot, error) {
 		Quarantined:    agent.Spec.Quarantine != nil,
 		StoppedRuns:    b.StoppedRuns,
 		Budgets:        b.Budgets,
+	}
+	if u := agent.Spec.Users; u != nil {
+		s.Users = &Users{Provider: buildIdentityProvider(b.IdentityProvider, b.Credentials), Audiences: u.Audiences,
+			Header: u.HeaderOrDefault(), Required: u.Required, ForwardToken: u.ForwardToken}
 	}
 	if o := agent.Spec.Observability; o != nil && o.PayloadCapture != "" {
 		s.PayloadCapture = o.PayloadCapture
@@ -206,6 +259,7 @@ func Build(compiler *policy.Compiler, b *Bundle) (*Snapshot, error) {
 		if u, err := parseBaseURL(ref.URL); err == nil {
 			peer.URL = u
 		}
+		peer.Users = ref.Users
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
@@ -258,7 +312,25 @@ func buildToolServer(ts *kapv1alpha1.ToolServer, creds map[string]string) (*Tool
 	if ref := ts.Spec.CredentialsRef; ref != nil {
 		s.Credential = creds[CredentialKey(ref)]
 	}
+	if t := ts.Spec.UserToken; t != nil {
+		s.User = &UserToken{Header: t.HeaderOrDefault(), Target: oidc.Target{Audience: t.Audience, Resource: t.Resource, Scopes: t.Scopes}}
+	}
 	return s, nil
+}
+
+func buildIdentityProvider(ip *kapv1alpha1.IdentityProvider, creds map[string]string) *oidc.Provider {
+	if ip == nil {
+		return nil
+	}
+	p := &oidc.Provider{Issuer: ip.Spec.Issuer, JWKSURL: ip.Spec.JWKSURL}
+	if c := ip.Spec.Claims; c != nil {
+		p.UsernameClaim, p.GroupsClaim = c.Username, c.Groups
+	}
+	if x := ip.Spec.TokenExchange; x != nil {
+		p.Exchange = &oidc.ExchangeClient{TokenURL: x.TokenURL, ID: x.ClientID, Secret: creds[CredentialKey(&x.ClientSecretRef)],
+			SecretInBody: x.ClientAuthentication == kapv1alpha1.ClientAuthenticationPost}
+	}
+	return p
 }
 
 func parseBaseURL(raw string) (*url.URL, error) {

@@ -18,6 +18,9 @@ const (
 	indexAgentProviders = ".spec.models.provider"
 	// indexAgentToolServers indexes Agents by the ToolServers they reference.
 	indexAgentToolServers = ".spec.tools.server"
+	// indexAgentIdentityProvider indexes Agents by the IdentityProvider of their
+	// users.
+	indexAgentIdentityProvider = ".spec.users.identityProvider"
 	// indexAgentCallees indexes Agents by "<namespace>/<name>" of the agents they
 	// may call.
 	indexAgentCallees = ".spec.agents"
@@ -45,6 +48,14 @@ func SetupIndexes(ctx context.Context, mgr manager.Manager) error {
 			out = append(out, t.Server)
 		}
 		return out
+	}); err != nil {
+		return err
+	}
+	if err := idx.IndexField(ctx, &kapv1alpha1.Agent{}, indexAgentIdentityProvider, func(o client.Object) []string {
+		if u := o.(*kapv1alpha1.Agent).Spec.Users; u != nil {
+			return []string{u.IdentityProvider}
+		}
+		return nil
 	}); err != nil {
 		return err
 	}

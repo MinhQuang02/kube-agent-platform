@@ -140,6 +140,49 @@ spec:
                 maxLength: 2048
                 pattern: ^https?://[^\s]+$
                 type: string
+              userToken:
+                description: |-
+                  UserToken makes the platform call the server on behalf of the user of each
+                  run, with a token of the user that is limited to the server. The platform
+                  obtains it from the IdentityProvider of the agent's users in exchange for
+                  the token of the request that started the run. Tool calls outside a run of
+                  a user are denied.
+                properties:
+                  audience:
+                    description: |-
+                      Audience is the name under which the identity provider knows the server,
+                      such as the ID of its OAuth client.
+                    maxLength: 2048
+                    minLength: 1
+                    type: string
+                  header:
+                    default: Authorization
+                    description: |-
+                      Header carries the token. Tokens in the Authorization header use the
+                      Bearer scheme; other headers carry the bare token.
+                    maxLength: 128
+                    pattern: ^[A-Za-z0-9-]+$
+                    type: string
+                  resource:
+                    description: |-
+                      Resource is the URI of the server, for identity providers that support
+                      resource indicators.
+                    maxLength: 2048
+                    pattern: ^[A-Za-z][A-Za-z0-9+.-]*:[^\s#]+$
+                    type: string
+                  scopes:
+                    description: Scopes to request for the token.
+                    items:
+                      maxLength: 256
+                      pattern: ^[\x21\x23-\x5B\x5D-\x7E]+$
+                      type: string
+                    maxItems: 64
+                    type: array
+                type: object
+                x-kubernetes-validations:
+                - message: at least one of audience, resource and scopes is required
+                  rule: has(self.audience) || has(self.resource) || (has(self.scopes)
+                    && size(self.scopes) > 0)
             required:
             - url
             type: object
@@ -148,6 +191,13 @@ spec:
                 when credentialsRef is set
               rule: '!has(self.credentialsRef) || !has(self.identityToken) || self.identityToken.header.lowerAscii()
                 != ''authorization'''
+            - message: userToken.header must name another header than Authorization
+                when credentialsRef is set
+              rule: '!has(self.credentialsRef) || !has(self.userToken) || self.userToken.header.lowerAscii()
+                != ''authorization'''
+            - message: identityToken and userToken must use different headers
+              rule: '!has(self.identityToken) || !has(self.userToken) || self.identityToken.header.lowerAscii()
+                != self.userToken.header.lowerAscii()'
           status:
             description: ToolServerStatus defines the observed state of a ToolServer.
             properties:

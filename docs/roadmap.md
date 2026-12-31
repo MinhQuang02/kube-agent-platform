@@ -95,8 +95,17 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Light and dark themes that meet the WCAG AA contrast ratios
 - [x] Release v0.5.0
 
+## Milestone 11: Delegated user identity
+
+- [x] Verification of users' tokens by the sidecar, and runs that belong to one user
+- [x] Tool calls on behalf of users with tokens exchanged at the identity provider (RFC 8693)
+- [x] Users carried along calls between agents
+- [x] Guardrails on the user and the user's groups
+- [ ] Users in recorded runs, approvals, `kubectl kap`, the console and traces
+- [ ] End-to-end tests and an example
+- [ ] Release v0.6.0
+
 ## Later
 
-- Delegated user identity through token exchange
 - Pre-warmed sandboxes for task agents
 - Agent revisions with progressive delivery and evaluation gates

@@ -1,0 +1,225 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: identityproviders.kap.dev
+spec:
+  group: kap.dev
+  names:
+    categories:
+    - kap
+    kind: IdentityProvider
+    listKind: IdentityProviderList
+    plural: identityproviders
+    singular: identityprovider
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.issuer
+      name: Issuer
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          IdentityProvider is an OpenID Connect provider whose users agents serve, and
+          which issues the tokens with which agents act for them.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              IdentityProviderSpec defines an OpenID Connect provider that authenticates
+              the users of agents.
+            properties:
+              claims:
+                description: |-
+                  Claims names the claims of a token that describe its user, besides the
+                  sub claim, which identifies the user.
+                properties:
+                  groups:
+                    description: |-
+                      Groups is the claim with the names of the user's groups, a string or a
+                      list of strings. It is available to policies as run.user.groups and is not
+                      recorded.
+                    maxLength: 256
+                    minLength: 1
+                    type: string
+                  username:
+                    description: |-
+                      Username is the claim with a name of the user for display, such as
+                      preferred_username or email. It is recorded with the runs of the user and
+                      available to policies as run.user.name.
+                    maxLength: 256
+                    minLength: 1
+                    type: string
+                type: object
+              issuer:
+                description: |-
+                  Issuer is the URL of the provider, which its tokens carry as their iss
+                  claim. The provider's metadata is read from
+                  .well-known/openid-configuration below it.
+                maxLength: 2048
+                pattern: ^https?://[^\s?#]+$
+                type: string
+              jwksURL:
+                description: |-
+                  JWKSURL is the URL of the provider's JSON Web Key Set. Defaults to the
+                  jwks_uri of the provider's metadata.
+                maxLength: 2048
+                pattern: ^https?://[^\s]+$
+                type: string
+              tokenExchange:
+                description: |-
+                  TokenExchange lets agents act for their users: the platform exchanges the
+                  token of a user for one that is limited to a tool server or to another
+                  agent, as defined by RFC 8693.
+                properties:
+                  clientAuthentication:
+                    default: ClientSecretBasic
+                    description: ClientAuthentication is the method with which the
+                      client authenticates.
+                    enum:
+                    - ClientSecretBasic
+                    - ClientSecretPost
+                    type: string
+                  clientID:
+                    description: |-
+                      ClientID identifies the OAuth client. What the provider permits this
+                      client to request bounds what agents can do for their users.
+                    maxLength: 512
+                    minLength: 1
+                    type: string
+                  clientSecretRef:
+                    description: |-
+                      ClientSecretRef references the Secret key that holds the client's secret.
+                      The secret is never exposed to agents.
+                    properties:
+                      key:
+                        description: Key within the Secret's data.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                      name:
+                        description: Name of the Secret.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  tokenURL:
+                    description: |-
+                      TokenURL is the provider's token endpoint. Defaults to the
+                      token_endpoint of the provider's metadata.
+                    maxLength: 2048
+                    pattern: ^https?://[^\s]+$
+                    type: string
+                required:
+                - clientID
+                - clientSecretRef
+                type: object
+            required:
+            - issuer
+            type: object
+          status:
+            description: IdentityProviderStatus defines the observed state of an IdentityProvider.
+            properties:
+              conditions:
+                description: Conditions represent the latest observations of the provider's
+                  state.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              observedGeneration:
+                description: ObservedGeneration is the most recent generation observed
+                  by the controller.
+                format: int64
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -105,6 +105,9 @@ func (h *ConfigHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err == nil && !slices.Contains(features, config.FeatureA2A) {
 			dropAgentRules(bundle)
 		}
+		if err == nil && !slices.Contains(features, config.FeatureUsers) {
+			dropUserTools(bundle)
+		}
 		switch {
 		case apierrors.IsNotFound(err):
 			http.Error(w, fmt.Sprintf("agent %s/%s does not exist", caller.Namespace, agent), http.StatusNotFound)
@@ -176,6 +179,18 @@ func dropAgentRules(b *config.Bundle) {
 	}
 	if dropped {
 		b.Version += "-no-a2a"
+	}
+}
+
+// dropUserTools removes the tool servers that agents call on behalf of their
+// users, for sidecars started by a version of the platform that would call them
+// without the user's token. Such sidecars deny the calls. Like in denyApprovals,
+// the bundle gets a version of its own.
+func dropUserTools(b *config.Bundle) {
+	n := len(b.ToolServers)
+	b.ToolServers = slices.DeleteFunc(b.ToolServers, func(ts kapv1alpha1.ToolServer) bool { return ts.Spec.UserToken != nil })
+	if len(b.ToolServers) < n {
+		b.Version += "-no-users"
 	}
 }
 

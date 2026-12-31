@@ -97,6 +97,8 @@ type Step struct {
 	// Origin identifies the call of another agent that started the run, if one
 	// did.
 	Origin *Origin `json:"origin,omitempty"`
+	// User is the user that the run acts for, if it has one.
+	User *User `json:"user,omitempty"`
 
 	// Model calls.
 	Provider string `json:"provider,omitempty"`
@@ -166,6 +168,17 @@ type Origin struct {
 	Root RunRef `json:"root"`
 	// Depth is the number of calls in the chain.
 	Depth int `json:"depth"`
+}
+
+// User is an authenticated user of an agent.
+type User struct {
+	// Issuer and Subject identify the user: the iss and sub claims of the user's
+	// token.
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+	// Name is a name for display, if the identity provider's configuration names
+	// a claim for it.
+	Name string `json:"name,omitempty"`
 }
 
 // Approval is the approval of a held tool call.

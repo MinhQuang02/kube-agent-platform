@@ -1,0 +1,68 @@
+# The OpenID Connect provider of an agent's users. The platform verifies their
+# tokens and exchanges them for tokens that are limited to one tool server.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: corporate-login
+type: Opaque
+stringData:
+  client-secret: replace-me
+---
+apiVersion: kap.dev/v1alpha1
+kind: IdentityProvider
+metadata:
+  name: corporate-login
+spec:
+  issuer: https://login.example.com/realms/corp
+  claims:
+    username: preferred_username
+    groups: groups
+  tokenExchange:
+    clientID: support-agents
+    clientSecretRef:
+      name: corporate-login
+      key: client-secret
+---
+# The customer records are read with the permissions of the user that asks.
+apiVersion: kap.dev/v1alpha1
+kind: ToolServer
+metadata:
+  name: crm
+spec:
+  protocol: MCP
+  url: http://crm-mcp.tools.svc.cluster.local:8080/mcp
+  userToken:
+    audience: crm
+    scopes: ["crm.read"]
+  tools:
+    - name: get_customer
+      readOnly: true
+---
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: account-assistant
+  labels:
+    tier: production
+spec:
+  mode: Service
+  owner: team-support
+  description: Answers questions about the customers that the user may see.
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: ghcr.io/example/account-assistant:1.0.0
+            ports:
+              - containerPort: 8080
+  users:
+    identityProvider: corporate-login
+    audiences: ["support-agents"]
+    required: true
+  models:
+    - provider: openai
+      allow: ["gpt-5-mini"]
+  tools:
+    - server: crm
+      allow: ["get_customer"]

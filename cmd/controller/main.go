@@ -174,6 +174,7 @@ func run(o options) error {
 		{"AgentTask", (&controller.AgentTaskReconciler{Client: c}).SetupWithManager},
 		{"ModelProvider", (&controller.ModelProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},
 		{"ToolServer", (&controller.ToolServerReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},
+		{"IdentityProvider", (&controller.IdentityProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},
 		{"AgentPolicy", (&controller.AgentPolicyReconciler{Client: c, Compiler: compiler}).SetupWithManager},
 		{"AgentBudget", (&controller.AgentBudgetReconciler{Client: c}).SetupWithManager},
 	}

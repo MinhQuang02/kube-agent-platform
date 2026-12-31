@@ -73,11 +73,26 @@ func (p *Proxy) serveAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	x := &agentExchange{peer: peer, req: req, body: body}
-	if ref := p.resolveRun(r.Header, s); !ref.ephemeral {
+	ref := p.resolveRun(r.Header, s)
+	if !ref.ephemeral {
 		x.run = ref.id
 	}
+	token, denial, err := p.peerUserToken(r.Context(), s, peer, ref)
+	switch {
+	case denial != nil:
+		writeA2A(w, req, http.StatusForbidden, codeUserRequired, denial.Reason)
+		return
+	case err != nil:
+		writeA2A(w, req, http.StatusServiceUnavailable, codeIdentityUnavailable, noPeerUserToken)
+		return
+	}
+	x.userToken = token
 	p.forwardAgent(w, r, x)
 }
+
+// noPeerUserToken is the answer to a request that failed because the identity
+// provider could not be used.
+const noPeerUserToken = "the platform could not obtain a token of the user for the call"
 
 // peerAccess decides whether the agent may call another agent at all.
 func (p *Proxy) peerAccess(s *config.Snapshot, name string) (*config.Peer, event.Decision) {
@@ -103,6 +118,9 @@ type agentExchange struct {
 	req  *a2a.Request
 	body []byte
 	run  string
+	// userToken is the token of the user on whose behalf the request is made, if
+	// any.
+	userToken string
 	// step is set for calls. observer receives the response to one, and is set
 	// by forwardAgent once it arrives.
 	step     *event.Step
@@ -127,8 +145,11 @@ func (p *Proxy) serveAgentCall(w http.ResponseWriter, r *http.Request, s *config
 	deny := func(d event.Decision) {
 		step.Decision = d
 		code := codeDenied
-		if d.Source == policy.SourceLimit {
+		switch d.Source {
+		case policy.SourceLimit:
 			code = codeLimitExceeded
+		case policy.SourceUser:
+			code = codeUserRequired
 		}
 		writeA2A(w, x.req, http.StatusForbidden, code, "The platform denied this call to another agent: "+d.Reason)
 	}
@@ -161,6 +182,18 @@ func (p *Proxy) serveAgentCall(w http.ResponseWriter, r *http.Request, s *config
 		deny(denial)
 		return
 	}
+	token, denial, err := p.peerUserToken(r.Context(), s, x.peer, ref)
+	switch {
+	case denial != nil:
+		denial.Matches = d.Matches
+		deny(*denial)
+		return
+	case err != nil:
+		step.StatusCode, step.Error = http.StatusServiceUnavailable, "token of the user unavailable: "+err.Error()
+		writeA2A(w, x.req, http.StatusServiceUnavailable, codeIdentityUnavailable, noPeerUserToken)
+		return
+	}
+	x.userToken = token
 
 	p.forwardAgent(w, r, x)
 	if x.observer == nil {
@@ -233,6 +266,9 @@ func (p *Proxy) forwardAgent(w http.ResponseWriter, r *http.Request, x *agentExc
 			// whose behalf it acts, so they are relayed.
 			prepareRelay(pr.Out.Header)
 			pr.Out.Header.Set(HeaderIdentity, token)
+			if x.userToken != "" {
+				setToken(pr.Out.Header, x.peer.Users.Header, x.userToken)
+			}
 			if x.step != nil {
 				p.setTraceContext(pr.Out.Header, x.step)
 			}

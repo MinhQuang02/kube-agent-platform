@@ -78,6 +78,9 @@ type Options struct {
 	// Probes are the HTTP probes of the pod's containers, which are relayed to
 	// the agent without attribution or authentication.
 	Probes []Probe
+	// Users verifies and exchanges the tokens of the agent's users. Without it,
+	// inbound requests that carry one are rejected.
+	Users UserTokens
 	// Approvals obtains the approval of tool calls that RequireApproval
 	// rules hold. Without it, such calls are denied.
 	Approvals Approvals
@@ -122,6 +125,7 @@ type Proxy struct {
 	budgets   Budgets
 	tokens    IdentityTokens
 	callers   CallerVerifier
+	users     UserTokens
 	probes    map[Probe]bool
 	approvals Approvals
 	now       func() time.Time
@@ -145,6 +149,7 @@ func New(o Options) *Proxy {
 		budgets:   o.Budgets,
 		tokens:    o.IdentityTokens,
 		callers:   o.Callers,
+		users:     o.Users,
 		probes:    make(map[Probe]bool, len(o.Probes)),
 		approvals: o.Approvals,
 		now:       time.Now,
@@ -238,6 +243,9 @@ func (p *Proxy) Handler() http.Handler {
 type runRef struct {
 	id        string
 	ephemeral bool
+	// named reports whether the request names the run, as opposed to an
+	// attribution by circumstances.
+	named bool
 }
 
 // podIsRun reports whether each pod of the agent is one run: an execution of a
@@ -251,10 +259,10 @@ func podIsRun(s *config.Snapshot) bool {
 // and otherwise to a run of its own.
 func (p *Proxy) resolveRun(h http.Header, s *config.Snapshot) runRef {
 	if id := h.Get(HeaderRunID); id != "" {
-		return runRef{id: id}
+		return runRef{id: id, named: true}
 	}
 	if id := baggageValue(h.Values("Baggage"), BaggageRunID); id != "" {
-		return runRef{id: id}
+		return runRef{id: id, named: true}
 	}
 	if p.activeRun != nil {
 		if id := p.activeRun(); id != "" {
@@ -292,6 +300,7 @@ func (p *Proxy) runState(rn *run.Run) policy.Run {
 	d := p.delegation(state.ID)
 	state.Depth = d.Depth
 	state.Caller = policy.AgentRef{Namespace: d.Parent.Namespace, Name: d.Parent.Agent}
+	state.User = policyUser(p.inbound.user(state.ID))
 	return state
 }
 
@@ -314,6 +323,7 @@ func (p *Proxy) emit(step *event.Step, start time.Time) {
 			step.TraceParent = p.tracker.TraceParent(step.RunID)
 		}
 		step.Origin, _ = p.inbound.origin(step.RunID)
+		step.User = eventUser(p.inbound.user(step.RunID))
 		if step.Kind != event.KindRunEnded {
 			p.tracker.Observe(step.RunID)
 		}
@@ -393,8 +403,8 @@ func prepareRelay(h http.Header) {
 
 var (
 	agentCredentials = headerSet("Authorization", "X-Api-Key", "Api-Key", "Cookie", "Proxy-Authorization")
-	platformHeaders  = headerSet(HeaderIdentity, HeaderCaller)
-	unrelayedHeaders = headerSet(HeaderRunID, HeaderIdentity, HeaderCaller, "Accept-Encoding", "Content-Encoding",
+	platformHeaders  = headerSet(HeaderIdentity, HeaderCaller, HeaderUser)
+	unrelayedHeaders = headerSet(HeaderRunID, HeaderIdentity, HeaderCaller, HeaderUser, "Accept-Encoding", "Content-Encoding",
 		"X-Http-Method-Override", "X-Http-Method", "X-Method-Override", "Connection", "Upgrade", "Http2-Settings")
 )
 
@@ -411,11 +421,18 @@ func headerSet(names ...string) map[string]bool {
 // those with dashes.
 func dropHeaders(h http.Header, names map[string]bool) {
 	for k := range h {
-		if names[http.CanonicalHeaderKey(strings.ReplaceAll(k, "_", "-"))] {
+		if names[canonicalHeader(k)] {
 			delete(h, k)
 		}
 	}
 }
+
+func canonicalHeader(name string) string {
+	return http.CanonicalHeaderKey(strings.ReplaceAll(name, "_", "-"))
+}
+
+// sameHeader reports whether servers may not tell the names apart.
+func sameHeader(a, b string) bool { return canonicalHeader(a) == canonicalHeader(b) }
 
 // staysBelow reports whether a path appended to an upstream base URL stays
 // below it. The server would otherwise resolve dot segments, and agents could

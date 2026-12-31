@@ -29,7 +29,7 @@ type Compiler struct {
 //
 //   - agent:   name, namespace, mode, labels
 //   - run:     id, steps, toolCalls, tokens, cost (US dollars), elapsedSeconds,
-//     depth, caller.{namespace,agent}
+//     depth, caller.{namespace,agent}, user.{id,name,issuer,groups}
 //   - request: operation, model.{provider,name}, tool.{server,name,arguments},
 //     agent.{namespace,name,method,message,text}, egress.{host,port}
 func NewCompiler() (*Compiler, error) {

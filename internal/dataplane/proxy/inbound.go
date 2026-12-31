@@ -53,6 +53,10 @@ type inboundExchangeKey struct{}
 // always starts a run of its own, linked to the run that made the call, and the
 // agent learns the caller from the X-Kap-Caller header. If the agent answers
 // with an A2A task, the run continues until the task is finished.
+//
+// If the agent's users are authenticated, the run belongs to the user whose
+// token the request carries, and the agent learns the user's subject from the
+// X-Kap-User header.
 func (p *Proxy) Inbound(target *url.URL) http.Handler {
 	port, _ := strconv.Atoi(target.Port())
 	rp := &httputil.ReverseProxy{
@@ -103,10 +107,18 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 			rp.ServeHTTP(w, r)
 			return
 		}
-		origin, rejection := p.authenticateCaller(r, s, token)
-		if rejection != nil {
-			writeA2A(w, nil, rejection.status, rejection.code, rejection.message)
+		origin, rejected := p.authenticateCaller(r, s, token)
+		if rejected != nil {
+			rejected.write(w)
 			return
+		}
+		user, rejected := p.authenticateUser(r, s)
+		if rejected != nil {
+			rejected.write(w)
+			return
+		}
+		if user != nil {
+			r.Header.Set(HeaderUser, user.User.Subject)
 		}
 		if origin != nil {
 			r.Header.Set(HeaderCaller, origin.Parent.Namespace+"/"+origin.Parent.Agent)
@@ -121,7 +133,11 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 		dropBaggage(r.Header, BaggageRunID)
 		r.Header.Set(HeaderRunID, id)
 		r.Header.Add("Baggage", BaggageRunID+"="+id)
-		p.inbound.begin(id, origin, minted)
+		if !p.inbound.begin(id, origin, user, minted) {
+			p.log.Warn("rejected a request that names a run of another user", "run", id)
+			writeA2A(w, nil, http.StatusForbidden, codeDenied, "the request names a run that belongs to another user")
+			return
+		}
 		_, done := p.tracker.Begin(id)
 		defer done()
 		if tp := r.Header.Get("Traceparent"); tp != "" {
@@ -153,6 +169,15 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 type rejection struct {
 	status        int
 	code, message string
+	// challenge is the WWW-Authenticate header of the answer, if any.
+	challenge string
+}
+
+func (r *rejection) write(w http.ResponseWriter) {
+	if r.challenge != "" {
+		w.Header().Set("WWW-Authenticate", r.challenge)
+	}
+	writeA2A(w, nil, r.status, r.code, r.message)
 }
 
 // authenticateCaller returns the origin of the run that a request of another
@@ -160,12 +185,12 @@ type rejection struct {
 func (p *Proxy) authenticateCaller(r *http.Request, s *config.Snapshot, token string) (*event.Origin, *rejection) {
 	if token == "" {
 		if s.A2A != nil && s.A2A.AgentsOnly {
-			return nil, &rejection{http.StatusForbidden, codeDenied, "the agent accepts calls of admitted agents only"}
+			return nil, &rejection{status: http.StatusForbidden, code: codeDenied, message: "the agent accepts calls of admitted agents only"}
 		}
 		return nil, nil
 	}
 	if p.callers == nil {
-		return nil, &rejection{http.StatusServiceUnavailable, codeIdentityUnavailable, "the identity of the calling agent cannot be verified"}
+		return nil, &rejection{status: http.StatusServiceUnavailable, code: codeIdentityUnavailable, message: "the identity of the calling agent cannot be verified"}
 	}
 	claims, err := p.callers.Verify(r.Context(), token, identity.Subject(s.Agent.Namespace, s.Agent.Name))
 	if err == nil && claims.Kap.Delegation == nil {
@@ -176,14 +201,15 @@ func (p *Proxy) authenticateCaller(r *http.Request, s *config.Snapshot, token st
 	switch {
 	case errors.Is(err, ErrVerification):
 		p.log.Warn("the identity of a calling agent cannot be verified", "error", err)
-		return nil, &rejection{http.StatusServiceUnavailable, codeIdentityUnavailable, "the identity of the calling agent cannot be verified"}
+		return nil, &rejection{status: http.StatusServiceUnavailable, code: codeIdentityUnavailable, message: "the identity of the calling agent cannot be verified"}
 	case err != nil:
 		p.log.Warn("rejected a call with an invalid identity", "error", err)
-		return nil, &rejection{http.StatusForbidden, codeDenied, "the identity of the calling agent is not valid"}
+		return nil, &rejection{status: http.StatusForbidden, code: codeDenied, message: "the identity of the calling agent is not valid"}
 	}
 	c := &claims.Kap
 	if !s.A2A.Admits(s.Agent.Namespace, c.Namespace, c.Agent) {
-		return nil, &rejection{http.StatusForbidden, codeDenied, fmt.Sprintf("the agent does not admit calls from agent %s/%s", c.Namespace, c.Agent)}
+		return nil, &rejection{status: http.StatusForbidden, code: codeDenied,
+			message: fmt.Sprintf("the agent does not admit calls from agent %s/%s", c.Namespace, c.Agent)}
 	}
 	parent := event.RunRef{Namespace: c.Namespace, Agent: c.Agent, Run: c.Run}
 	origin := &event.Origin{Parent: parent, Root: parent, Depth: max(c.Delegation.Depth, 1)}
@@ -194,10 +220,11 @@ func (p *Proxy) authenticateCaller(r *http.Request, s *config.Snapshot, token st
 }
 
 // AcceptsUnauthenticated reports whether the agent accepts inbound connections
-// without the identity of a calling agent, which only HTTP requests carry.
+// without the identity of a calling agent or a user, which only HTTP requests
+// carry.
 func (p *Proxy) AcceptsUnauthenticated() bool {
 	s := p.cfg.Load()
-	return s != nil && (s.A2A == nil || !s.A2A.AgentsOnly)
+	return s != nil && (s.A2A == nil || !s.A2A.AgentsOnly) && (s.Users == nil || !s.Users.Required)
 }
 
 // inboundA2A returns the exchange of an A2A request to an agent that serves the
@@ -281,11 +308,13 @@ func (p *Proxy) EndRun(id string) {
 // ExpireRuns ends runs that have been inactive for longer than idle.
 func (p *Proxy) ExpireRuns(idle time.Duration) {
 	expired := p.tracker.Expire(idle)
-	now := p.now()
-	p.inbound.expire(slices.Collect(maps.Keys(expired)), now, now.Add(-idle))
+	// The final steps carry the origins and users of the runs, which are
+	// forgotten afterwards.
 	for id, usage := range expired {
 		p.emitRunEnded(id, usage)
 	}
+	now := p.now()
+	p.inbound.expire(slices.Collect(maps.Keys(expired)), now, now.Add(-idle))
 }
 
 // EndRuns ends every run.

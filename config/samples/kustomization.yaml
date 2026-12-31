@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - modelprovider.yaml
   - toolserver.yaml
+  - identityprovider.yaml
   - agent-service.yaml
   - agent-task.yaml
   - agent-scheduled.yaml

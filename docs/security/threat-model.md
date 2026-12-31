@@ -12,6 +12,7 @@ and which risks remain. It covers the platform as installed from
 | Data reachable by agents: tools, hosts, Kubernetes resources | The target of exfiltration and of destructive actions |
 | Budgets | Bound the cost of runaway or abused agents |
 | Recorded runs, steps and the audit chain | The evidence of what agents did |
+| Tokens of users, and the client secret that exchanges them | Give access to tool servers with the permissions of a person |
 | The identity signing key | Tool servers trust the identity tokens it signs to authorize requests per agent |
 | The platform's control: policies, quarantine, run stop | Must keep working while an agent misbehaves |
 | Approvals of held tool calls | Authorize sensitive operations case by case, and record who authorized them |
@@ -64,6 +65,8 @@ flowchart LR
 | Impersonates another agent toward a tool server | Identity tokens are signed by the server, which sets their claims from the sidecar's verified identity and issues them only for tool servers granted to the agent; a token's audience is one tool server, and it expires after five minutes |
 | Impersonates another agent toward an agent, or claims to act for a user | Calls to agents carry an identity token with the called agent as its audience, issued only if the caller is granted the agent and admitted by it; the sidecar of the called agent verifies it and passes the caller on in a header that it removes from every other request |
 | Has another agent do what it may not do itself | The called agent's run records the caller and the depth of the delegation, which policies of the called agent can restrict; `spec.a2a` admits callers explicitly across namespaces |
+| Acts for a user who did not ask it to | Tool servers with `spec.userToken` receive only tokens that the identity provider issued for the user of the run, which the sidecar takes from a verified inbound request; the token is available only while a request or task of that user is in progress |
+| Reads the user's token, or obtains tokens of the identity provider itself | The sidecar removes the token from the request and keeps exchanged tokens and the client secret in its memory; `forwardToken` gives up this protection |
 | Hides the chain of delegation, for example by naming a new run | The depth is taken from verified tokens; a request that cannot be attributed to a run gets the longest chain among the runs in progress |
 | Approves its own held tool calls | Deciding requires `update` on `approvals/approval`, which the platform does not grant to agents' service accounts, and the server rejects decisions by the service account of the agent's pods |
 | Executes an approved call more than once, or with other arguments | An approval belongs to the call's agent, run, tool and canonical arguments, and allows one execution: the sidecar marks it used before forwarding the call |
@@ -87,7 +90,9 @@ flowchart LR
 | A policy author makes the server reach internal endpoints through an approval webhook | The server does not follow redirects and refuses connections to loopback, link-local and multicast addresses, including instance metadata services; notifications are POST requests with a fixed body, and responses are discarded |
 | A receiver accepts forged notifications | Webhooks with a signing key get an HMAC-SHA256 signature over a timestamp and the body |
 | A user without authority decides an approval | Decisions require `update` on `approvals/approval` in the namespace and membership in the reviewers of every matching rule that lists reviewers; the reviewer's identity is recorded with the decision and in the step |
-| A tool server replays a token to another tool server | Tokens name one tool server as their audience, which verifiers check |
+| A tool server replays a token to another tool server | Tokens name one tool server as their audience, which verifiers check; the token that a user sent to the agent is never passed on |
+| A client claims to be another user | The sidecar verifies the signature, issuer, audience and lifetime of users' tokens and removes the `X-Kap-User` header from every request it receives |
+| A client continues the run of another user to act with that user's identity | A run belongs to the user of its first request; requests of others that name it are rejected |
 | The identity signing key is stolen | The key is held in a Secret of the platform namespace that only the controller and the server read; deleting the Secret rotates it |
 | The server is unavailable | Sidecars keep enforcing the last configuration; budget leases bound the spending that proceeds without the server |
 
@@ -106,6 +111,15 @@ flowchart LR
   its work over many runs, each with the limits of a run. The limits of a task or
   scheduled agent cover its whole pod. Set an AgentBudget on service agents, which
   bounds their spending regardless of runs.
+
+- **Users served at the same time.** A compromised agent chooses which run a call
+  names, so it can use the identity of any user whose request it is serving at that
+  moment, and pass the data of one user to another. The scopes that the identity
+  provider grants the client bound the effect. Run agents that handle sensitive data
+  per user group, or with one request at a time, if this matters.
+- **Identity providers without TLS.** The API accepts `http` URLs for providers inside
+  the cluster. Whoever controls the network path can then replace the provider's keys.
+  Use `https` URLs.
 
 - **DNS as a channel.** Pods resolve names through the cluster's resolvers,
   which forward queries to upstream servers. A compromised agent can encode

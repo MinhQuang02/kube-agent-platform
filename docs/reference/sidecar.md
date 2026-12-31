@@ -56,6 +56,23 @@ expire. When no token can be obtained, the sidecar answers with status `503`,
 a JSON-RPC error and `X-Kap-Error: kap_identity_unavailable`, without
 contacting the tool server.
 
+For ToolServers with `spec.userToken`, a tool call carries a token of the user of its
+run in the configured header, which the sidecar obtains from the identity provider
+by exchanging the token that the user sent to the agent. A value that the agent sets
+is removed. Exchanged tokens are cached in memory until a minute before they expire,
+and never beyond the lifetime of the user's own token. The call is denied, without
+contacting the tool server, if
+
+- the request does not name its run with the `X-Kap-Run-Id` or `baggage` header,
+- the run is not in progress or has no user,
+- the user's token has expired, or
+- the identity provider refuses the exchange; the reason contains its error code.
+
+If the identity provider cannot be reached or answers with an error of its own, the
+call fails with status `503` and `X-Kap-Error: kap_identity_unavailable`. Other
+requests of the MCP session, such as `initialize` and `tools/list`, carry a token if
+they name the run of a user, and none otherwise.
+
 ### `/a2a/<agent>[/<path>]`
 
 Relays the Agent2Agent (A2A) protocol, in its JSON-RPC and HTTP+JSON bindings
@@ -78,6 +95,11 @@ the `X-Kap-Identity` header, which names the agent, its run and the
 sidecar of the called agent verifies and removes. If the agent sends no
 `traceparent` header, the sidecar adds one, so that the spans of the called agent
 join the trace of the run.
+
+If the run has a user, and `spec.users` of the called agent names a provider with the
+same issuer, the sidecar also exchanges the user's token for the first audience of the
+called agent, and sends the result in the header in which that agent expects it. It
+replaces a value that the agent sets.
 
 The step of a call records the task, its last state in the response and the run
 of the called agent that handled the message.
@@ -165,6 +187,36 @@ run, so that the run's spans join the caller's trace; see the
 [tracing reference](tracing.md). The `RunEnded` step reports the time the run
 started in `runUsage.startedAt`.
 
+### Users
+
+With `spec.users`, the inbound listener authenticates the user of a request before it
+starts or joins a run:
+
+| Request | Handling |
+|---|---|
+| Valid token | Relayed without the token, unless `forwardToken` is set, and with the user's subject in the `X-Kap-User` header |
+| No token, or credentials of another scheme than Bearer in the `Authorization` header | Relayed without a user, or answered with `401` if `required` is set |
+| Invalid or expired token, or several values of the header | `401` |
+| Provider's keys not available, or an IdentityProvider that does not exist | `503` |
+| Token of another user than the run that the request names, or no token for a run with a user | `403` |
+
+Tokens must be JWTs that the provider signed with an asymmetric algorithm, with the
+issuer, one of `audiences`, a lifetime and a subject of up to 255 printable ASCII
+characters. Clocks may differ by 30 seconds. Tokens that are bound to a key of the
+client (`cnf`) are rejected, because the sidecar cannot check the binding. The keys are
+read from the provider and refreshed when a token names an unknown key; known keys
+remain in use while the provider is unavailable.
+
+The sidecar removes the `X-Kap-User` header from every request that a client or
+another agent sends, with or without `spec.users`. With `required`, inbound connections
+of other protocols than HTTP/1.x, including TLS, are closed. The HTTP requests of the
+pod's probes and lifecycle hooks remain available.
+
+A user is bound to the run until the run ends. A further request of the same user for
+the run replaces the token if the new one expires later. Steps record the user's
+issuer, subject and, if the IdentityProvider names a claim for it, name in the `user`
+field.
+
 ### Calls from other agents
 
 A request of another agent carries the identity token that the sidecar of that
@@ -210,7 +262,8 @@ chain among the runs in progress, so that such an agent cannot escape them.
 | Budget exhausted or not verifiable | `429` in the provider's error format | — | — | — | — |
 | Malformed request | `400` | JSON-RPC error | `400`, or an A2A error | — | — |
 | Upstream unreachable | `502` | JSON-RPC error | A2A error | `502` | Connection closed |
-| Identity token unavailable | — | `503` with a JSON-RPC error | A2A error | — | — |
+| No user to act for, or refused by the identity provider | — | Tool result with `isError: true` | A2A error | — | — |
+| Identity token or token of the user unavailable | — | `503` with a JSON-RPC error | A2A error | — | — |
 
 An A2A error is a JSON-RPC error with status `200` and the code `-32050` for
 denials, sent as an event if the agent requested a stream; in the HTTP+JSON
@@ -234,7 +287,9 @@ The `X-Kap-Error` response header identifies the cause:
 | `kap_budget_exhausted` | An enforced AgentBudget of the agent is exhausted, or its lease could not be obtained from the server. |
 | `kap_bad_request` | The request could not be parsed or targets an unsupported endpoint. |
 | `kap_upstream_error` | The upstream server could not be reached. |
-| `kap_identity_unavailable` | No identity token could be obtained for a call to another agent or a tool server that receives identity tokens, or the token of a calling agent could not be verified. |
+| `kap_identity_unavailable` | No identity token, or token of the user, could be obtained for a call to another agent or a tool server that requires one, or the token of a calling agent or user could not be verified. |
+| `kap_unauthenticated` | An inbound request carried no valid token of a user. |
+| `kap_user_required` | The call must be made on behalf of a user, and there is none, the user's token has expired, or the identity provider does not permit the agent to act for the user. |
 | `kap_not_approved` | A tool call that requires approval was denied by a reviewer, expired, was canceled, or could not be submitted for approval. Held calls answered with an event stream carry no header. |
 
 ## Egress authorization
@@ -263,7 +318,7 @@ speaks first, is then authorized by its destination address.
 ## Configuration bundle
 
 The sidecar enforces a configuration bundle: the Agent and the AgentPolicies,
-ModelProviders and ToolServers that apply to it, the endpoints of the agents it
+ModelProviders, ToolServers and IdentityProvider that apply to it, the endpoints of the agents it
 may call, the referenced credentials and the IDs of stopped runs. It obtains the bundle from one of two sources:
 
 - **Server** (`--server-url`): the sidecar long-polls the platform server and
@@ -291,6 +346,7 @@ agent:
 policies: []        # AgentPolicy objects
 providers: []       # ModelProvider objects
 toolServers: []     # ToolServer objects
+identityProvider: null  # IdentityProvider object of spec.users
 peers:              # granted agents that admit the agent
   - {namespace: team-b, name: researcher, url: "http://researcher.team-b.svc:8080"}
 credentials:
