@@ -259,8 +259,9 @@ func (r *AgentTaskReconciler) observeClaim(ctx context.Context, task *kapv1alpha
 	}
 
 	if task.Status.StartTime == nil && (ended || ready != nil && ready.Status == metav1.ConditionTrue) {
+		// A sandbox that waited for a task was ready before the task existed.
 		start := claim.CreationTimestamp
-		if !ended {
+		if !ended && start.Before(&ready.LastTransitionTime) {
 			start = ready.LastTransitionTime
 		}
 		task.Status.StartTime = &start

@@ -133,7 +133,8 @@ func TestWarmPool(t *testing.T) {
 	started := time.Now()
 	first := waitForPhase(t, startTask(t, ns, "first", worker.Name, "first task"), kapv1alpha1.AgentTaskSucceeded)
 	t.Logf("a task in a waiting sandbox took %s", time.Since(started).Round(time.Second))
-	if st := first.Status; !slices.Contains(warm, types.UID(st.RunID)) || st.SandboxClaimName != "first" || st.JobName != "" {
+	if st := first.Status; !slices.Contains(warm, types.UID(st.RunID)) || st.SandboxClaimName != "first" || st.JobName != "" ||
+		st.StartTime.Before(&first.CreationTimestamp) {
 		t.Errorf("status = %+v, want the run of one of the pods %v", st, warm)
 	}
 	logs, err := podLogs(ctx, ns, first.Status.PodName, "agent")

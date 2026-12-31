@@ -127,7 +127,8 @@ type AgentTaskStatus struct {
 	// +optional
 	PodName string `json:"podName,omitempty"`
 
-	// StartTime is when the task's pod started.
+	// StartTime is when the task started: when its pod started, or when a waiting
+	// sandbox was claimed for it.
 	// +optional
 	StartTime *metav1.Time `json:"startTime,omitempty"`
 

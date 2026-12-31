@@ -72,7 +72,9 @@ func bindClaim(t *testing.T, ns, name, sandbox string, labels map[string]string)
 	if err := k8sClient.Create(context.Background(), pod); err != nil {
 		t.Fatal(err)
 	}
-	setClaim(t, ns, name, sandbox, metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "DependenciesReady"})
+	// The sandbox was ready before the task was created.
+	setClaim(t, ns, name, sandbox, metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "DependenciesReady",
+		LastTransitionTime: metav1.NewTime(time.Now().Add(-time.Hour))})
 	return pod
 }
 
@@ -189,7 +191,7 @@ func TestTaskRunsInASandbox(t *testing.T) {
 
 	pod := bindClaim(t, ns, "ok", "worker-abcde", labels)
 	running := waitForTaskPhase(t, task, kapv1alpha1.AgentTaskRunning, kapv1alpha1.ReasonSandboxClaimed)
-	if st := running.Status; st.RunID != string(pod.UID) || st.PodName != pod.Name || st.SandboxClaimName != "ok" || st.JobName != "" || st.StartTime == nil {
+	if st := running.Status; st.RunID != string(pod.UID) || st.PodName != pod.Name || st.SandboxClaimName != "ok" || st.JobName != "" || st.StartTime == nil || st.StartTime.Before(&task.CreationTimestamp) {
 		t.Errorf("status = %+v", st)
 	}
 	if err := get(t, ns, "ok", &batchv1.Job{}); !apierrors.IsNotFound(err) {

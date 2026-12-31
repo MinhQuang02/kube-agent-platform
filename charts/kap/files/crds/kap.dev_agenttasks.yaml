@@ -189,7 +189,9 @@ spec:
                   the agent's warm pool that executes the task.
                 type: string
               startTime:
-                description: StartTime is when the task's pod started.
+                description: |-
+                  StartTime is when the task started: when its pod started, or when a waiting
+                  sandbox was claimed for it.
                 format: date-time
                 type: string
               usage:
