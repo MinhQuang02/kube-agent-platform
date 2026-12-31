@@ -65,6 +65,9 @@ type Options struct {
 	QuarantineOnBypass bool
 	// Audit exports audit chains; nil if recording is not configured.
 	Audit AuditStore
+	// Scores records the evaluation scores of runs; nil if recording is not
+	// configured.
+	Scores ScoreStore
 	// Approvals records approvals of held tool calls; nil if the server has
 	// no database, in which case held tool calls are denied.
 	Approvals ApprovalStore
@@ -143,6 +146,13 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		MaxWait:  o.MaxWait,
 		Logger:   o.Logger,
 	})
+	var scores *Scores
+	if o.Scores != nil {
+		scores = &Scores{Store: o.Scores}
+		if o.Metrics != nil {
+			scores.RegisterMetrics(o.Metrics)
+		}
+	}
 	var approvals *Approvals
 	if o.Approvals != nil {
 		notifier := &ApprovalNotifier{Reader: mgr.GetClient(), Secrets: mgr.GetAPIReader(), Logger: o.Logger}
@@ -224,6 +234,7 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 			AccessUse:    o.AccessUse,
 			AccessPeriod: o.AccessPeriod,
 			Approvals:    approvals,
+			Scores:       scores,
 			Anomalies:    o.Anomalies,
 			Logger:       o.Logger,
 		}).Register(mux)

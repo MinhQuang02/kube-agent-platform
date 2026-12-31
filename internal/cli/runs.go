@@ -30,7 +30,7 @@ func newRunsCommand(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "runs",
 		Aliases: []string{"run"},
-		Short:   "List, inspect and stop recorded runs",
+		Short:   "List, inspect, score and stop recorded runs",
 		Long: `List the recorded runs of agents, most recently started first.
 
 Runs are read from the records.kap.dev API, which requires list on runs in
@@ -47,7 +47,7 @@ the namespace, or cluster-wide with --all-namespaces.`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return list.run(cmd.Context()) },
 	}
 	list.addFlags(cmd)
-	cmd.AddCommand(newShowRunCommand(g), newTreeCommand(g), newStopRunCommand(g))
+	cmd.AddCommand(newShowRunCommand(g), newTreeCommand(g), newScoreRunCommand(g), newStopRunCommand(g))
 	return cmd
 }
 
@@ -302,6 +302,12 @@ func printRun(out io.Writer, r *recordsv1alpha1.Run, now time.Time) {
 	fmt.Fprintf(w, "Tokens:\t%d input, %d output\n", s.InputTokens, s.OutputTokens)
 	fmt.Fprintf(w, "Cost:\t%s\n", dollars(s.CostMicros))
 	_ = w.Flush()
+	if len(r.Scores) > 0 {
+		fmt.Fprintln(out)
+		w = tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+		printScores(w, r.Scores)
+		_ = w.Flush()
+	}
 	if len(r.Steps) == 0 {
 		return
 	}

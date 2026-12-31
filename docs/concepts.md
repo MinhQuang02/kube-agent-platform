@@ -209,6 +209,41 @@ in the database. Exporting a chain requires `get` on `agents/audit` in the
 `records.kap.dev` group, which the built-in `admin` and `edit` roles grant. See the
 [API reference](reference/api.md#audit-export).
 
+### Evaluation scores
+
+Records show what an agent did, not whether it did it well. People and evaluation
+tools add that judgment as scores: a run can be scored in several respects, such as
+`helpfulness` or `accuracy`, each from 0, the worst, to 1, the best.
+
+```sh
+kubectl kap runs score run-7f3a9c2e1b4d6a80 helpfulness=0.8 --comment "missed the attachment"
+```
+
+Evaluators use the [API](reference/api.md#score-a-run) with an identity of the cluster.
+A typical evaluator is a scheduled job that lists recent runs, has a model grade them
+and records the grades; an application can also record the feedback of its users. The
+`kap-run-evaluator` ClusterRole grants what an evaluator needs:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: quality-judge
+  namespace: team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kap-run-evaluator
+subjects:
+  - kind: ServiceAccount
+    name: judge
+    namespace: evals
+```
+
+Each score records who gave it, and an agent cannot score its own runs. Scores are
+kept as long as the run. They are not part of the [audit log](#audit-log), because
+they are opinions about a run rather than its record.
+
 ### Stopping a run
 
 To stop a run, annotate its agent with `stop.kap.dev/<run ID>`; the value is the

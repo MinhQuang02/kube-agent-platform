@@ -141,6 +141,12 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				Approval: &event.Approval{ID: "ap-1", State: "Approved", Reviewer: "alice", WaitMS: 95000}},
 		}
 		writeTestJSON(w, http.StatusOK, run)
+	case "POST " + records + "/namespaces/team-a/runs/run-1/scores":
+		body, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.patches = append(f.patches, r.Header.Get("Content-Type")+" "+string(body))
+		f.mu.Unlock()
+		writeTestJSON(w, http.StatusCreated, json.RawMessage(body))
 	case "GET " + records + "/namespaces/team-a/approvals", "GET " + records + "/approvals":
 		writeTestJSON(w, http.StatusOK, recordsv1alpha1.ApprovalList{
 			TypeMeta: metav1.TypeMeta{Kind: "ApprovalList", APIVersion: "records.kap.dev/v1alpha1"},
@@ -631,6 +637,38 @@ func TestRunsOfRevisions(t *testing.T) {
 	for _, want := range []string{"Revision:", "triage-2", "2 failed calls, 1 tool result with an error"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestScoreRun(t *testing.T) {
+	api, kap := setup(t)
+	code, out, errOut := kap("runs", "score", "run-1", "helpfulness=0.8", "accuracy=1", "--comment", "polite")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if !strings.Contains(out, "run run-1 scored 0.8 for helpfulness") || !strings.Contains(out, "run run-1 scored 1 for accuracy") {
+		t.Errorf("output = %s", out)
+	}
+	if len(api.patches) != 2 || !strings.Contains(api.patches[0], `"name":"helpfulness","value":0.8,"comment":"polite"`) {
+		t.Errorf("requests = %v", api.patches)
+	}
+	for _, arg := range []string{"accuracy", "accuracy=good", "accuracy=1.5", "accuracy=-1", "accuracy=NaN", "=1"} {
+		if code, _, _ := kap("runs", "score", "run-1", "helpfulness=1", arg); code == 0 {
+			t.Errorf("score %q was accepted", arg)
+		}
+	}
+	if len(api.patches) != 2 {
+		t.Errorf("a command with an invalid score recorded others: %v", api.patches)
+	}
+
+	run := run1()
+	run.Scores = []recordsv1alpha1.RunScore{{Name: "accuracy", Value: 0.25, Scorer: "alice", Comment: "wrong\x1b[2J ticket"}}
+	var b strings.Builder
+	printRun(&b, &run, started)
+	for _, want := range []string{"SCORE", "accuracy", "0.25", "alice", `wrong\u001b[2J ticket`} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, b.String())
 		}
 	}
 }

@@ -17,6 +17,9 @@ rules:
   - apiGroups: ["records.kap.dev"]
     resources: ["agents/runs", "agents/steps", "agents/audit"]
     verbs: ["get"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["runs/scores"]
+    verbs: ["create"]
   # Access graphs disclose secret names and RBAC rules, like audit chains.
   - apiGroups: ["records.kap.dev"]
     resources: ["agentaccesses"]
@@ -49,6 +52,9 @@ rules:
   - apiGroups: ["records.kap.dev"]
     resources: ["agents/runs", "agents/steps", "agents/audit"]
     verbs: ["get"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["runs/scores"]
+    verbs: ["create"]
   # Access graphs disclose secret names and RBAC rules, like audit chains.
   - apiGroups: ["records.kap.dev"]
     resources: ["agentaccesses"]
@@ -90,3 +96,20 @@ rules:
   - apiGroups: ["records.kap.dev"]
     resources: ["approvals/approval"]
     verbs: ["update"]
+---
+# Binds evaluation tools and people that score runs without other permissions,
+# for example with a RoleBinding of the service account of an evaluator.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kap-run-evaluator
+rules:
+  - apiGroups: ["records.kap.dev"]
+    resources: ["runs"]
+    verbs: ["get", "list"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["agents/runs"]
+    verbs: ["get"]
+  - apiGroups: ["records.kap.dev"]
+    resources: ["runs/scores"]
+    verbs: ["create"]

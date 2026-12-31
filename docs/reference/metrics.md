@@ -78,6 +78,18 @@ Counters and the histogram are counted by the replica that recorded each
 event, so aggregate them with `sum`; every replica exposes the same pending
 counts, so aggregate those with `max`.
 
+## Score metrics
+
+When the server is connected to a database, it reports the
+[evaluation scores](../concepts.md#evaluation-scores) of runs:
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `kap_run_score` | Histogram | `namespace`, `agent`, `score` | Recorded scores, from 0 to 1; `score` is the name of the score. |
+
+A score that replaces another is counted again. Each score is counted by the replica
+that recorded it, so aggregate with `sum`.
+
 ## Anomaly metrics
 
 When the server is connected to a database and

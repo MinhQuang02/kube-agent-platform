@@ -50,6 +50,13 @@ func effectiveServiceAccount(agent *kapv1alpha1.Agent) (name string, owned bool)
 	return ServiceAccountName(agent), true
 }
 
+// EffectiveServiceAccountName returns the name of the ServiceAccount that the
+// pods of a managed agent run as.
+func EffectiveServiceAccountName(agent *kapv1alpha1.Agent) string {
+	name, _ := effectiveServiceAccount(agent)
+	return name
+}
+
 func agentSelectorLabels(agent *kapv1alpha1.Agent) map[string]string {
 	return map[string]string{kapv1alpha1.LabelAgent: agent.Name}
 }

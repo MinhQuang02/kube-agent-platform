@@ -62,6 +62,7 @@ type UserAuthenticator interface {
 //	GET /namespaces/{namespace}/runs/{run}                 get runs
 //	GET /namespaces/{namespace}/agents/{agent}/runs        get agents/runs
 //	GET /namespaces/{namespace}/agents/{agent}/runs/{run}  get agents/runs
+//	POST /namespaces/{namespace}/runs/{run}/scores         create runs/scores
 //	GET /namespaces/{namespace}/agents/{agent}/audit       get agents/audit
 //	GET /steps                                             list steps (all namespaces)
 //	GET /namespaces/{namespace}/steps                      list steps
@@ -96,6 +97,8 @@ type RecordsAPI struct {
 	AccessPeriod time.Duration
 	// Approvals serves approvals; nil if recording is not configured.
 	Approvals *Approvals
+	// Scores records the scores of runs; nil if recording is not configured.
+	Scores *Scores
 	// Anomalies serves anomalies; nil if recording is not configured.
 	Anomalies AnomalyStore
 	Logger    *slog.Logger
@@ -122,12 +125,13 @@ func (a *RecordsAPI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+p+"/"+resourceAccesses, a.listAccesses)
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceAccesses, a.listAccesses)
 	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceAccesses+"/{name}", a.getAccess)
+	a.registerScores(mux)
 	a.registerApprovals(mux)
 	a.registerAnomalies(mux)
 	mux.HandleFunc(p+"/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeStatus(w, http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed,
-				"the records API supports only reads and the decisions of approvals")
+				"the records API supports only reads, the scores of runs and the decisions of approvals")
 			return
 		}
 		writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound, "the server could not find the requested resource")
@@ -157,6 +161,7 @@ func (a *RecordsAPI) resources(w http.ResponseWriter, _ *http.Request) {
 		GroupVersion: recordsv1alpha1.GroupVersion.String(),
 		APIResources: []metav1.APIResource{
 			{Name: resourceRuns, SingularName: "run", Namespaced: true, Kind: "Run", Verbs: []string{"get", "list"}},
+			{Name: resourceRuns + "/" + subresourceScores, Namespaced: true, Kind: "RunScore", Verbs: []string{"create"}},
 			{Name: resourceAgents + "/" + subresourceRun, Namespaced: true, Kind: "Run", Verbs: []string{"get"}},
 			{Name: resourceAgents + "/" + subresourceAud, Namespaced: true, Kind: "AuditChain", Verbs: []string{"get"}},
 			{Name: resourceSummaries, SingularName: "agentsummary", Namespaced: true, Kind: "AgentSummary", Verbs: []string{"get", "list"}},
@@ -513,6 +518,7 @@ func toRun(r *store.Run) recordsv1alpha1.Run {
 		EndedAt:    r.EndedAt,
 		Origin:     r.Origin,
 		User:       r.User,
+		Scores:     toScores(r.Scores),
 		Summary: recordsv1alpha1.RunSummary{
 			Steps:             r.Steps,
 			ModelCalls:        r.ModelCalls,
