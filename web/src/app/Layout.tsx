@@ -148,7 +148,13 @@ function PendingApprovals() {
 
 function Version() {
   const config = useConfig();
-  return <div className="px-5 py-4 text-xs text-muted">{config.data?.version}</div>;
+  // The rest of the string, the commit and the build, is detail.
+  const [release] = config.data?.version.split(" ") ?? [];
+  return (
+    <div className="px-5 py-4 text-xs text-muted" title={config.data?.version}>
+      {release && `Version ${release}`}
+    </div>
+  );
 }
 
 const ALL = "";

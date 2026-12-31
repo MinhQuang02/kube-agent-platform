@@ -15,7 +15,7 @@ installed with the platform as the `kap-console` Deployment and Service in the
 | Runs | Recorded runs, most recently started first. |
 | Run | The run's totals and its timeline: every step with its offset, target, decision and duration, and the recorded data of each step. For runs with calls between agents, the tree of runs that the calls connect, across agents and namespaces, with their status and cost. Action: stop the run. |
 | Steps | Steps across runs, agents and pods, filtered by kind, run, pod, time and decision. |
-| Approvals | Tool calls held for approval with their arguments, run and rules; decided approvals with the reviewer and reason. The navigation shows the number of pending approvals. Actions: approve, deny. |
+| Approvals | Tool calls held for approval with their run, rules and arguments, one row for each argument; decided approvals with the reviewer and reason. Characters that are otherwise invisible, such as bidirectional overrides and zero-width spaces, are shown as escape sequences. The navigation shows the number of pending approvals. Actions: approve, deny. |
 | Anomalies | Behavior that deviates from the agents' recent history, filtered by agent, type and time. The pages of agents and runs show their own anomalies. |
 | Access | The access of every agent with its findings, and reverse queries: the agents that can reach a host, a model, a model provider, a tool, a tool server, an agent or a secret, or that were observed to use a host, a model, a tool or an agent. |
 | Policies | Guardrail policies with their rules, the agents they select and the recent steps their rules matched. |

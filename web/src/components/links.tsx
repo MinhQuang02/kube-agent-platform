@@ -21,6 +21,16 @@ export function AgentLink({
   );
 }
 
+/** Links to an agent, with its namespace below if a list covers several. */
+export function AgentCell({ namespace, name, showNamespace }: { namespace: string; name: string; showNamespace?: boolean }) {
+  return (
+    <div className="whitespace-nowrap">
+      <AgentLink namespace={namespace} name={name} />
+      {showNamespace && <div className="text-xs text-muted">{namespace}</div>}
+    </div>
+  );
+}
+
 export function RunLink({ namespace, agent, run }: { namespace: string; agent: string; run: string }) {
   return (
     <Link to={`/runs/${namespace}/${agent}/${run}`} className="font-mono text-xs whitespace-nowrap text-link hover:underline">

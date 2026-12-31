@@ -186,7 +186,7 @@ async function mockBackend(page: Page) {
     expect(req.headers()["x-kap-console"]).toBe("1");
     switch (key) {
       case "GET /api/config":
-        return json(route, { auth: "token", version: "v0.0.0-e2e" });
+        return json(route, { auth: "token", version: "v0.5.0 (1a2b3c4)" });
       case "GET /api/session":
         return signedIn ? json(route, { username: "alice" }) : json(route, { message: "not signed in" }, 401);
       case "POST /api/session":
@@ -358,4 +358,70 @@ test("lists anomalies", async ({ page }) => {
   await expect(page.getByText("First use of tool tickets/close_all in the agent's recent history")).toBeVisible();
   await expect(page.getByRole("cell", { name: "Run outlier" })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("anomalies.png"), fullPage: true });
+});
+
+test("fits the names that clusters use without cutting off columns", async ({ page }) => {
+  const ns = "customer-operations";
+  const agentName = "incident-summarizer-eu";
+  const runID = "f24931d9-4ea8-4ea9-b19c-e0b792ae254c";
+  const denied = {
+    ...run.steps[1],
+    namespace: ns,
+    agent: agentName,
+    pod: "incident-summarizer-eu-57fb6cd5c4-hv6xn",
+    runID,
+    server: "customer-notifications",
+    tool: "send_email_to_distribution_list",
+    approval: { id: "424e09b0652f3903", state: "Pending", waitMs: 30_000 },
+    decision: {
+      allowed: false,
+      source: "Approval",
+      policy: `${ns}/email-needs-approval`,
+      rule: "outgoing-email",
+      reason: "the agent stopped waiting for the approval: approval 424e09b0652f3903 is pending",
+    },
+  };
+  const modelCall = { ...denied, kind: "ModelCall", server: undefined, tool: undefined, approval: undefined, decision: { allowed: true }, provider: "shared-model-gateway", model: "example-org/general-purpose-large-instruct-2026-10" };
+  const lists: Record<string, unknown[]> = {
+    [`${RECORDS}/agentsummaries`]: [{ ...summary, metadata: { name: agentName, namespace: ns }, owner: "customer-operations-emea", workload: "Attached" }],
+    [`${RECORDS}/runs`]: [{ ...run, metadata: { name: runID, namespace: ns }, agent: agentName, steps: undefined, summary: { ...run.summary, inputTokens: 1_204_000, costMicros: 12_345_678 } }],
+    [`${RECORDS}/steps`]: [
+      { metadata: { name: "s1", namespace: ns }, step: denied },
+      { metadata: { name: "s2", namespace: ns }, step: modelCall },
+    ],
+    [`${RECORDS}/anomalies`]: [{ ...anomalies[1], metadata: { ...anomalies[1].metadata, namespace: ns }, agent: agentName, run: runID }],
+    [`${RECORDS}/approvals`]: [
+      {
+        ...approval,
+        metadata: { ...approval.metadata, namespace: ns },
+        spec: { ...approval.spec, agent: agentName, run: runID, toolServer: denied.server, tool: denied.tool, arguments: { to: "a".repeat(200), body: "First line\n\nSecond line", attachments: [{ name: "report.pdf", url: `https://files.example.com/${"x".repeat(200)}` }] } },
+      },
+    ],
+    [`${KAP}/agentbudgets`]: [{ ...budget("customer-operations-monthly", "1204.123456", "2500"), metadata: { name: "customer-operations-monthly", namespace: ns } }],
+  };
+  await page.route("**/api/k8s/apis/**", (route) => {
+    const items = lists[new URL(route.request().url()).pathname];
+    return items && route.request().method() === "GET" ? json(route, { metadata: {}, items }) : route.fallback();
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  for (const path of ["/", "/runs", "/steps", "/anomalies", "/approvals", "/budgets"]) {
+    await page.goto(path);
+    await expect(page.getByRole("main").getByText(ns, { exact: path !== "/approvals" }).first()).toBeVisible();
+    const cutOff = await page.locator("main, main .overflow-x-auto").evaluateAll((all) => all.map((e) => e.scrollWidth - e.clientWidth));
+    expect(Math.max(...cutOff), `columns cut off on ${path}`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: test.info().outputPath(`long${path.replace("/", "-")}.png`), fullPage: true });
+  }
+});
+
+test("lists held tool calls on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/approvals");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("button", { name: "Approve tickets/close_all of triage" })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Deny tickets/close_all of triage" })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath("approvals-phone.png"), fullPage: true });
 });

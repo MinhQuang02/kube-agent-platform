@@ -1,17 +1,19 @@
-import { Ban, CheckCircle2, Clock, TimerOff, XCircle } from "lucide-react";
+import { AlertTriangle, Ban, CheckCircle2, Clock, TimerOff, XCircle } from "lucide-react";
 import { useState, type ComponentType } from "react";
+import { Link } from "react-router";
 import { useApprovals, useCan, useDecideApproval } from "@/api/queries";
 import type { Approval, ApprovalState } from "@/api/types";
 import { useNamespace } from "@/app/namespace";
+import { AgentText } from "@/components/AgentText";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { AgentLink, RunLink } from "@/components/links";
+import { ToolArguments } from "@/components/ToolArguments";
 import { Toolbar } from "@/components/Toolbar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
 import { Empty, QueryState } from "@/components/ui/state";
-import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { age, dateTime, timeUntil } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -53,27 +55,11 @@ export function ApprovalsPage() {
           }
         >
           {(list) => (
-            <Table>
-              <THead>
-                <tr>
-                  <TH>Requested</TH>
-                  {!namespace && <TH>Namespace</TH>}
-                  <TH>Agent</TH>
-                  <TH>Tool call</TH>
-                  <TH>Rules</TH>
-                  <TH>State</TH>
-                  <TH>Decision</TH>
-                  <TH>
-                    <span className="sr-only">Actions</span>
-                  </TH>
-                </tr>
-              </THead>
-              <TBody>
-                {list.items.map((a) => (
-                  <ApprovalRow key={`${a.metadata.namespace}/${a.metadata.name}`} approval={a} showNamespace={!namespace} />
-                ))}
-              </TBody>
-            </Table>
+            <ul aria-label="Approvals" className="divide-y divide-line">
+              {list.items.map((a) => (
+                <ApprovalItem key={`${a.metadata.namespace}/${a.metadata.name}`} approval={a} showNamespace={!namespace} />
+              ))}
+            </ul>
           )}
         </QueryState>
       </Card>
@@ -81,79 +67,77 @@ export function ApprovalsPage() {
   );
 }
 
-function ApprovalRow({ approval: a, showNamespace }: { approval: Approval; showNamespace: boolean }) {
+function ApprovalItem({ approval: a, showNamespace }: { approval: Approval; showNamespace: boolean }) {
   const ns = a.metadata.namespace ?? "";
+  const pending = a.status.state === "Pending";
   return (
-    <TR className="align-top">
-      <TD className="text-muted tabular" title={a.metadata.creationTimestamp}>
-        {age(a.metadata.creationTimestamp)}
-      </TD>
-      {showNamespace && <TD className="text-muted">{ns}</TD>}
-      <TD>
-        <AgentLink namespace={ns} name={a.spec.agent} />
-        {a.spec.run && (
-          <div className="mt-0.5 text-xs text-muted">
-            run <RunLink namespace={ns} agent={a.spec.agent} run={a.spec.run} />
+    <li className="flex flex-col gap-3 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="font-mono text-sm font-semibold break-all">
+              <AgentText>{`${a.spec.toolServer}/${a.spec.tool}`}</AgentText>
+            </h2>
+            <ApprovalStateBadge state={a.status.state} used={!!a.status.usedAt} />
+          </div>
+          <p className="mt-1 text-muted">
+            <span title={dateTime(a.metadata.creationTimestamp)}>Requested {age(a.metadata.creationTimestamp)} ago</span> by{" "}
+            <AgentLink namespace={ns} name={a.spec.agent} />
+            {showNamespace && <> in {ns}</>}
+            {a.spec.run && (
+              <>
+                , run <RunLink namespace={ns} agent={a.spec.agent} run={a.spec.run} />
+              </>
+            )}
+          </p>
+        </div>
+        {pending && (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs text-muted tabular" title={dateTime(a.status.expiresAt)}>
+              Expires in {timeUntil(a.status.expiresAt)}
+            </span>
+            <DecisionActions approval={a} />
           </div>
         )}
-      </TD>
-      <TD className="max-w-md">
-        <div className="font-mono text-xs">
-          {a.spec.toolServer}/{a.spec.tool}
-        </div>
-        <Arguments approval={a} />
-      </TD>
-      <TD className="max-w-xs text-xs">
+      </div>
+      {a.spec.argumentsOmitted ? (
+        <p className="flex items-center gap-2">
+          <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden />
+          The arguments are larger than 64 KiB and were not recorded, so they cannot be reviewed.
+        </p>
+      ) : (
+        <ToolArguments value={a.spec.arguments ?? {}} />
+      )}
+      <ul className="flex flex-col gap-1 text-xs text-muted">
         {a.spec.rules.map((r) => (
-          <div key={`${r.policy}/${r.rule}`} className="mb-1">
-            <div className="font-mono">
+          <li key={`${r.policy}/${r.rule}`}>
+            {r.message && <span className="text-sm text-ink">{r.message} </span>}
+            Held by{" "}
+            <Link to={`/policies/${ns}/${r.policy}`} className="text-link hover:underline">
               {r.policy}/{r.rule}
-            </div>
-            {r.message && <div className="text-muted">{r.message}</div>}
-            {r.reviewers?.length ? (
-              <div className="text-muted">Reviewers: {r.reviewers.map((rv) => rv.name).join(", ")}</div>
-            ) : null}
-          </div>
+            </Link>
+            {r.reviewers?.length ? `, reviewed by ${r.reviewers.map((rv) => rv.name).join(", ")}` : ""}
+          </li>
         ))}
-      </TD>
-      <TD>
-        <ApprovalStateBadge state={a.status.state} used={!!a.status.usedAt} />
-      </TD>
-      <TD className="max-w-xs text-xs">
-        <DecisionText approval={a} />
-      </TD>
-      <TD className="text-right">{a.status.state === "Pending" && <DecisionActions approval={a} />}</TD>
-    </TR>
+      </ul>
+      {!pending && <Decision approval={a} />}
+    </li>
   );
 }
 
-function Arguments({ approval: a }: { approval: Approval }) {
-  if (a.spec.argumentsOmitted) {
-    return <div className="mt-1 text-xs text-muted">Arguments larger than 64 KiB were not recorded.</div>;
-  }
-  if (a.spec.arguments === undefined || a.spec.arguments === null) {
-    return <div className="mt-1 text-xs text-muted">No arguments.</div>;
-  }
-  const text = JSON.stringify(a.spec.arguments, null, 2);
+/** Says how an approval ended, by whom and why. */
+function Decision({ approval: { status: s } }: { approval: Approval }) {
+  const facts = [
+    s.reviewer ? `${s.state} by ${s.reviewer}` : s.state,
+    s.decidedAt && dateTime(s.decidedAt),
+    s.usedAt && `executed ${dateTime(s.usedAt)}`,
+    s.state === "Approved" && !s.usedAt && "not executed",
+  ].filter(Boolean);
   return (
-    <pre className="mt-1 max-h-48 overflow-auto rounded border border-line bg-raised p-2 font-mono text-xs whitespace-pre-wrap break-all">
-      {text}
-    </pre>
-  );
-}
-
-function DecisionText({ approval: a }: { approval: Approval }) {
-  const s = a.status;
-  if (s.state === "Pending") {
-    return <span className="text-muted">Expires in {timeUntil(s.expiresAt)}</span>;
-  }
-  return (
-    <div>
-      {s.reviewer && <div>by {s.reviewer}</div>}
-      {s.reason && <div className="text-muted">{s.reason}</div>}
-      {s.decidedAt && <div className="text-muted">{dateTime(s.decidedAt)}</div>}
-      {s.usedAt && <div className="text-muted">executed {dateTime(s.usedAt)}</div>}
-    </div>
+    <p className="border-l-2 border-line-strong pl-3">
+      {s.reason && <span className="block">{s.reason}</span>}
+      <span className="text-xs text-muted">{facts.join(", ")}</span>
+    </p>
   );
 }
 
@@ -191,7 +175,7 @@ function DecisionActions({ approval: a }: { approval: Approval }) {
   if (!can.data) return null;
   const call = `${a.spec.toolServer}/${a.spec.tool}`;
   return (
-    <div className="flex justify-end gap-2">
+    <div className="flex gap-2">
       <Button variant="primary" onClick={() => setOpen("Approved")} aria-label={`Approve ${call} of ${a.spec.agent}`}>
         Approve
       </Button>

@@ -152,6 +152,13 @@ function AuditAgent({ namespace, agent }: { namespace: string; agent: string }) 
 
 function Report({ report }: { report: AuditReport }) {
   const ok = !report.problems?.length;
+  if (ok && report.records === 0) {
+    return (
+      <Empty art="records" hint="Its audit chain starts with its first recorded step.">
+        {report.agent} has no audit records to verify
+      </Empty>
+    );
+  }
   const unattested = report.lastSeq - report.attestedSeq;
   return (
     <Card>
@@ -169,7 +176,7 @@ function Report({ report }: { report: AuditReport }) {
         description={
           ok
             ? `Every record links to the previous one and the signed checkpoints match the chain${
-                unattested > 0 ? `; the last ${count(unattested)} records are not yet covered by a checkpoint` : ""
+                unattested > 0 ? `; the last ${unattested === 1 ? "record is" : `${count(unattested)} records are`} not yet covered by a checkpoint` : ""
               }.`
             : "The chain does not match its records or its signed checkpoints."
         }

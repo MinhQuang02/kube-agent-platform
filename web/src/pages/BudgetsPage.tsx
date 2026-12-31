@@ -26,7 +26,6 @@ export function BudgetsPage() {
               <THead>
                 <tr>
                   <TH>Budget</TH>
-                  {!namespace && <TH>Namespace</TH>}
                   <TH>Selects</TH>
                   <TH>Period</TH>
                   <TH>Cost</TH>
@@ -57,13 +56,14 @@ function BudgetRow({ budget: b, showNamespace }: { budget: AgentBudget; showName
   return (
     <TR className="align-top">
       <TD>
-        <div className="font-medium">{b.metadata.name}</div>
-        <div className="text-xs text-muted">{perAgent ? "Limit per agent" : "Shared limit"}</div>
+        <div className="font-medium whitespace-nowrap">{b.metadata.name}</div>
+        {showNamespace && <div className="text-xs text-muted">{b.metadata.namespace}</div>}
       </TD>
-      {showNamespace && <TD className="text-muted">{b.metadata.namespace}</TD>}
       <TD>
         <div className="font-mono text-xs">{selectorText(b.spec.agentSelector)}</div>
-        <div className="text-xs text-muted">{b.status?.matchedAgents ?? 0} agents</div>
+        <div className="text-xs text-muted">
+          {b.status?.matchedAgents ?? 0} agents, {perAgent ? "limit per agent" : "shared limit"}
+        </div>
       </TD>
       <TD>
         <div>{b.spec.period}</div>

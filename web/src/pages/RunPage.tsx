@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { useParams } from "react-router";
 import { STOP_RUN_PREFIX, useAgent, useAnomalies, useCan, useRun, useStopRun } from "@/api/queries";
 import { RUNTIME_KINDS, type Run, type Step } from "@/api/types";
+import { AgentText } from "@/components/AgentText";
 import { AnomalyType } from "@/components/AnomaliesTable";
 import { KindLabel, OutcomeBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -16,7 +17,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/input";
 import { Empty, QueryState } from "@/components/ui/state";
 import { count, dateTime, dollars, shortDuration } from "@/lib/format";
-import { stepDetails, stepOutcome, stepTarget } from "@/lib/steps";
+import { deniedBy, stepDetails, stepOutcome, stepTarget } from "@/lib/steps";
 import { cn } from "@/lib/utils";
 
 /** Run IDs that cannot form an annotation key cannot be stopped by annotation. */
@@ -180,8 +181,11 @@ function TimelineRow({ step, start, total }: { step: Step; start: number; total:
             <span className="mb-0.5 block text-xs md:hidden">
               <KindLabel kind={step.kind} />
             </span>
-            <span className="block truncate font-mono text-xs">{stepTarget(step) || "-"}</span>
-            {stepDetails(step) && <span className="block truncate text-xs text-muted">{stepDetails(step)}</span>}
+            <span className="block truncate font-mono text-xs"><AgentText>{stepTarget(step) || "-"}</AgentText></span>
+            {stepDetails(step) && (
+              <span className={cn("block text-xs text-muted", outcome === "denied" ? "break-words" : "truncate")}>{stepDetails(step)}</span>
+            )}
+            {deniedBy(step) && <span className="block text-xs break-words text-muted">{deniedBy(step)}</span>}
           </span>
           <OutcomeBadge step={step} />
           <span
