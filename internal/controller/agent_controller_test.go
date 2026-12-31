@@ -71,6 +71,20 @@ func waitForAgentCondition(t *testing.T, agent *kapv1alpha1.Agent, condType stri
 	return current
 }
 
+// setAvailable reports the Deployment of an agent as available or not, in place of
+// the Deployment controller, which the test environment does not run.
+func setAvailable(t *testing.T, agent *kapv1alpha1.Agent, status corev1.ConditionStatus) {
+	t.Helper()
+	eventually(t, "the availability of deployment "+agent.Name, func() error {
+		d := &appsv1.Deployment{}
+		if err := get(t, agent.Namespace, agent.Name, d); err != nil {
+			return err
+		}
+		d.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentAvailable, Status: status}}
+		return k8sClient.Status().Update(context.Background(), d)
+	})
+}
+
 func get(t *testing.T, ns, name string, obj client.Object) error {
 	t.Helper()
 	return k8sClient.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: name}, obj)
@@ -117,7 +131,15 @@ func TestAgentServiceLifecycle(t *testing.T) {
 		t.Errorf("service account: %v", err)
 	}
 
-	current := waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionTrue, kapv1alpha1.ReasonReconciled)
+	// The agent is ready while its Deployment is available.
+	current := waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionFalse, kapv1alpha1.ReasonWaitingForPods)
+	if c := meta.FindStatusCondition(current.Status.Conditions, kapv1alpha1.ConditionReady); c.Message != "0 of 2 pods of the Deployment are available" {
+		t.Errorf("message = %q", c.Message)
+	}
+	setAvailable(t, agent, corev1.ConditionTrue)
+	waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionTrue, kapv1alpha1.ReasonReconciled)
+	setAvailable(t, agent, corev1.ConditionFalse)
+	current = waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionFalse, kapv1alpha1.ReasonWaitingForPods)
 	if current.Status.Workload == nil || current.Status.Workload.Kind != "Deployment" {
 		t.Errorf("status.workload = %v", current.Status.Workload)
 	}
@@ -128,6 +150,7 @@ func TestAgentServiceLifecycle(t *testing.T) {
 	// Suspending scales the workload to zero.
 	updateAgent(t, agent, func(a *kapv1alpha1.Agent) { a.Spec.Suspend = true })
 	waitForAgentCondition(t, agent, kapv1alpha1.ConditionSuspended, metav1.ConditionTrue, kapv1alpha1.ReasonSuspended)
+	waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionTrue, kapv1alpha1.ReasonReconciled)
 	eventually(t, "deployment scaled to zero", func() error {
 		if err := get(t, ns, agent.Name, deploy); err != nil {
 			return err
@@ -217,6 +240,7 @@ func TestAgentReportsMissingReferences(t *testing.T) {
 	if err := k8sClient.Create(context.Background(), provider); err != nil {
 		t.Fatal(err)
 	}
+	setAvailable(t, agent, corev1.ConditionTrue)
 	waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionTrue, kapv1alpha1.ReasonReconciled)
 }
 

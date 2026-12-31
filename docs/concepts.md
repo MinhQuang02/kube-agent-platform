@@ -39,8 +39,10 @@ An agent's pods come from exactly one of two sources:
 - `spec.quarantine` blocks all network traffic of the agent's pods with a
   deny-all NetworkPolicy while keeping the pods running for investigation.
 
-The `Ready`, `Suspended` and `Quarantined` conditions report these states, and
-`status.pods` reports the number of running governed pods.
+The `Suspended` and `Quarantined` conditions report these states, and `status.pods`
+reports the number of running governed pods. The `Ready` condition is `True` when the
+objects that the agent refers to exist, its resources are applied and, for managed
+service agents, its Deployment is available.
 
 ### Fleet inventory
 

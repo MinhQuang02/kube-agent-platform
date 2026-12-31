@@ -38,6 +38,7 @@ func TestAgentReportsMissingIdentityProvider(t *testing.T) {
 	if err := k8sClient.Create(context.Background(), identityProvider(ns, "corp", nil)); err != nil {
 		t.Fatal(err)
 	}
+	setAvailable(t, agent, corev1.ConditionTrue)
 	waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionTrue, "")
 }
 

@@ -55,8 +55,10 @@ const (
 	ReasonSuspended         = "Suspended"
 	ReasonQuarantined       = "Quarantined"
 	ReasonActive            = "Active"
-	ReasonWaitingForPods    = "WaitingForPods"
 	ReasonInvalidReferences = "InvalidReferences"
+	// ReasonWaitingForPods reports that the Deployment of a service agent has
+	// too few available pods.
+	ReasonWaitingForPods = "WaitingForPods"
 
 	// ReasonRulesApplied reports that the SLO rules are applied.
 	ReasonRulesApplied = "RulesApplied"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -24,6 +25,8 @@ func TestAgentReportsUncallableAgents(t *testing.T) {
 		a.Name = "researcher"
 		a.Spec.A2A = &kapv1alpha1.A2ASpec{URL: "http://researcher:8080"}
 	})
+	setAvailable(t, caller, corev1.ConditionTrue)
+	setAvailable(t, callee, corev1.ConditionTrue)
 	waitForAgentCondition(t, callee, kapv1alpha1.ConditionReady, metav1.ConditionTrue, "")
 	waitForAgentCondition(t, caller, kapv1alpha1.ConditionReady, metav1.ConditionFalse, kapv1alpha1.ReasonInvalidReferences)
 

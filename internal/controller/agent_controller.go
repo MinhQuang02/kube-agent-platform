@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -69,8 +70,9 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	slo, sloErr := r.reconcileSLOs(ctx, agent)
 	missing, refErr := r.missingReferences(ctx, agent)
 	pods, podErr := r.countPods(ctx, agent)
+	waiting, waitErr := r.waitingForPods(ctx, agent)
 
-	r.computeStatus(agent, reconcileErr, missing, pods)
+	r.computeStatus(agent, reconcileErr, missing, waiting, pods)
 	if slo != nil {
 		setCondition(&agent.Status.Conditions, agent.Generation, kapv1alpha1.ConditionSLORulesReady, slo.ready, slo.reason, slo.message)
 	} else if sloErr == nil {
@@ -83,7 +85,7 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if slo != nil && slo.retry {
 		result.RequeueAfter = sloRetryInterval
 	}
-	return result, errors.Join(reconcileErr, sloErr, refErr, podErr)
+	return result, errors.Join(reconcileErr, sloErr, refErr, podErr, waitErr)
 }
 
 func (r *AgentReconciler) reconcileResources(ctx context.Context, agent *kapv1alpha1.Agent) error {
@@ -192,7 +194,33 @@ func (r *AgentReconciler) countPods(ctx context.Context, agent *kapv1alpha1.Agen
 	return n, nil
 }
 
-func (r *AgentReconciler) computeStatus(agent *kapv1alpha1.Agent, reconcileErr error, missing []string, pods int32) {
+// waitingForPods describes the pods that the Deployment of a managed service agent
+// lacks to be available, and returns an empty string if it is available or the
+// agent has none.
+func (r *AgentReconciler) waitingForPods(ctx context.Context, agent *kapv1alpha1.Agent) (string, error) {
+	if agent.Spec.Workload.Template == nil || agent.Spec.Mode != kapv1alpha1.AgentModeService {
+		return "", nil
+	}
+	d := &appsv1.Deployment{}
+	if err := r.Get(ctx, client.ObjectKeyFromObject(agent), d); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "the Deployment is not created yet", nil
+		}
+		return "", err
+	}
+	want := ptr.Deref(d.Spec.Replicas, 1)
+	if want == 0 {
+		return "", nil
+	}
+	for _, c := range d.Status.Conditions {
+		if c.Type == appsv1.DeploymentAvailable && c.Status == corev1.ConditionTrue {
+			return "", nil
+		}
+	}
+	return fmt.Sprintf("%d of %d pods of the Deployment are available", d.Status.AvailableReplicas, want), nil
+}
+
+func (r *AgentReconciler) computeStatus(agent *kapv1alpha1.Agent, reconcileErr error, missing []string, waiting string, pods int32) {
 	st := &agent.Status
 	gen := agent.Generation
 	st.ObservedGeneration = gen
@@ -215,6 +243,8 @@ func (r *AgentReconciler) computeStatus(agent *kapv1alpha1.Agent, reconcileErr e
 	case len(missing) > 0:
 		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionReady, false, kapv1alpha1.ReasonInvalidReferences,
 			"referenced objects not found: "+strings.Join(missing, ", "))
+	case waiting != "":
+		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionReady, false, kapv1alpha1.ReasonWaitingForPods, waiting)
 	default:
 		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionReady, true, kapv1alpha1.ReasonReconciled, "")
 	}
