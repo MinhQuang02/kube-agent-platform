@@ -5,6 +5,7 @@ go 1.27.0
 require (
 	cel.dev/cel-go v0.33.5
 	github.com/evanphx/json-patch/v5 v5.9.11
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-logr/logr v1.4.4
 	github.com/jackc/pgx/v5 v5.14.1
 	github.com/prometheus/client_golang v1.25.0

@@ -86,7 +86,7 @@ evaluate to a boolean. It can reference these variables:
 | Variable | Fields |
 |---|---|
 | `agent` | `name`, `namespace`, `mode`, `labels` |
-| `run` | `id`, `steps`, `toolCalls`, `tokens`, `cost` (US dollars), `elapsedSeconds`, `depth`, `caller.namespace`, `caller.agent` |
+| `run` | `id`, `steps`, `toolCalls`, `tokens`, `cost` (US dollars), `elapsedSeconds`, `depth`, `caller.namespace`, `caller.agent`, `user.id`, `user.name`, `user.issuer`, `user.groups` |
 | `request` | `operation`, `model.provider`, `model.name`, `tool.server`, `tool.name`, `tool.arguments`, `agent.namespace`, `agent.name`, `agent.method`, `agent.message`, `agent.text`, `egress.host`, `egress.port` |
 
 `run` describes the run *before* the request is executed. Fields of request
@@ -98,6 +98,13 @@ user, a task or a schedule started, and one more than the caller's for a run
 that another agent's call started. `run.caller` names that agent, and its fields
 are empty otherwise. `request.agent.message` is the A2A message as decoded JSON,
 and `request.agent.text` the text of its parts, separated by newlines.
+
+`run.user` is the [user](../concepts.md#acting-for-users) that the run acts for: `id`
+is the subject of the user's token, and `name` and `groups` have the values of the
+claims that the IdentityProvider names. Without a user, or if the request cannot be
+attributed to the run of a user, the fields are empty and `groups` is an empty list.
+Write rules so that they deny unless the user is known to be permitted, rather than
+rules that list the users to deny.
 
 Examples:
 
@@ -113,6 +120,9 @@ agent.labels["tier"] != "production"
 
 // Do not delete anything on behalf of another agent.
 run.depth > 0 && request.tool.name.startsWith("delete_")
+
+// Only managers may have the agent issue refunds.
+request.tool.name == "refund" && !("managers" in run.user.groups)
 
 // Keep internal ticket numbers from an agent of another team.
 request.agent.namespace == "partners" && request.agent.text.matches("INT-[0-9]+")

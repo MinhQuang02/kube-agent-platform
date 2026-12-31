@@ -58,6 +58,7 @@ rules:
   resources:
   - agentbudgets
   - agentpolicies
+  - identityproviders
   - modelproviders
   - toolservers
   verbs:

@@ -433,6 +433,56 @@ spec:
                 x-kubernetes-list-map-keys:
                 - server
                 x-kubernetes-list-type: map
+              users:
+                description: |-
+                  Users declares the identity provider that authenticates the users of the
+                  agent. The platform verifies the token of each request, attributes the run
+                  to its user, and can call tool servers and other agents on the user's
+                  behalf.
+                properties:
+                  audiences:
+                    description: |-
+                      Audiences lists the audiences that identify the agent. A token must be
+                      issued for at least one of them. Other agents that call the agent on behalf
+                      of a user request tokens for the first.
+                    items:
+                      maxLength: 2048
+                      minLength: 1
+                      type: string
+                    maxItems: 16
+                    minItems: 1
+                    type: array
+                  forwardToken:
+                    description: |-
+                      ForwardToken passes the token on to the agent, for agents that verify it
+                      themselves. By default, the platform removes it, and agents learn only the
+                      user's subject from the X-Kap-User header.
+                    type: boolean
+                  header:
+                    default: Authorization
+                    description: |-
+                      Header carries the token of a request, in the Authorization header with
+                      the Bearer scheme.
+                    maxLength: 128
+                    pattern: ^[A-Za-z0-9-]+$
+                    type: string
+                  identityProvider:
+                    description: |-
+                      IdentityProvider is the name of the IdentityProvider, in the agent's
+                      namespace, that issues the tokens of the users.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                  required:
+                    description: |-
+                      Required rejects every inbound request without the token of a user. The
+                      HTTP probes declared by the pod's containers remain available. Requests
+                      with an invalid token are rejected in any case.
+                    type: boolean
+                required:
+                - audiences
+                - identityProvider
+                type: object
               workload:
                 description: |-
                   Workload defines the pods that run the agent, either as a template managed by
@@ -506,6 +556,8 @@ spec:
               rule: '!has(self.replicas) || self.mode == ''Service'''
             - message: a2a is only supported for Service agents
               rule: '!has(self.a2a) || self.mode == ''Service'''
+            - message: users is only supported for Service agents
+              rule: '!has(self.users) || self.mode == ''Service'''
           status:
             description: AgentStatus defines the observed state of an Agent.
             properties:

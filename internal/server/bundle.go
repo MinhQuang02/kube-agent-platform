@@ -121,6 +121,17 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name string) (*con
 		refs = append(refs, ts.Spec.CredentialsRef)
 	}
 
+	if u := agent.Spec.Users; u != nil {
+		ip, err := b.identityProvider(ctx, namespace, u.IdentityProvider)
+		if err != nil {
+			return nil, err
+		}
+		if ip != nil {
+			bundle.IdentityProvider = &kapv1alpha1.IdentityProvider{ObjectMeta: trimMeta(&ip.ObjectMeta), Spec: ip.Spec}
+			refs = append(refs, ip.Spec.ClientSecretRef())
+		}
+	}
+
 	for i := range agent.Spec.Agents {
 		a := &agent.Spec.Agents[i]
 		peer := &kapv1alpha1.Agent{}
@@ -130,9 +141,20 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name string) (*con
 			}
 			return nil, fmt.Errorf("reading agent %s: %w", a.Agent, err)
 		}
-		if peer.Spec.A2A.Admits(peer.Namespace, namespace, name) {
-			bundle.Peers = append(bundle.Peers, config.PeerRef{Namespace: peer.Namespace, Name: peer.Name, URL: peer.Spec.A2A.URL})
+		if !peer.Spec.A2A.Admits(peer.Namespace, namespace, name) {
+			continue
 		}
+		ref := config.PeerRef{Namespace: peer.Namespace, Name: peer.Name, URL: peer.Spec.A2A.URL}
+		if u := peer.Spec.Users; u != nil && len(u.Audiences) > 0 {
+			ip, err := b.identityProvider(ctx, peer.Namespace, u.IdentityProvider)
+			if err != nil {
+				return nil, err
+			}
+			if ip != nil {
+				ref.Users = &config.PeerUsers{Issuer: ip.Spec.Issuer, Audience: u.Audiences[0], Header: u.HeaderOrDefault()}
+			}
+		}
+		bundle.Peers = append(bundle.Peers, ref)
 	}
 
 	for _, ref := range refs {
@@ -158,6 +180,18 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name string) (*con
 	sum := sha256.Sum256(encoded)
 	bundle.Version = hex.EncodeToString(sum[:8])
 	return bundle, nil
+}
+
+// identityProvider returns an IdentityProvider, or nil if it does not exist.
+func (b *BundleBuilder) identityProvider(ctx context.Context, namespace, name string) (*kapv1alpha1.IdentityProvider, error) {
+	ip := &kapv1alpha1.IdentityProvider{}
+	switch err := b.Reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, ip); {
+	case apierrors.IsNotFound(err):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("reading identity provider %s: %w", name, err)
+	}
+	return ip, nil
 }
 
 // secret returns the data of a Secret, or nil if it does not exist.

@@ -45,7 +45,7 @@ const sloRetryInterval = 10 * time.Minute
 
 // +kubebuilder:rbac:groups=kap.dev,resources=agents,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=kap.dev,resources=agents/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=kap.dev,resources=modelproviders;toolservers,verbs=get;list;watch
+// +kubebuilder:rbac:groups=kap.dev,resources=modelproviders;toolservers;identityproviders,verbs=get;list;watch
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=batch,resources=cronjobs,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=serviceaccounts,verbs=get;list;watch;create;update;patch;delete
@@ -130,8 +130,8 @@ func (r *AgentReconciler) applyOwned(ctx context.Context, agent *kapv1alpha1.Age
 	return apply(ctx, r.Client, obj)
 }
 
-// missingReferences returns the ModelProviders, ToolServers and callable Agents
-// referenced by the agent that do not exist.
+// missingReferences returns the ModelProviders, ToolServers, IdentityProvider and
+// callable Agents referenced by the agent that do not exist.
 func (r *AgentReconciler) missingReferences(ctx context.Context, agent *kapv1alpha1.Agent) ([]string, error) {
 	var missing []string
 	for _, m := range agent.Spec.Models {
@@ -150,6 +150,15 @@ func (r *AgentReconciler) missingReferences(ctx context.Context, agent *kapv1alp
 				return nil, err
 			}
 			missing = append(missing, "ToolServer/"+t.Server)
+		}
+	}
+	if u := agent.Spec.Users; u != nil {
+		key := types.NamespacedName{Namespace: agent.Namespace, Name: u.IdentityProvider}
+		if err := r.Get(ctx, key, &kapv1alpha1.IdentityProvider{}); err != nil {
+			if !apierrors.IsNotFound(err) {
+				return nil, err
+			}
+			missing = append(missing, "IdentityProvider/"+u.IdentityProvider)
 		}
 	}
 	for i := range agent.Spec.Agents {
@@ -241,6 +250,9 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	serverToAgents := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
 		return requestsForIndex(ctx, r.Client, &kapv1alpha1.AgentList{}, indexAgentToolServers, obj)
 	})
+	identityToAgents := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
+		return requestsForIndex(ctx, r.Client, &kapv1alpha1.AgentList{}, indexAgentIdentityProvider, obj)
+	})
 	calleeToAgents := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
 		list := &kapv1alpha1.AgentList{}
 		if err := r.List(ctx, list, client.MatchingFields{indexAgentCallees: client.ObjectKeyFromObject(obj).String()}); err != nil {
@@ -264,6 +276,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.Pod{}, podToAgent, builder.WithPredicates(podPhaseChanged())).
 		Watches(&kapv1alpha1.ModelProvider{}, providerToAgents, builder.WithPredicates(createOrDelete)).
 		Watches(&kapv1alpha1.ToolServer{}, serverToAgents, builder.WithPredicates(createOrDelete)).
+		Watches(&kapv1alpha1.IdentityProvider{}, identityToAgents, builder.WithPredicates(createOrDelete)).
 		Watches(&kapv1alpha1.Agent{}, calleeToAgents, builder.WithPredicates(a2aChanged())).
 		Named("agent").
 		Complete(r)

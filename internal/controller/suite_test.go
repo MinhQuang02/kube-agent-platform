@@ -81,6 +81,7 @@ func runWithEnvtest(m *testing.M) int {
 		(&AgentTaskReconciler{Client: c}).SetupWithManager,
 		(&ModelProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager,
 		(&ToolServerReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager,
+		(&IdentityProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager,
 		(&AgentPolicyReconciler{Client: c, Compiler: compiler}).SetupWithManager,
 		(&AgentBudgetReconciler{Client: c}).SetupWithManager,
 	} {

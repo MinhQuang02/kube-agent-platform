@@ -120,8 +120,8 @@ its grants or a policy is the usual cause.
 
 1. `kubectl kap steps --agent AGENT --denied --since 1h` groups the reasons:
    the `source` is `Capability` for missing grants, `Policy` for guardrails,
-   `Limit` for run limits, `Budget` for budgets and `AgentState` for
-   suspension, quarantine and lockdowns.
+   `Limit` for run limits, `Budget` for budgets, `User` for calls without a user
+   to act for, and `AgentState` for suspension, quarantine and lockdowns.
 2. A burst of `Policy` denials of sensitive tools or hosts, without a change,
    can indicate an agent being misused; consider quarantine.
 
@@ -186,6 +186,11 @@ the agent dashboard.
    offer the endpoints of `spec.agents`, and do not enforce
    `spec.a2a.agentsOnly`. Do not rely on `agentsOnly` before the pods of the
    agent are recreated.
+   Sidecars older than v0.6.0 do not authenticate users: they deny calls to tool
+   servers with `spec.userToken`, deny what rules with conditions on `run.user`
+   match, accept requests without a user although `spec.users.required` is set, and
+   relay an `X-Kap-User` header that a client sends. Recreate the pods of an agent
+   before it relies on `spec.users`.
    Sidecars older than v0.5.0 end a run after 15 minutes without a new request,
    even while it waits for something. Its totals start from zero with its next
    request, and a tool call that it holds for approval is canceled. Recreate

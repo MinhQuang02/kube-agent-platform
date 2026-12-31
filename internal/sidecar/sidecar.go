@@ -20,6 +20,7 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/intercept"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/proxy"
+	"github.com/MinhQuang02/kube-agent-platform/internal/oidc"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
 )
@@ -64,6 +65,9 @@ type Options struct {
 	// Callers verifies the identity tokens of calling agents. Without it, their
 	// calls are rejected.
 	Callers proxy.CallerVerifier
+	// Users verifies and exchanges the tokens of the agent's users. Defaults to a
+	// client of their identity provider.
+	Users proxy.UserTokens
 	// Probes are the HTTP probes of the pod's containers.
 	Probes []proxy.Probe
 	// Approvals obtains approvals of held tool calls from the server.
@@ -104,6 +108,9 @@ func New(o Options) (*Sidecar, error) {
 	if o.RunIdleTimeout <= 0 {
 		o.RunIdleTimeout = 15 * time.Minute
 	}
+	if o.Users == nil {
+		o.Users = oidc.NewClient(nil)
+	}
 	compiler, err := policy.NewCompiler()
 	if err != nil {
 		return nil, err
@@ -114,7 +121,7 @@ func New(o Options) (*Sidecar, error) {
 		log:      o.Logger,
 		proxy: proxy.New(proxy.Options{Identity: o.Identity, Sink: o.Sink, Logger: o.Logger,
 			Budgets: budgetsOrNil(o.Budgets), IdentityTokens: o.IdentityTokens, Approvals: o.Approvals,
-			Callers: o.Callers, Probes: o.Probes}),
+			Callers: o.Callers, Users: o.Users, Probes: o.Probes}),
 	}, nil
 }
 

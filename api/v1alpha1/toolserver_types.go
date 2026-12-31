@@ -15,6 +15,8 @@ const (
 
 // ToolServerSpec defines a tool server endpoint and its credentials.
 // +kubebuilder:validation:XValidation:rule="!has(self.credentialsRef) || !has(self.identityToken) || self.identityToken.header.lowerAscii() != 'authorization'",message="identityToken.header must name another header than Authorization when credentialsRef is set"
+// +kubebuilder:validation:XValidation:rule="!has(self.credentialsRef) || !has(self.userToken) || self.userToken.header.lowerAscii() != 'authorization'",message="userToken.header must name another header than Authorization when credentialsRef is set"
+// +kubebuilder:validation:XValidation:rule="!has(self.identityToken) || !has(self.userToken) || self.identityToken.header.lowerAscii() != self.userToken.header.lowerAscii()",message="identityToken and userToken must use different headers"
 type ToolServerSpec struct {
 	// Protocol spoken by the server.
 	// +kubebuilder:default=MCP
@@ -38,6 +40,14 @@ type ToolServerSpec struct {
 	// requests per agent.
 	// +optional
 	IdentityToken *IdentityTokenSpec `json:"identityToken,omitempty"`
+
+	// UserToken makes the platform call the server on behalf of the user of each
+	// run, with a token of the user that is limited to the server. The platform
+	// obtains it from the IdentityProvider of the agent's users in exchange for
+	// the token of the request that started the run. Tool calls outside a run of
+	// a user are denied.
+	// +optional
+	UserToken *UserTokenSpec `json:"userToken,omitempty"`
 
 	// Tools optionally declares the tools offered by the server. Declared tools
 	// are used for inventory and access analysis before the server is first
@@ -64,6 +74,49 @@ type IdentityTokenSpec struct {
 	// +kubebuilder:validation:MaxLength=2048
 	// +optional
 	Audience string `json:"audience,omitempty"`
+}
+
+// UserTokenSpec describes the tokens with which agents call a tool server on
+// behalf of their users. At least one of audience, resource and scopes is
+// required, so that the tokens are limited to what the server needs.
+// +kubebuilder:validation:XValidation:rule="has(self.audience) || has(self.resource) || (has(self.scopes) && size(self.scopes) > 0)",message="at least one of audience, resource and scopes is required"
+type UserTokenSpec struct {
+	// Audience is the name under which the identity provider knows the server,
+	// such as the ID of its OAuth client.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=2048
+	// +optional
+	Audience string `json:"audience,omitempty"`
+
+	// Resource is the URI of the server, for identity providers that support
+	// resource indicators.
+	// +kubebuilder:validation:Pattern=`^[A-Za-z][A-Za-z0-9+.-]*:[^\s#]+$`
+	// +kubebuilder:validation:MaxLength=2048
+	// +optional
+	Resource string `json:"resource,omitempty"`
+
+	// Scopes to request for the token.
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:Pattern=`^[\x21\x23-\x5B\x5D-\x7E]+$`
+	// +kubebuilder:validation:items:MaxLength=256
+	// +optional
+	Scopes []string `json:"scopes,omitempty"`
+
+	// Header carries the token. Tokens in the Authorization header use the
+	// Bearer scheme; other headers carry the bare token.
+	// +kubebuilder:default=Authorization
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9-]+$`
+	// +kubebuilder:validation:MaxLength=128
+	// +optional
+	Header string `json:"header,omitempty"`
+}
+
+// HeaderOrDefault returns the header that carries the token.
+func (s *UserTokenSpec) HeaderOrDefault() string {
+	if s.Header == "" {
+		return "Authorization"
+	}
+	return s.Header
 }
 
 // IdentityTokenHeader returns the header that carries identity tokens, or an

@@ -384,6 +384,87 @@ If the data plane cannot obtain a token, the request fails with status 503 and
 the `X-Kap-Error: kap_identity_unavailable` header, and does not reach the tool
 server.
 
+## Acting for users
+
+A service agent serves many users, and tool servers with per-user permissions need to
+know for whom a call is made. An **IdentityProvider** describes the OpenID Connect
+provider of the organization. With it, the data plane authenticates the users of an
+agent and calls tool servers on their behalf, so that a user reaches through the
+agent only what the user may see without it.
+
+```yaml
+apiVersion: kap.dev/v1alpha1
+kind: IdentityProvider
+metadata:
+  name: corporate-login
+spec:
+  issuer: https://login.example.com/realms/corp
+  claims:                     # optional
+    username: preferred_username
+    groups: groups
+  tokenExchange:              # required to call tools on behalf of users
+    clientID: support-agents
+    clientSecretRef: {name: corporate-login, key: client-secret}
+---
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: account-assistant
+spec:
+  mode: Service
+  users:
+    identityProvider: corporate-login
+    audiences: ["support-agents"]
+    required: true            # optional; rejects requests without a user
+  tools:
+    - server: crm
+  # ...
+---
+apiVersion: kap.dev/v1alpha1
+kind: ToolServer
+metadata:
+  name: crm
+spec:
+  url: http://crm-mcp.tools.svc:8080/mcp
+  userToken:
+    audience: crm
+    scopes: ["crm.read"]
+```
+
+1. Clients send the user's token to the agent in the `Authorization` header. The
+   sidecar verifies its signature, issuer, audience and lifetime, removes it, and
+   passes the user's subject to the agent in the `X-Kap-User` header, which no client
+   can set itself.
+2. The run belongs to that user. Requests of other users that name the run are
+   rejected.
+3. When the agent calls a tool of the server, the sidecar exchanges the user's token
+   at the identity provider (OAuth 2.0 Token Exchange, RFC 8693) for one that is
+   limited to the tool server, and sends that token with the call. The tool server
+   verifies it like any token of the provider.
+
+The agent never receives a token, and the tool server never receives the one that the
+user sent to the agent. The identity provider decides whether the client may act for
+the user at the tool server, and with which scopes. Many providers exchange only
+tokens that name the client among their audiences, as in the example above.
+
+Calls to such a tool server are denied when there is no user to act for: outside a
+request of a user, after the request ended, or once the user's token expired. The call
+must also name its run, with the `X-Kap-Run-Id` header or the `baggage` header of the
+inbound request, which OpenTelemetry instrumentation propagates. The data plane does
+not guess the user of a call.
+
+Calls [between agents](#delegation-between-agents) carry the user along if the called
+agent has `spec.users` with the same issuer: the token is exchanged for the first of
+its `audiences`. Policies can refer to the user and the user's groups in
+[conditions](reference/policy.md#conditions).
+
+| Field | Meaning |
+|---|---|
+| `Agent.spec.users.header` | Header with the user's token. Defaults to `Authorization`, where credentials of other schemes than Bearer are left to the agent. |
+| `Agent.spec.users.forwardToken` | Leaves the token in the request for agents that verify it themselves. Such an agent can use the token wherever it is accepted. |
+| `ToolServer.spec.userToken.header` | Header with the exchanged token. Defaults to `Authorization`; a server that also has `credentialsRef` or `identityToken` needs another one. |
+| `ToolServer.spec.userToken.audience`, `resource`, `scopes` | What to request from the identity provider; at least one is required. |
+
 ## Budgets
 
 An **AgentBudget** limits model spending over a calendar period (`Daily`,

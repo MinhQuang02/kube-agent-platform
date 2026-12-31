@@ -149,6 +149,10 @@ func activation(in *Input) map[string]any {
 	if message == nil {
 		message = map[string]any{}
 	}
+	groups := in.Run.User.Groups
+	if groups == nil {
+		groups = []string{}
+	}
 	return map[string]any{
 		"agent": map[string]any{
 			"name":      in.Agent.Name,
@@ -167,6 +171,12 @@ func activation(in *Input) map[string]any {
 			"caller": map[string]any{
 				"namespace": in.Run.Caller.Namespace,
 				"agent":     in.Run.Caller.Name,
+			},
+			"user": map[string]any{
+				"id":     in.Run.User.ID,
+				"name":   in.Run.User.Name,
+				"issuer": in.Run.User.Issuer,
+				"groups": groups,
 			},
 		},
 		"request": map[string]any{

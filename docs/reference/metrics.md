@@ -32,7 +32,7 @@ All agent metrics carry the `namespace` and `agent` labels.
 | Metric | Type | Labels | Description |
 |---|---|---|---|
 | `kap_steps_total` | Counter | `kind`, `decision` | Governed requests by kind (`ModelCall`, `ToolCall`, `AgentCall`, `Egress`) and decision (`allowed`, `denied`). |
-| `kap_denials_total` | Counter | `kind`, `source` | Denied requests by the layer that denied them: `Capability`, `Policy`, `Limit` or `AgentState`. |
+| `kap_denials_total` | Counter | `kind`, `source` | Denied requests by the layer that denied them: `Capability`, `Policy`, `Limit`, `AgentState`, `Budget`, `Approval` or `User`. |
 | `kap_step_duration_seconds` | Histogram | `kind` | Duration of allowed model, tool and agent calls, including the upstream response. |
 | `kap_model_tokens_total` | Counter | `provider`, `model`, `type` | Tokens of model calls by type: `input`, `cached_input`, `cache_write`, `output`. |
 | `kap_model_cost_dollars_total` | Counter | `provider`, `model` | Cost of model calls in US dollars, computed from the ModelProvider's pricing. |

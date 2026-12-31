@@ -18,12 +18,12 @@ func TestActiveRunAttributesConcurrentCalls(t *testing.T) {
 	if f.single() != "" {
 		t.Error("no request returned a run")
 	}
-	f.begin("a", nil, true)
-	f.begin("a", nil, true)
+	f.begin("a", nil, nil, true)
+	f.begin("a", nil, nil, true)
 	if f.single() != "a" {
 		t.Error("single run not returned")
 	}
-	f.begin("b", nil, false)
+	f.begin("b", nil, nil, false)
 	if f.single() != "" {
 		t.Error("ambiguous runs returned a run")
 	}
@@ -41,7 +41,7 @@ func TestActiveRunAttributesConcurrentCalls(t *testing.T) {
 func TestRunsFollowTasks(t *testing.T) {
 	var f inboundRuns
 	now := time.Now()
-	f.begin("a", nil, true)
+	f.begin("a", nil, nil, true)
 	if ended := f.openTask("a", "t1", true, now); ended != "" {
 		t.Errorf("run %q ended", ended)
 	}
@@ -60,7 +60,7 @@ func TestRunsFollowTasks(t *testing.T) {
 	if _, ok := f.taskRun("t1", originFrom("r1", 1)); ok {
 		t.Error("a call of an agent joined the run of a user")
 	}
-	f.begin("b", originFrom("r1", 1), true)
+	f.begin("b", originFrom("r1", 1), nil, true)
 	if ended := f.openTask("b", "t1", true, now); ended != "a" {
 		t.Errorf("ended run = %q, want a", ended)
 	}
@@ -86,9 +86,9 @@ func TestRunsFollowTasks(t *testing.T) {
 func TestOriginsOutliveRuns(t *testing.T) {
 	var f inboundRuns
 	now := time.Now()
-	f.begin("a", originFrom("r1", 2), true)
-	f.begin("b", originFrom("r2", 5), true)
-	f.begin("user", nil, true)
+	f.begin("a", originFrom("r1", 2), nil, true)
+	f.begin("b", originFrom("r2", 5), nil, true)
+	f.begin("user", nil, nil, true)
 	if o := f.deepest(); o == nil || o.Depth != 5 {
 		t.Errorf("deepest() = %+v", o)
 	}
@@ -106,7 +106,7 @@ func TestOriginsOutliveRuns(t *testing.T) {
 		t.Error("an unknown run is known")
 	}
 	// A client cannot shed the origin of a run by naming it.
-	f.begin("b", nil, false)
+	f.begin("b", nil, nil, false)
 	if o, _ := f.origin("b"); o == nil || o.Depth != 5 {
 		t.Errorf("origin of a continued run = %+v", o)
 	}

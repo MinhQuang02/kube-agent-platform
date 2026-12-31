@@ -5,9 +5,11 @@ import (
 	"time"
 
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
+	"github.com/MinhQuang02/kube-agent-platform/internal/oidc"
 )
 
-// maxEndedRuns bounds the runs whose origin is remembered after their end.
+// maxEndedRuns bounds the runs whose origin and user are remembered after their
+// end.
 const maxEndedRuns = 10000
 
 // inboundRuns tracks the runs that inbound requests started and that are in
@@ -18,13 +20,15 @@ type inboundRuns struct {
 	runs map[string]*inboundRun
 	// tasks maps the IDs of unfinished tasks to their runs.
 	tasks map[string]string
-	// ended holds the origins of runs that agent calls started and that ended,
-	// because an agent may still make requests for them.
+	// ended holds the origins and users of runs that ended, because an agent may
+	// still make requests for them, and clients may name them again.
 	ended map[string]endedRun
 }
 
 type inboundRun struct {
 	origin *event.Origin
+	// user is the token of the run's user, or nil. A run has one user.
+	user *oidc.Token
 	// minted reports whether the sidecar named the run, and hence knows when
 	// it ends.
 	minted   bool
@@ -36,7 +40,16 @@ type inboundRun struct {
 
 type endedRun struct {
 	origin *event.Origin
+	user   *oidc.User
 	at     time.Time
+}
+
+// identityOf returns the user of a token, or nil without one.
+func identityOf(t *oidc.Token) *oidc.User {
+	if t == nil {
+		return nil
+	}
+	return &t.User
 }
 
 func (r *inboundRun) active() bool {
@@ -51,24 +64,37 @@ func (r *inboundRun) active() bool {
 	return false
 }
 
-// begin adds a request of a run. The origin of a run that is in progress, or
-// ended recently, is kept.
-func (f *inboundRuns) begin(id string, origin *event.Origin, minted bool) {
+// begin adds a request of a run, and reports whether the run may continue with
+// it. The origin of a run that is in progress, or ended recently, is kept. Such a
+// run does not accept requests of another user, or without one if it has one:
+// the agent would answer them with the identity of the run's user.
+func (f *inboundRuns) begin(id string, origin *event.Origin, user *oidc.Token, minted bool) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r, ok := f.runs[id]
-	if !ok {
+	if ok {
+		if !identityOf(r.user).Is(identityOf(user)) {
+			return false
+		}
+		if user != nil && user.Expires.After(r.user.Expires) {
+			r.user = user
+		}
+	} else {
 		if e, ok := f.ended[id]; ok {
+			if !e.user.Is(identityOf(user)) {
+				return false
+			}
 			origin = e.origin
 			delete(f.ended, id)
 		}
-		r = &inboundRun{origin: origin, minted: minted}
+		r = &inboundRun{origin: origin, user: user, minted: minted}
 		if f.runs == nil {
 			f.runs = map[string]*inboundRun{}
 		}
 		f.runs[id] = r
 	}
 	r.requests++
+	return true
 }
 
 // done removes a request of a run, and reports whether the run ended with it.
@@ -91,7 +117,7 @@ func (f *inboundRuns) release(id string, r *inboundRun, now time.Time) bool {
 		return false
 	}
 	delete(f.runs, id)
-	if r.origin != nil {
+	if r.origin != nil || r.user != nil || !r.minted {
 		if len(f.ended) >= maxEndedRuns {
 			for k := range f.ended {
 				delete(f.ended, k)
@@ -101,7 +127,7 @@ func (f *inboundRuns) release(id string, r *inboundRun, now time.Time) bool {
 		if f.ended == nil {
 			f.ended = map[string]endedRun{}
 		}
-		f.ended[id] = endedRun{origin: r.origin, at: now}
+		f.ended[id] = endedRun{origin: r.origin, user: identityOf(r.user), at: now}
 	}
 	return r.minted
 }
@@ -230,8 +256,28 @@ func (f *inboundRuns) origin(id string) (*event.Origin, bool) {
 	if r, ok := f.runs[id]; ok {
 		return r.origin, true
 	}
-	e, ok := f.ended[id]
-	return e.origin, ok
+	e := f.ended[id]
+	return e.origin, e.origin != nil
+}
+
+// user returns the user of a run that is in progress or ended recently, or nil.
+func (f *inboundRuns) user(id string) *oidc.User {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r, ok := f.runs[id]; ok {
+		return identityOf(r.user)
+	}
+	return f.ended[id].user
+}
+
+// userToken returns the token of the user of a run that is in progress, or nil.
+func (f *inboundRuns) userToken(id string) *oidc.Token {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r, ok := f.runs[id]; ok {
+		return r.user
+	}
+	return nil
 }
 
 // deepest returns the origin with the longest chain of calls among the runs that

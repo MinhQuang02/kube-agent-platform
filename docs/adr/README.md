@@ -27,6 +27,7 @@ decision that changes is superseded by a new record.
 | [0019](0019-human-approval-of-tool-calls.md) | Human approval of tool calls | Accepted |
 | [0020](0020-anomaly-detection.md) | Anomaly detection from agents' own history | Accepted |
 | [0021](0021-agent-to-agent-calls.md) | Govern calls between agents over A2A | Accepted |
+| [0022](0022-delegated-user-identity.md) | Act for users with exchanged tokens | Accepted |
 
 ## Template
 

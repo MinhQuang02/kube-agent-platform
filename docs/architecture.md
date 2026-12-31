@@ -69,8 +69,8 @@ apply, so the controller only manages the fields it sets and objects are garbage
 collected with their owner. Pods of an agent carry the label
 `kap.dev/agent=<name>`.
 
-Secrets referenced by ModelProviders and ToolServers are never cached by the
-controller. It reads them on demand to verify that credentials exist, which
+Secrets referenced by ModelProviders, ToolServers and IdentityProviders are never
+cached by the controller. It reads them on demand to verify that credentials exist, which
 keeps Secret data out of its memory and limits its RBAC permission on Secrets to
 `get`.
 
@@ -142,6 +142,20 @@ sidecar's verified identity, and caches them per run. The server publishes the
 verification keys at `/.well-known/jwks.json`. See
 [ADR 0018](adr/0018-agent-identity-tokens.md).
 
+ToolServers with `spec.userToken` are called on behalf of the user whose request the
+agent serves:
+
+```text
+user ──token──▶ sidecar ──X-Kap-User──▶ agent ──▶ sidecar /mcp/<server> ──exchanged token──▶ tool server
+                   └──────────── keys, token exchange ───────────▶ identity provider
+```
+
+The sidecar verifies the user's token on the inbound request, binds the run to the
+user, and exchanges the token at the organization's identity provider for one that is
+limited to the tool server. It does so itself, so that users' tokens never pass
+through the platform's shared components. See
+[ADR 0022](adr/0022-delegated-user-identity.md).
+
 A denied tool call is answered by the sidecar with a tool result marked
 `isError` that states the reason. The agent's model reads the reason as the
 outcome of the call and can choose another course of action, whereas a protocol
@@ -177,8 +191,8 @@ recorded.
 ### Configuration distribution
 
 Each sidecar receives a configuration bundle from the server: its Agent, the
-AgentPolicies that select it, the ModelProviders and ToolServers it uses, and
-the credentials they reference. The sidecar long-polls the server over HTTPS
+AgentPolicies that select it, the ModelProviders, ToolServers and IdentityProvider
+it uses, and the credentials they reference. The sidecar long-polls the server over HTTPS
 with the version of the bundle it enforces; the server answers as soon as the
 version changes, so updates such as a quarantine take effect within seconds.
 

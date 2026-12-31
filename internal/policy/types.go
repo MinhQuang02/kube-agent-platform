@@ -36,6 +36,20 @@ type Run struct {
 	Depth int
 	// Caller is the agent whose call started the run, if any.
 	Caller AgentRef
+	// User is the user that the run acts for, or empty if the run has none.
+	User User
+}
+
+// User is an authenticated user of an agent.
+type User struct {
+	// Issuer and ID identify the user: the iss and sub claims of the user's
+	// token.
+	Issuer string
+	ID     string
+	// Name and Groups are set if the identity provider's configuration names
+	// claims for them.
+	Name   string
+	Groups []string
 }
 
 // AgentRef identifies an agent.
@@ -103,6 +117,10 @@ const (
 	// SourceApproval means the request requires the approval of a reviewer,
 	// or was not approved.
 	SourceApproval Source = "Approval"
+
+	// SourceUser means the request must be made on behalf of a user, and has
+	// none or one for whom the agent may not act.
+	SourceUser Source = "User"
 )
 
 // RuleRef identifies a guardrail rule.

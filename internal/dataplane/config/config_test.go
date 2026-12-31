@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
+	"github.com/MinhQuang02/kube-agent-platform/internal/oidc"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
@@ -143,5 +145,56 @@ func TestBuildErrors(t *testing.T) {
 	b.Agent.Spec.Limits.MaxCost = ptr.To(kapv1alpha1.Money("x"))
 	if _, err := Build(c, b); err == nil {
 		t.Error("invalid limits accepted")
+	}
+}
+
+func TestBuildUsers(t *testing.T) {
+	c, _ := policy.NewCompiler()
+	b := bundle()
+	b.Agent.Spec.Mode = kapv1alpha1.AgentModeService
+	b.Agent.Spec.Users = &kapv1alpha1.UsersSpec{IdentityProvider: "corp", Audiences: []string{"triage"}, Required: true}
+	b.ToolServers[0].Spec.UserToken = &kapv1alpha1.UserTokenSpec{Audience: "tickets", Resource: "https://tickets", Scopes: []string{"read"}}
+	b.Peers = []PeerRef{{Namespace: "team-a", Name: "crm", URL: "http://crm", Users: &PeerUsers{Issuer: "https://login", Audience: "crm", Header: "Authorization"}}}
+	b.Agent.Spec.Agents = []kapv1alpha1.AgentAccess{{Agent: "crm"}}
+
+	// The provider does not exist, which must not make users optional.
+	s, err := Build(c, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Users == nil || s.Users.Provider != nil || !s.Users.Required || s.Users.Header != "Authorization" {
+		t.Errorf("users without a provider = %+v", s.Users)
+	}
+
+	b.IdentityProvider = &kapv1alpha1.IdentityProvider{Spec: kapv1alpha1.IdentityProviderSpec{
+		Issuer: "https://login", JWKSURL: "https://login/keys", Claims: &kapv1alpha1.UserClaims{Username: "email", Groups: "groups"},
+		TokenExchange: &kapv1alpha1.TokenExchangeSpec{TokenURL: "https://login/token", ClientID: "kap",
+			ClientSecretRef: kapv1alpha1.SecretKeyReference{Name: "corp", Key: "secret"}, ClientAuthentication: kapv1alpha1.ClientAuthenticationPost},
+	}}
+	b.Credentials["corp/secret"] = "s3cret"
+	if s, err = Build(c, b); err != nil {
+		t.Fatal(err)
+	}
+	p := s.Users.Provider
+	if p == nil || p.Issuer != "https://login" || p.JWKSURL != "https://login/keys" || p.UsernameClaim != "email" || p.GroupsClaim != "groups" {
+		t.Fatalf("provider = %+v", p)
+	}
+	if want := (oidc.ExchangeClient{TokenURL: "https://login/token", ID: "kap", Secret: "s3cret", SecretInBody: true}); p.Exchange == nil || *p.Exchange != want {
+		t.Errorf("exchange client = %+v", p.Exchange)
+	}
+	u := s.ToolServers["tickets"].User
+	if u == nil || u.Header != "Authorization" || u.Target.Audience != "tickets" || u.Target.Resource != "https://tickets" || !slices.Equal(u.Target.Scopes, []string{"read"}) {
+		t.Errorf("token for the tool server = %+v", u)
+	}
+	if s.ToolServers["billing"].User != nil {
+		t.Error("a tool server without userToken receives tokens of users")
+	}
+	for name, peer := range s.Peers {
+		if peer.Users == nil || peer.Users.Audience != "crm" {
+			t.Errorf("users of %s = %+v", name, peer.Users)
+		}
+	}
+	if len(s.Peers) != 1 {
+		t.Errorf("peers = %+v", s.Peers)
 	}
 }

@@ -87,6 +87,7 @@ rules:
   resources:
   - agentbudgets
   - agentpolicies
+  - identityproviders
   - modelproviders
   - toolservers
   verbs:
@@ -100,6 +101,7 @@ rules:
   - agentpolicies/status
   - agents/status
   - agenttasks/status
+  - identityproviders/status
   - modelproviders/status
   - toolservers/status
   verbs:

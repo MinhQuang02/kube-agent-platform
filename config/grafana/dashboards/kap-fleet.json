@@ -599,7 +599,7 @@
     {
       "type": "timeseries",
       "title": "Denials by agent and layer",
-      "description": "Denied requests per second by the layer that denied them: Capability, Policy, Limit, AgentState or Budget.",
+      "description": "Denied requests per second by the layer that denied them: Capability, Policy, Limit, AgentState, Budget, Approval or User.",
       "fieldConfig": {
         "defaults": {
           "unit": "reqps",

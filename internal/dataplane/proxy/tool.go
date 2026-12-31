@@ -15,6 +15,7 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/mcp"
+	"github.com/MinhQuang02/kube-agent-platform/internal/oidc"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
@@ -54,7 +55,7 @@ func (p *Proxy) serveTool(w http.ResponseWriter, r *http.Request) {
 			writeRPC(w, http.StatusForbidden, codeDenied, mcp.ErrorResponse(nil, mcp.CodeInvalidRequest, access.Reason))
 			return
 		}
-		p.forwardTool(w, r, s, srv, nil, toolExchange{})
+		p.forwardSession(w, r, s, srv, nil, nil)
 		return
 	}
 
@@ -83,11 +84,29 @@ func (p *Proxy) serveTool(w http.ResponseWriter, r *http.Request) {
 			writeRPC(w, http.StatusForbidden, codeDenied, mcp.ErrorResponse(firstID(msgs), mcp.CodeInvalidRequest, access.Reason))
 			return
 		}
-		p.forwardTool(w, r, s, srv, body, toolExchange{listIDs: mcp.ToolsListIDs(msgs)})
+		p.forwardSession(w, r, s, srv, body, msgs)
 		return
 	}
 	p.serveToolCall(w, r, s, srv, body, &calls[0], access, start)
 }
+
+// forwardSession relays a request that is not a tool call.
+func (p *Proxy) forwardSession(w http.ResponseWriter, r *http.Request, s *config.Snapshot, srv *config.ToolServer, body []byte, msgs []mcp.Message) {
+	token, denial, err := p.sessionUserToken(r, s, srv)
+	switch {
+	case denial != nil:
+		writeRPC(w, http.StatusForbidden, codeUserRequired, mcp.ErrorResponse(firstID(msgs), mcp.CodeInvalidRequest, denial.Reason))
+		return
+	case err != nil:
+		writeRPC(w, http.StatusServiceUnavailable, codeIdentityUnavailable, mcp.ErrorResponse(firstID(msgs), mcp.CodeInternalError, noUserToken))
+		return
+	}
+	p.forwardTool(w, r, s, srv, body, toolExchange{listIDs: mcp.ToolsListIDs(msgs), userToken: token})
+}
+
+// noUserToken is the answer to a request that failed because the identity
+// provider could not be used.
+const noUserToken = "the platform could not obtain a token of the user for the tool server"
 
 func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.Snapshot, srv *config.ToolServer,
 	body []byte, call *mcp.ToolCall, access event.Decision, start time.Time) {
@@ -112,6 +131,8 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 			code = codeLimitExceeded
 		case policy.SourceApproval:
 			code = codeNotApproved
+		case policy.SourceUser:
+			code = codeUserRequired
 		}
 		held.respond(http.StatusOK, code, mcp.DeniedResult(call.ID, "The platform denied this tool call: "+d.Reason))
 		p.emit(step, start)
@@ -132,6 +153,16 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 			Arguments: call.Arguments,
 		},
 	})
+	var user *oidc.Token
+	if srv.User != nil && (d.Allowed || d.Source == policy.SourceApproval) {
+		// A reviewer is not asked about a call that cannot proceed.
+		var denial *event.Decision
+		if user, denial = p.userDenial(s, srv, ref); denial != nil {
+			denial.Matches = d.Matches
+			deny(*denial)
+			return
+		}
+	}
 	approved := false
 	if !d.Allowed && d.Source == policy.SourceApproval && len(d.Approval) > 0 {
 		if denial := p.awaitApproval(r, s, ref, rn, held, d, step); denial != nil {
@@ -150,6 +181,22 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 		deny(limitDecision(err))
 		return
 	}
+	userToken := ""
+	if user != nil {
+		token, denial, err := p.exchangeUser(r.Context(), s, user, srv.User.Target, "tool server "+srv.Name)
+		switch {
+		case denial != nil:
+			denial.Matches = d.Matches
+			deny(*denial)
+			return
+		case err != nil:
+			step.StatusCode, step.Error = http.StatusServiceUnavailable, "token of the user unavailable: "+err.Error()
+			held.respond(http.StatusServiceUnavailable, codeIdentityUnavailable, mcp.ErrorResponse(call.ID, mcp.CodeInternalError, noUserToken))
+			p.emit(step, start)
+			return
+		}
+		userToken = token
+	}
 	if approved {
 		if denial := p.useApproval(r.Context(), step, d); denial != nil {
 			deny(*denial)
@@ -159,7 +206,7 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 
 	var observer *mcp.ResultObserver
 	out, finish := held.writer()
-	p.forwardTool(out, r, s, srv, body, toolExchange{step: step, callID: call.ID, observer: &observer, run: ref.id})
+	p.forwardTool(out, r, s, srv, body, toolExchange{step: step, callID: call.ID, observer: &observer, run: ref.id, userToken: userToken})
 	finish()
 	if observer != nil {
 		if out := observer.Outcome(); out.Found {
@@ -197,6 +244,9 @@ type toolExchange struct {
 	observer **mcp.ResultObserver
 	// run is the run of a tools/call request.
 	run string
+	// userToken is the token of the user on whose behalf the request is made, if
+	// any.
+	userToken string
 }
 
 func (p *Proxy) forwardTool(w http.ResponseWriter, r *http.Request, s *config.Snapshot, srv *config.ToolServer,
@@ -235,12 +285,11 @@ func (p *Proxy) forwardTool(w http.ResponseWriter, r *http.Request, s *config.Sn
 			if srv.Credential != "" {
 				pr.Out.Header.Set("Authorization", "Bearer "+srv.Credential)
 			}
-			switch {
-			case identityToken == "":
-			case strings.EqualFold(srv.IdentityHeader, "Authorization"):
-				pr.Out.Header.Set("Authorization", "Bearer "+identityToken)
-			default:
-				pr.Out.Header.Set(srv.IdentityHeader, identityToken)
+			if identityToken != "" {
+				setToken(pr.Out.Header, srv.IdentityHeader, identityToken)
+			}
+			if srv.User != nil {
+				setToken(pr.Out.Header, srv.User.Header, x.userToken)
 			}
 			// Requests other than POST carry no message, and are relayed
 			// without a body.
@@ -367,9 +416,15 @@ const (
 	codeLimitExceeded = "kap_run_limit_exceeded"
 	codeBadRequest    = "kap_bad_request"
 	codeUpstream      = "kap_upstream_error"
-	// codeIdentityUnavailable reports that no identity token could be
-	// obtained for a tool server that receives identity tokens.
+	// codeIdentityUnavailable reports that an identity could not be verified, or
+	// that no token could be obtained for a server that requires one.
 	codeIdentityUnavailable = "kap_identity_unavailable"
+	// codeUnauthenticated reports an inbound request without a valid token of a
+	// user.
+	codeUnauthenticated = "kap_unauthenticated"
+	// codeUserRequired reports a request that the agent may only make on behalf
+	// of a user, and that has none or one for whom the agent may not act.
+	codeUserRequired = "kap_user_required"
 	// codeNotApproved reports a tool call that required approval and was
 	// not approved.
 	codeNotApproved = "kap_not_approved"
