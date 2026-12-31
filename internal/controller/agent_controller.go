@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -30,14 +31,28 @@ import (
 )
 
 // AgentReconciler reconciles Agent objects. For managed agents it maintains the
-// agent's ServiceAccount and the Deployment or CronJob that runs it. For every
+// agent's ServiceAccount, the Deployment or CronJob that runs it and, if it has a
+// rollout, its revisions and the Deployment of the candidate. For every
 // agent it maintains the quarantine NetworkPolicy, the PrometheusRule of its
 // SLOs, and reports the governed pods.
 type AgentReconciler struct {
 	client.Client
+	// APIReader reads revisions without a cache before new ones are created.
+	APIReader client.Reader
 	// RuleLabels are added to the PrometheusRules of SLOs, so that the
 	// Prometheus instance's rule selector selects them.
 	RuleLabels map[string]string
+	// Recorder reports the progress of rollouts as events, if set.
+	Recorder events.EventRecorder
+	// Now returns the current time; time.Now if nil.
+	Now func() time.Time
+}
+
+func (r *AgentReconciler) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
 }
 
 // sloRetryInterval is how often agents with SLOs are reconciled while the
@@ -46,6 +61,9 @@ const sloRetryInterval = 10 * time.Minute
 
 // +kubebuilder:rbac:groups=kap.dev,resources=agents,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=kap.dev,resources=agents/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=kap.dev,resources=agentrevisions,verbs=get;list;watch;create;delete
+// +kubebuilder:rbac:groups=kap.dev,resources=agentrevisions/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=kap.dev,resources=modelproviders;toolservers;identityproviders,verbs=get;list;watch
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=batch,resources=cronjobs,verbs=get;list;watch;create;update;patch;delete
@@ -66,7 +84,30 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	}
 
 	original := agent.DeepCopy()
-	reconcileErr := r.reconcileResources(ctx, agent)
+	ro, reconcileErr := r.reconcileRollout(ctx, agent)
+	if reconcileErr != nil {
+		agent.Status = *original.Status.DeepCopy()
+	} else if !equality.Semantic.DeepEqual(original.Status, agent.Status) {
+		// The status determines the grants of the pods that the workloads start,
+		// so it is written first. A decision that was based on an outdated agent
+		// is discarded; the current one is reconciled when its event arrives.
+		if err := r.Status().Patch(ctx, agent, client.MergeFromWithOptions(original, client.MergeFromWithOptimisticLock{})); err != nil {
+			if apierrors.IsConflict(err) {
+				return ctrl.Result{}, nil
+			}
+			return ctrl.Result{}, client.IgnoreNotFound(err)
+		}
+		original = agent.DeepCopy()
+	}
+	if ro != nil {
+		for _, e := range ro.events {
+			r.event(agent, e)
+		}
+		reconcileErr = r.recordPhases(ctx, agent, ro.revisions)
+	}
+	if reconcileErr == nil {
+		reconcileErr = r.reconcileResources(ctx, agent, ro)
+	}
 	slo, sloErr := r.reconcileSLOs(ctx, agent)
 	missing, refErr := r.missingReferences(ctx, agent)
 	pods, podErr := r.countPods(ctx, agent)
@@ -85,10 +126,13 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if slo != nil && slo.retry {
 		result.RequeueAfter = sloRetryInterval
 	}
+	if ro != nil && ro.requeueAfter > 0 && (result.RequeueAfter == 0 || ro.requeueAfter < result.RequeueAfter) {
+		result.RequeueAfter = ro.requeueAfter
+	}
 	return result, errors.Join(reconcileErr, sloErr, refErr, podErr, waitErr)
 }
 
-func (r *AgentReconciler) reconcileResources(ctx context.Context, agent *kapv1alpha1.Agent) error {
+func (r *AgentReconciler) reconcileResources(ctx context.Context, agent *kapv1alpha1.Agent, ro *rollout) error {
 	managed := agent.Spec.Workload.Template != nil
 	_, ownSA := effectiveServiceAccount(agent)
 
@@ -103,12 +147,24 @@ func (r *AgentReconciler) reconcileResources(ctx context.Context, agent *kapv1al
 
 	wantDeployment := managed && agent.Spec.Mode == kapv1alpha1.AgentModeService
 	wantCronJob := managed && agent.Spec.Mode == kapv1alpha1.AgentModeScheduled && agent.Spec.Schedule != nil
-	if wantDeployment {
+	switch {
+	case wantDeployment && ro != nil:
+		if err := r.applyRevisions(ctx, agent, ro); err != nil {
+			return err
+		}
+	case wantDeployment:
 		if err := r.applyOwned(ctx, agent, desiredDeployment(agent)); err != nil {
 			return err
 		}
-	} else if err := deleteIfOwned(ctx, r.Client, agent, &appsv1.Deployment{ObjectMeta: objectMetaFor(agent, agent.Name)}); err != nil {
-		return err
+	default:
+		if err := deleteIfOwned(ctx, r.Client, agent, &appsv1.Deployment{ObjectMeta: objectMetaFor(agent, agent.Name)}); err != nil {
+			return err
+		}
+	}
+	if !wantDeployment || ro == nil {
+		if err := deleteIfOwned(ctx, r.Client, agent, &appsv1.Deployment{ObjectMeta: objectMetaFor(agent, CandidateDeploymentName(agent))}); err != nil {
+			return err
+		}
 	}
 	if wantCronJob {
 		if err := r.applyOwned(ctx, agent, desiredCronJob(agent)); err != nil {
@@ -299,6 +355,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&kapv1alpha1.Agent{}).
+		Owns(&kapv1alpha1.AgentRevision{}).
 		Owns(&corev1.ServiceAccount{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&batchv1.CronJob{}).

@@ -50,6 +50,10 @@ const (
 	// agent's service level objectives are applied.
 	ConditionSLORulesReady = "SLORulesReady"
 
+	// ConditionRolledOut indicates that the agent runs the revision of its spec.
+	// It is absent from agents without a rollout.
+	ConditionRolledOut = "RolledOut"
+
 	ReasonReconciled        = "Reconciled"
 	ReasonReconcileFailed   = "ReconcileFailed"
 	ReasonSuspended         = "Suspended"
@@ -72,6 +76,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="!has(self.replicas) || self.mode == 'Service'",message="replicas is only supported for Service agents"
 // +kubebuilder:validation:XValidation:rule="!has(self.a2a) || self.mode == 'Service'",message="a2a is only supported for Service agents"
 // +kubebuilder:validation:XValidation:rule="!has(self.users) || self.mode == 'Service'",message="users is only supported for Service agents"
+// +kubebuilder:validation:XValidation:rule="!has(self.rollout) || (has(self.workload.template) && self.mode in ['Service', 'Task'])",message="rollout is only supported for managed Service and Task agents"
 type AgentSpec struct {
 	// Mode determines which workload the platform manages and how runs are delimited.
 	// +kubebuilder:default=Service
@@ -96,6 +101,13 @@ type AgentSpec struct {
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	Replicas *int32 `json:"replicas,omitempty"`
+
+	// Rollout enables revisions: every change to the pod template, runtime,
+	// grants or limits of the agent creates an AgentRevision, which can take over
+	// the agent's work in steps. Pods are governed by the grants and limits of the
+	// revision that they run.
+	// +optional
+	Rollout *RolloutSpec `json:"rollout,omitempty"`
 
 	// Schedule configures managed Scheduled agents.
 	// +optional
@@ -561,6 +573,25 @@ type AgentStatus struct {
 	// Pods is the number of running pods governed by the agent.
 	// +optional
 	Pods int32 `json:"pods"`
+
+	// StableRevision is the name of the AgentRevision that the agent runs, if the
+	// agent has a rollout.
+	// +optional
+	StableRevision string `json:"stableRevision,omitempty"`
+
+	// CandidateRevision is the name of the AgentRevision that a rollout
+	// evaluates.
+	// +optional
+	CandidateRevision string `json:"candidateRevision,omitempty"`
+
+	// LatestRevision is the number of the revision that was created last. The
+	// numbers of deleted revisions are not used again.
+	// +optional
+	LatestRevision int64 `json:"latestRevision,omitempty"`
+
+	// Rollout is the state of the agent's rollout.
+	// +optional
+	Rollout *RolloutStatus `json:"rollout,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -569,6 +600,8 @@ type AgentStatus struct {
 // +kubebuilder:printcolumn:name="Mode",type=string,JSONPath=`.spec.mode`
 // +kubebuilder:printcolumn:name="Owner",type=string,JSONPath=`.spec.owner`,priority=1
 // +kubebuilder:printcolumn:name="Pods",type=integer,JSONPath=`.status.pods`
+// +kubebuilder:printcolumn:name="Revision",type=string,JSONPath=`.status.stableRevision`,priority=1
+// +kubebuilder:printcolumn:name="Rollout",type=string,JSONPath=`.status.rollout.phase`,priority=1
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 

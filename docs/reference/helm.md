@@ -184,8 +184,9 @@ was installed with `crds.keep=false`. Delete them explicitly to remove all
 platform resources:
 
 ```sh
-kubectl delete crd agents.kap.dev agenttasks.kap.dev agentpolicies.kap.dev \
-  agentbudgets.kap.dev modelproviders.kap.dev toolservers.kap.dev
+kubectl delete crd agents.kap.dev agentrevisions.kap.dev agenttasks.kap.dev \
+  agentpolicies.kap.dev agentbudgets.kap.dev modelproviders.kap.dev \
+  toolservers.kap.dev identityproviders.kap.dev
 ```
 
 Delete the Agents before the CRDs while the controller still runs, so that it

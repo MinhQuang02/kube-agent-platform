@@ -20,6 +20,7 @@ import (
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/access"
+	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
@@ -77,7 +78,8 @@ func (a *RecordsAPI) accessSources(ctx context.Context, ns, agent string) (*acce
 		return nil, err
 	}
 	for i := range agents.Items {
-		src.agents[client.ObjectKeyFromObject(&agents.Items[i])] = &agents.Items[i]
+		ag := &agents.Items[i]
+		src.agents[client.ObjectKeyFromObject(ag)] = a.withRevisions(ctx, ag)
 	}
 	pods := &corev1.PodList{}
 	var podSel client.ListOption = client.HasLabels{kapv1alpha1.LabelAgent}
@@ -124,6 +126,17 @@ func (a *RecordsAPI) accessSources(ctx context.Context, ns, agent string) (*acce
 		}
 	}
 	return src, nil
+}
+
+// withRevisions returns the agent with the grants of all revisions that govern
+// its pods: during a rollout, the agent may reach what any of them may.
+func (a *RecordsAPI) withRevisions(ctx context.Context, agent *kapv1alpha1.Agent) *kapv1alpha1.Agent {
+	out, err := revision.Union(ctx, a.Agents, agent)
+	if err != nil {
+		a.log().Error("reading the revisions of an agent failed", "namespace", agent.Namespace, "agent", agent.Name, "error", err)
+		return agent
+	}
+	return out
 }
 
 // compute returns the access graph of an agent.
@@ -192,7 +205,7 @@ func (a *RecordsAPI) listAccesses(w http.ResponseWriter, r *http.Request) {
 		if !after.beyond(ag.Namespace, ag.Name) {
 			continue
 		}
-		graph := src.compute(ag)
+		graph := src.compute(a.withRevisions(r.Context(), ag))
 		if !fieldSel.Matches(&graph) {
 			continue
 		}
@@ -233,7 +246,7 @@ func (a *RecordsAPI) getAccess(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "the access graph could not be computed")
 		return
 	}
-	graph := src.compute(agent)
+	graph := src.compute(a.withRevisions(r.Context(), agent))
 	if version, ok := tableVersion(r); ok {
 		writeTable(w, accessTable(version, []recordsv1alpha1.AgentAccess{graph}, "", a.now()))
 		return

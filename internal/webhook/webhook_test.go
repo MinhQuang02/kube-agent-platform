@@ -433,3 +433,33 @@ func TestInjectForAgentCalls(t *testing.T) {
 		t.Errorf("KAP_PROBES after a second injection = %s", got)
 	}
 }
+
+func TestInjectForRevision(t *testing.T) {
+	i := newInjector(t)
+	agent := &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "support", Namespace: "team-a"},
+		Spec: kapv1alpha1.AgentSpec{Tools: []kapv1alpha1.ToolAccess{{Server: "crm"}}, Rollout: &kapv1alpha1.RolloutSpec{}}}
+	rev := &kapv1alpha1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Name: "support-1", Namespace: "team-a"},
+		Spec: kapv1alpha1.AgentRevisionSpec{Agent: "support", Tools: []kapv1alpha1.ToolAccess{{Server: "tickets"}}}}
+	foreign := &kapv1alpha1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Name: "other-1", Namespace: "team-a"},
+		Spec: kapv1alpha1.AgentRevisionSpec{Agent: "other", Tools: []kapv1alpha1.ToolAccess{{Server: "payroll"}}}}
+	i.APIReader = fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(agent, rev, foreign).Build()
+
+	for name, want := range map[string]string{
+		"support-1": "KAP_MCP_TICKETS_URL",
+		"support-9": "KAP_MCP_CRM_URL",
+		"other-1":   "KAP_MCP_CRM_URL",
+		"":          "KAP_MCP_CRM_URL",
+	} {
+		pod := agentPod(map[string]string{kapv1alpha1.LabelAgent: "support", kapv1alpha1.LabelRevision: name})
+		mutated, resp := mutate(t, i, "team-a", pod)
+		if !resp.Allowed {
+			t.Fatalf("denied: %s", resp.Result.Message)
+		}
+		env := envOf(&mutated.Spec.Containers[0])
+		for _, v := range []string{"KAP_MCP_TICKETS_URL", "KAP_MCP_CRM_URL", "KAP_MCP_PAYROLL_URL"} {
+			if _, ok := env[v]; ok != (v == want) {
+				t.Errorf("pod of revision %q: %s is set: %v", name, v, ok)
+			}
+		}
+	}
+}

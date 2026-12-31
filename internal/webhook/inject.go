@@ -27,6 +27,7 @@ import (
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/proxy"
+	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 )
 
 // Names and constants of the injected data plane.
@@ -107,7 +108,7 @@ func (i *Injector) Handle(ctx context.Context, req admission.Request) admission.
 	if agent == nil {
 		return admission.Allowed("the pod is not governed by an agent")
 	}
-	env, err := i.agentEnv(ctx, agent)
+	env, err := i.agentEnv(ctx, agent, pod.Labels[kapv1alpha1.LabelRevision])
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
@@ -168,8 +169,18 @@ func (i *Injector) agentFor(ctx context.Context, namespace string, pod *corev1.P
 	}
 }
 
-// agentEnv returns the environment that points agent SDKs at the sidecar.
-func (i *Injector) agentEnv(ctx context.Context, agent *kapv1alpha1.Agent) ([]corev1.EnvVar, error) {
+// agentEnv returns the environment that points agent SDKs at the sidecar, for a
+// pod that runs a revision of the agent.
+func (i *Injector) agentEnv(ctx context.Context, agent *kapv1alpha1.Agent, podRevision string) ([]corev1.EnvVar, error) {
+	if agent.Spec.Rollout != nil && podRevision != "" {
+		rev, err := i.revision(ctx, agent, podRevision)
+		if err != nil {
+			return nil, err
+		}
+		if rev != nil {
+			agent = revision.Apply(agent, rev)
+		}
+	}
 	env := []corev1.EnvVar{
 		{Name: "KAP_AGENT", Value: agent.Name},
 		{Name: "KAP_PROXY_URL", Value: ProxyURL},
@@ -201,6 +212,26 @@ func (i *Injector) agentEnv(ctx context.Context, agent *kapv1alpha1.Agent) ([]co
 		env = append(env, corev1.EnvVar{Name: "KAP_A2A_" + envName(a.Agent) + "_URL", Value: ProxyURL + "/a2a/" + a.Agent})
 	}
 	return env, nil
+}
+
+// revision returns a revision of an agent, or nil if it does not exist.
+func (i *Injector) revision(ctx context.Context, agent *kapv1alpha1.Agent, name string) (*kapv1alpha1.AgentRevision, error) {
+	rev := &kapv1alpha1.AgentRevision{}
+	key := types.NamespacedName{Namespace: agent.Namespace, Name: name}
+	err := i.Client.Get(ctx, key, rev)
+	if apierrors.IsNotFound(err) && i.APIReader != nil {
+		// The revision may be newer than the cache.
+		err = i.APIReader.Get(ctx, key, rev)
+	}
+	switch {
+	case apierrors.IsNotFound(err):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("reading revision %s: %w", name, err)
+	case rev.Spec.Agent != agent.Name:
+		return nil, nil
+	}
+	return rev, nil
 }
 
 var nonAlnum = regexp.MustCompile(`[^A-Z0-9]+`)

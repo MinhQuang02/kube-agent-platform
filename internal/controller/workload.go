@@ -166,7 +166,11 @@ func desiredCronJob(agent *kapv1alpha1.Agent) *batchv1.CronJob {
 
 func desiredTaskJob(agent *kapv1alpha1.Agent, task *kapv1alpha1.AgentTask) *batchv1.Job {
 	taskLabels := map[string]string{kapv1alpha1.LabelAgentTask: task.Name}
-	tpl := runPodTemplate(agent, taskLabels)
+	podLabels := maps.Clone(taskLabels)
+	if rev := task.Status.Revision; rev != "" {
+		podLabels[kapv1alpha1.LabelRevision] = rev
+	}
+	tpl := runPodTemplate(agent, podLabels)
 	inputEnv := corev1.EnvVar{Name: kapv1alpha1.EnvTaskInput, Value: task.Spec.Input}
 	for i := range tpl.Spec.Containers {
 		tpl.Spec.Containers[i].Env = append(tpl.Spec.Containers[i].Env, inputEnv)

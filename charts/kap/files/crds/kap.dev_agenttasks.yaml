@@ -168,6 +168,11 @@ spec:
                 - Failed
                 - Terminated
                 type: string
+              revision:
+                description: |-
+                  Revision is the name of the AgentRevision that executes the task, if the
+                  agent has a rollout.
+                type: string
               runID:
                 description: RunID identifies the run that executes the task in the
                   flight recorder.

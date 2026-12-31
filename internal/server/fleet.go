@@ -151,7 +151,7 @@ func (a *RecordsAPI) listSummaries(w http.ResponseWriter, r *http.Request) {
 		list.Continue = agentCursor{Namespace: last.Namespace, Name: last.Name}.String()
 	}
 	for i := range items {
-		list.Items = append(list.Items, toSummary(&items[i], activity))
+		list.Items = append(list.Items, toSummary(a.withRevisions(r.Context(), &items[i]), activity))
 	}
 	if version, ok := tableVersion(r); ok {
 		writeTable(w, summaryTable(version, list.Items, list.Continue, a.now()))
@@ -181,7 +181,7 @@ func (a *RecordsAPI) getSummary(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	summary := toSummary(agent, activity)
+	summary := toSummary(a.withRevisions(r.Context(), agent), activity)
 	if version, ok := tableVersion(r); ok {
 		writeTable(w, summaryTable(version, []recordsv1alpha1.AgentSummary{summary}, "", a.now()))
 		return

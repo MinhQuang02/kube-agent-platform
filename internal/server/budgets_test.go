@@ -262,7 +262,7 @@ func TestBundleBuilderBudgets(t *testing.T) {
 	}, &kapv1alpha1.AgentBudget{ObjectMeta: metav1.ObjectMeta{Name: "elsewhere", Namespace: "team-b"}})
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
 	b := &BundleBuilder{Reader: c, Secrets: c}
-	bundle, err := b.Build(context.Background(), "team-a", "triage")
+	bundle, err := b.Build(context.Background(), "team-a", "triage", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestBundleBuilderBudgets(t *testing.T) {
 		t.Errorf("budgets = %v", got)
 	}
 
-	again, _ := b.Build(context.Background(), "team-a", "triage")
+	again, _ := b.Build(context.Background(), "team-a", "triage", "")
 	if again.Version != bundle.Version {
 		t.Error("the version changed without a change in content")
 	}
