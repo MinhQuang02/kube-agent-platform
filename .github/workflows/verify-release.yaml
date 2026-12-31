@@ -1,0 +1,94 @@
+name: Verify release
+
+# Checks a published release as its users get it: signatures, checksums, and an
+# installation of the chart on a new cluster.
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to verify, such as v0.8.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+  REGISTRY: ghcr.io/minhquang02
+
+jobs:
+  signatures:
+    name: Signatures and checksums
+    runs-on: ubuntu-latest
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Verify the signatures and platforms
+        run: |
+          for name in charts/kap kap-controller kap-server kap-sidecar kap-init kap-node-agent kap-console; do
+            ref="$REGISTRY/$name:${VERSION#v}"
+            echo "$ref"
+            cosign verify "$ref" \
+              --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yaml@refs/tags/$VERSION" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+            if [[ "$name" != charts/* ]]; then
+              for arch in amd64 arm64; do
+                docker buildx imagetools inspect "$ref" --raw |
+                  jq -e --arg arch "$arch" 'any(.manifests[]; .platform.os == "linux" and .platform.architecture == $arch)' > /dev/null
+              done
+            fi
+          done
+      - name: Verify the checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --dir release
+          cd release
+          sha256sum --check --strict checksums.txt
+
+  install:
+    name: Installation on a new cluster
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.version }}
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: kap-release
+      - name: Install the chart
+        run: |
+          helm install kap "oci://$REGISTRY/charts/kap" --version "${VERSION#v}" \
+            --namespace kap-system --create-namespace --set postgres.enabled=true --wait --timeout 8m
+          kubectl -n kap-system get pods -o wide
+      - name: Execute the quickstart task
+        run: |
+          kubectl apply -f config/samples/quickstart.yaml
+          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded agenttask/hello-world --timeout=180s
+      - name: Read its run with the released plugin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$VERSION" --pattern 'kubectl-kap_*linux_amd64.tar.gz' --output plugin.tar.gz
+          tar -xzf plugin.tar.gz kubectl-kap
+          run=$(kubectl get agenttask hello-world -o jsonpath='{.status.runID}')
+          for _ in $(seq 1 15); do
+            if ./kubectl-kap runs show "$run"; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Show the state of the platform
+        if: failure()
+        run: |
+          kubectl get pods --all-namespaces
+          kubectl get agents,agenttasks --all-namespaces -o yaml
+          kubectl -n kap-system logs --prefix --tail=100 -l app.kubernetes.io/instance=kap
