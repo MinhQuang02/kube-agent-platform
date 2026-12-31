@@ -17,7 +17,7 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
-SYSTEM_PROMPT = (
+SYSTEM_PROMPT = os.environ.get("SYSTEM_PROMPT") or (
     "You are an operations assistant. Answer with the runbooks of the knowledge base: "
     "search them, read the relevant articles and cite their IDs. Send an email only "
     "when the user asks for one."

@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
-import { age, count } from "@/lib/format";
+import { age, count, sentence } from "@/lib/format";
 import { gateRows, gateValue, measureLabel, revisionChanges } from "@/lib/revisions";
 import { cn } from "@/lib/utils";
 
@@ -65,7 +65,7 @@ export function RolloutCard({ agent, revisions }: { agent: Agent; revisions: Age
       />
       {status.message && status.phase !== "Complete" && (
         <p className={cn("border-b border-line px-4 py-2.5 text-sm", status.phase === "Rejected" && "text-critical-ink")}>
-          {status.phase === "Progressing" ? `Waiting: ${status.message}` : status.message}
+          {status.phase === "Progressing" ? `Waiting: ${status.message}` : sentence(status.message)}
         </p>
       )}
       {running && <Progress spec={spec} status={status} />}
@@ -98,7 +98,7 @@ export function RolloutCard({ agent, revisions }: { agent: Agent; revisions: Age
                   <TD className="text-right tabular">{gateValue(gate.measure, s.value)}</TD>
                   <TD className="text-right tabular">{gateValue(gate.measure, s.stableValue)}</TD>
                   <TD className="text-right tabular">{gateValue(gate.measure, s.limit)}</TD>
-                  <TD className="min-w-48 text-muted">{s.message ?? ""}</TD>
+                  <TD className="min-w-48 text-muted">{sentence(s.message ?? "")}</TD>
                 </TR>
               ))}
             </TBody>

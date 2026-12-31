@@ -112,7 +112,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] The revision, failed calls and evaluation scores of each run
 - [x] Gates that compare a candidate with the stable revision and reject it if it is worse
 - [x] Rollouts in `kubectl kap` and the console, metrics and an alert
-- [ ] End-to-end tests and an example
+- [x] End-to-end tests and an example
 - [ ] Release v0.7.0
 
 ## Later

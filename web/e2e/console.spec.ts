@@ -181,7 +181,7 @@ const revisions = [
         gates: [
           { name: "errors", result: "Passed", value: "1.2", stableValue: "0.9", limit: "2.9" },
           { name: "cost", result: "Passed", value: "0.0121", stableValue: "0.0114", limit: "0.0137" },
-          { name: "answers", result: "Pending", value: "0.86", limit: "0.8", message: "the candidate has 12 of 20 runs with a score" },
+          { name: "answers", result: "Pending", value: "0.86", stableValue: "0.84", limit: "0.8", message: "the candidate has 12 of 20 runs with a score" },
         ],
       },
     },
@@ -400,7 +400,7 @@ test("shows a rollout and the history of revisions", async ({ page }) => {
   await page.goto("/agents/team-a/refunds?tab=revisions");
   await page.getByLabel("Token").fill("token");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("table", { name: "Gates" }).getByText("the candidate has 12 of 20 runs with a score")).toBeVisible();
+  await expect(page.getByRole("table", { name: "Gates" }).getByText("The candidate has 12 of 20 runs with a score")).toBeVisible();
   await expect(page.getByRole("table", { name: "Changes" }).getByText("tools[payments].allow")).toBeVisible();
   await expect(page.getByRole("button", { name: "Promote" })).toBeVisible();
   const cutOff = await page.locator("main, main .overflow-x-auto").evaluateAll((all) => all.map((e) => e.scrollWidth - e.clientWidth));

@@ -244,7 +244,9 @@ spec:
                       description: GateStatus is the outcome of a gate for a candidate.
                       properties:
                         limit:
-                          description: Limit is the worst value that passes.
+                          description: |-
+                            Limit is the worst value that passes. Until the stable revision has enough
+                            runs to compare with, it is the threshold of the gate.
                           type: string
                         message:
                           description: Message describes the outcome.
@@ -261,8 +263,8 @@ spec:
                           type: string
                         stableValue:
                           description: |-
-                            StableValue is the measured value of the stable revision, if the gate
-                            compares them.
+                            StableValue is the measured value of the stable revision, if it has runs to
+                            measure.
                           type: string
                         value:
                           description: Value is the measured value of the candidate.
@@ -287,8 +289,8 @@ spec:
                     type: integer
                   stableRuns:
                     description: |-
-                      StableRuns is the number of runs of the stable revision that the candidate is
-                      compared with.
+                      StableRuns is the number of runs of the stable revision that ended since one
+                      day before the rollout. It is only counted if the rollout has gates.
                     format: int64
                     type: integer
                   step:

@@ -142,7 +142,7 @@ describe("agent", () => {
     expect(screen.getByRole("img", { name: "The new revision does 10% of the work" })).toBeInTheDocument();
     const gates = await screen.findByRole("table", { name: "Gates" });
     expect(within(gates).getByRole("row", { name: /errors Failed calls Passed 1.2% 0.9% 2.9%/ })).toBeInTheDocument();
-    expect(within(gates).getByRole("row", { name: /answers Score groundedness Pending - - - not analyzed yet/ })).toBeInTheDocument();
+    expect(within(gates).getByRole("row", { name: /answers Score groundedness Pending - - - Not analyzed yet/ })).toBeInTheDocument();
     const changes = screen.getByRole("table", { name: "Changes" });
     expect(within(changes).getByRole("row", { name: "containers[agent].image triage:1.1 triage:1.2" })).toBeInTheDocument();
     expect(within(changes).getByRole("row", { name: /^tools not set/ })).toBeInTheDocument();

@@ -1,0 +1,87 @@
+# A service agent whose changes take over in steps. A new revision serves half of
+# the requests until its runs show that it works as well as the stable one.
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: runbook-assistant
+  namespace: kap-examples
+  labels:
+    kap.dev/example: "true"
+spec:
+  mode: Service
+  owner: team-platform
+  description: Answers operations questions from the runbooks, with evaluated rollouts.
+  replicas: 2
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: ghcr.io/minhquang02/kap-example-langgraph:main
+            env:
+              - name: MODEL
+                value: gpt-5-mini
+              - name: SYSTEM_PROMPT
+                value: >-
+                  You are an operations assistant. Answer with the runbooks of the
+                  knowledge base: search them, read the relevant articles and cite
+                  their IDs.
+            ports:
+              - name: http
+                containerPort: 8080
+            readinessProbe:
+              httpGet:
+                path: /healthz
+                port: http
+            securityContext:
+              runAsNonRoot: true
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests:
+                cpu: 50m
+                memory: 256Mi
+              limits:
+                memory: 512Mi
+  models:
+    - provider: openai
+      allow: ["gpt-5-mini"]
+  tools:
+    - server: demo-tools
+      allow: ["search_articles", "get_article"]
+  limits:
+    maxSteps: 20
+    maxCost: "0.20"
+    maxDuration: 2m
+  rollout:
+    steps:
+      - weight: 50
+        minRuns: 5
+    gates:
+      # Failed model and tool calls, in percent.
+      - name: errors
+        measure: ErrorRate
+        threshold: "10"
+      # The mean cost of a run, in US dollars.
+      - name: cost
+        measure: CostPerRun
+        threshold: "0.01"
+      # The evaluator records this score, see evaluator.yaml.
+      - name: grounded
+        measure: Score
+        score: grounded
+        threshold: "0.8"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: runbook-assistant
+  namespace: kap-examples
+spec:
+  selector:
+    kap.dev/agent: runbook-assistant
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
