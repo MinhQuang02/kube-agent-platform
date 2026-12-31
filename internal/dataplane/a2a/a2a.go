@@ -304,6 +304,8 @@ func statusName(status int) string {
 	switch status {
 	case http.StatusBadRequest, http.StatusMethodNotAllowed:
 		return "INVALID_ARGUMENT"
+	case http.StatusUnauthorized:
+		return "UNAUTHENTICATED"
 	case http.StatusForbidden:
 		return "PERMISSION_DENIED"
 	case http.StatusNotFound:

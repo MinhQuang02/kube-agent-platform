@@ -267,3 +267,14 @@ func TestWriteError(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusNames(t *testing.T) {
+	for status, want := range map[int]string{
+		http.StatusBadRequest: "INVALID_ARGUMENT", http.StatusUnauthorized: "UNAUTHENTICATED", http.StatusForbidden: "PERMISSION_DENIED",
+		http.StatusNotFound: "NOT_FOUND", http.StatusServiceUnavailable: "UNAVAILABLE", http.StatusInternalServerError: "INTERNAL",
+	} {
+		if got := statusName(status); got != want {
+			t.Errorf("status %d = %s, want %s", status, got, want)
+		}
+	}
+}
