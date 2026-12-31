@@ -90,8 +90,11 @@ const run = {
   ],
 };
 
+const user = { issuer: "https://login.example.com", subject: "8d1f0c52", name: "alexandra.montgomery@example.com" };
+
 const childRun = {
   ...run,
+  user,
   metadata: { name: "run-2", namespace: "team-b" },
   agent: "researcher",
   startedAt: at(1960),
@@ -111,6 +114,7 @@ const approval = {
   spec: {
     agent: "triage",
     run: "run-1",
+    user,
     toolServer: "tickets",
     tool: "close_all",
     arguments: { queue: "billing", reason: "duplicate of INC-2214" },
@@ -384,7 +388,7 @@ test("fits the names that clusters use without cutting off columns", async ({ pa
   const modelCall = { ...denied, kind: "ModelCall", server: undefined, tool: undefined, approval: undefined, decision: { allowed: true }, provider: "shared-model-gateway", model: "example-org/general-purpose-large-instruct-2026-10" };
   const lists: Record<string, unknown[]> = {
     [`${RECORDS}/agentsummaries`]: [{ ...summary, metadata: { name: agentName, namespace: ns }, owner: "customer-operations-emea", workload: "Attached" }],
-    [`${RECORDS}/runs`]: [{ ...run, metadata: { name: runID, namespace: ns }, agent: agentName, steps: undefined, summary: { ...run.summary, inputTokens: 1_204_000, costMicros: 12_345_678 } }],
+    [`${RECORDS}/runs`]: [{ ...run, metadata: { name: runID, namespace: ns }, agent: agentName, user, steps: undefined, summary: { ...run.summary, inputTokens: 1_204_000, costMicros: 12_345_678 } }],
     [`${RECORDS}/steps`]: [
       { metadata: { name: "s1", namespace: ns }, step: denied },
       { metadata: { name: "s2", namespace: ns }, step: modelCall },

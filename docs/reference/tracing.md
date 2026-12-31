@@ -62,6 +62,11 @@ The run spans of runs that a call of another agent started carry
 `kap.run.depth`, `kap.run.parent.id`, `kap.run.parent.agent`, `kap.run.root.id`
 and `kap.run.root.agent`.
 
+The run spans of runs that [acted for a user](../concepts.md#acting-for-users) carry
+the user's subject as `user.id` and, if it is known, the name as `user.name`. If the
+tracing backend must not store personal data, remove these attributes in the
+OpenTelemetry Collector.
+
 A denied request has the span status `ERROR` with the reason as description,
 `error.type=kap.denied`, and the attributes `kap.decision.source`,
 `kap.decision.reason` and, where they apply, `kap.policy.name`,

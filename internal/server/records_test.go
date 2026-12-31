@@ -243,7 +243,7 @@ func TestRecordsTable(t *testing.T) {
 		t.Fatalf("table = %+v", table)
 	}
 	got := fmt.Sprint(table.Rows[0].Cells)
-	if got != "[run-1 triage Ended 2 1 120 $0.0015 10m 60m -]" {
+	if got != "[run-1 triage Ended 2 1 120 $0.0015 10m 60m - -]" {
 		t.Errorf("cells = %s", got)
 	}
 	var meta metav1.PartialObjectMetadata
@@ -373,10 +373,35 @@ func TestRecordsSelectRunsByOrigin(t *testing.T) {
 		t.Errorf("origin = %+v", run.Origin)
 	}
 	w = apiGet(mux, "alice", p+"/runs?fieldSelector=origin.parent.agent%3Dplanner", "Accept", "application/json;as=Table;v=v1;g=meta.k8s.io")
-	if cells := decode[metav1.Table](t, w).Rows[0].Cells; runs.query.Parent.Agent != "planner" || cells[len(cells)-1] != "team-c/planner" {
+	if cells := decode[metav1.Table](t, w).Rows[0].Cells; runs.query.Parent.Agent != "planner" || cells[len(cells)-2] != "team-c/planner" || cells[len(cells)-1] != "-" {
 		t.Errorf("query = %+v, cells = %v", runs.query, cells)
 	}
 	for _, selector := range []string{"agent=triage", "origin.root.run!=f1", "origin.root.run=", "origin.root.run=a,origin.root.run=b", "origin.depth=1", "bad"} {
+		if w := apiGet(mux, "alice", p+"/runs?fieldSelector="+url.QueryEscape(selector)); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d", selector, w.Code)
+		}
+	}
+}
+
+func TestRecordsSelectRunsByUser(t *testing.T) {
+	mux, _, runs, _ := newRecordsAPI(t)
+	user := event.User{Issuer: "https://login", Subject: "u-1", Name: "alice@example.com"}
+	runs.runs[0].User = &user
+	w := apiGet(mux, "alice", p+"/runs?fieldSelector="+url.QueryEscape("user=alice@example.com,user.issuer=https://login,user.subject=u-1"))
+	if want := (store.UserQuery{Any: "alice@example.com", Issuer: "https://login", Subject: "u-1"}); w.Code != http.StatusOK || runs.query.User != want {
+		t.Fatalf("status = %d, query = %+v", w.Code, runs.query.User)
+	}
+	if run := decode[recordsv1alpha1.RunList](t, w).Items[0]; run.User == nil || *run.User != user {
+		t.Errorf("user = %+v", run.User)
+	}
+	for name, want := range map[string]string{"alice@example.com": "alice@example.com", "": "u-1"} {
+		user.Name = name
+		w = apiGet(mux, "alice", p+"/runs", "Accept", "application/json;as=Table;v=v1;g=meta.k8s.io")
+		if cells := decode[metav1.Table](t, w).Rows[0].Cells; cells[len(cells)-1] != want {
+			t.Errorf("cells = %v, want the user %s", cells, want)
+		}
+	}
+	for _, selector := range []string{"user=", "user!=alice", "user.groups=ops"} {
 		if w := apiGet(mux, "alice", p+"/runs?fieldSelector="+url.QueryEscape(selector)); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status = %d", selector, w.Code)
 		}

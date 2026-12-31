@@ -52,6 +52,9 @@ const (
 	attrToolType         = "gen_ai.tool.type"
 	attrMCPMethod        = "mcp.method.name"
 
+	attrUserID   = "user.id"
+	attrUserName = "user.name"
+
 	attrRunID          = "kap.run.id"
 	attrStepID         = "kap.step.id"
 	attrAgentMode      = "kap.agent.mode"
@@ -213,6 +216,12 @@ func (c *converter) runSpan(st *event.Step, tc event.TraceContext, hasParent boo
 	}
 	if hasParent {
 		stub.Parent = spanContext(tid, tc.SpanID, true)
+	}
+	if u := st.User; u != nil {
+		stub.Attributes = append(stub.Attributes, attribute.String(attrUserID, u.Subject))
+		if u.Name != "" {
+			stub.Attributes = append(stub.Attributes, attribute.String(attrUserName, u.Name))
+		}
 	}
 	if o := st.Origin; o != nil {
 		stub.Attributes = append(stub.Attributes,

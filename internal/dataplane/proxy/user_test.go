@@ -434,8 +434,12 @@ func TestApprovalsOnBehalfOfUsers(t *testing.T) {
 	}
 	users.refused = map[string]error{"tickets": oidc.ErrUnavailable}
 	serve(agent, http.MethodPost, "/ask", "question", bearer("user:alice"))
-	if requests, used, _ := approvals.snapshot(); w.Code != http.StatusServiceUnavailable || len(requests) != 1 || len(used) != 0 {
-		t.Errorf("without a token: %d %s, %d requested, %d used", w.Code, w.Body, len(requests), len(used))
+	requests, used, _ := approvals.snapshot()
+	if w.Code != http.StatusServiceUnavailable || len(requests) != 1 || len(used) != 0 {
+		t.Fatalf("without a token: %d %s, %d requested, %d used", w.Code, w.Body, len(requests), len(used))
+	}
+	if u := requests[0].User; u == nil || *u != (event.User{Issuer: testIssuer, Subject: "alice", Name: "alice@example.com"}) {
+		t.Errorf("the reviewer sees the user %+v", u)
 	}
 	users.refused = nil
 	serve(agent, http.MethodPost, "/ask", "question", bearer("user:alice"))

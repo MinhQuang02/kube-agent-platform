@@ -203,6 +203,12 @@ function Overview({ summary, agent }: { summary: AgentSummary; agent: Agent | un
                 {spec.schedule.timeZone && <span className="text-muted"> ({spec.schedule.timeZone})</span>}
               </Field>
             )}
+            {spec?.users && (
+              <Field label="Users">
+                Authenticated by {spec.users.identityProvider}
+                <span className="text-muted">{spec.users.required ? " (required)" : " (requests without a user are accepted)"}</span>
+              </Field>
+            )}
             {spec?.runtime?.runtimeClassName && <Field label="Runtime class">{spec.runtime.runtimeClassName}</Field>}
             {agent?.status?.serviceAccountName && <Field label="Service account">{agent.status.serviceAccountName}</Field>}
             {spec?.quarantine && <Field label="Quarantine reason">{spec.quarantine.reason || "-"}</Field>}

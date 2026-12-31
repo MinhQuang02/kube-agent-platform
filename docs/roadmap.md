@@ -101,7 +101,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Tool calls on behalf of users with tokens exchanged at the identity provider (RFC 8693)
 - [x] Users carried along calls between agents
 - [x] Guardrails on the user and the user's groups
-- [ ] Users in recorded runs, approvals, `kubectl kap`, the console and traces
+- [x] Users in recorded runs, approvals, `kubectl kap`, the console and traces
 - [ ] End-to-end tests and an example
 - [ ] Release v0.6.0
 

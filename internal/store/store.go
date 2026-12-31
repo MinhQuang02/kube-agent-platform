@@ -82,6 +82,15 @@ type Run struct {
 	// Origin identifies the call of another agent that started the run, if one
 	// did.
 	Origin *event.Origin `json:"origin,omitempty"`
+	// User is the user that the run acted for, if it had one.
+	User *event.User `json:"user,omitempty"`
+}
+
+// UserQuery selects the runs of a user. Empty fields match all values.
+type UserQuery struct {
+	Issuer, Subject string
+	// Any matches the subject or the name of the user.
+	Any string
 }
 
 // RunQuery selects runs, most recently started first.
@@ -94,6 +103,8 @@ type RunQuery struct {
 	// Parent the runs that the calls of a run started. Empty fields match all
 	// values.
 	Root, Parent event.RunRef
+	// User selects the runs of a user.
+	User UserQuery
 	// Since excludes runs that started earlier.
 	Since time.Time
 	// Limit is the maximum number of runs; it defaults to 100.
@@ -420,7 +431,7 @@ INSERT INTO kap_inserted_steps SELECT * FROM inserted`
 // updateRunsSQL adds the inserted steps to the totals of their runs.
 const updateRunsSQL = `
 INSERT INTO kap_runs AS r (namespace, agent, run_id, mode, started_at, last_step_at, ended_at,
-    steps, model_calls, tool_calls, agent_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events, origin)
+    steps, model_calls, tool_calls, agent_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events, origin, run_user)
 SELECT namespace, agent, run_id,
     coalesce(max(data->>'mode'), ''),
     min(time),
@@ -436,7 +447,8 @@ SELECT namespace, agent, run_id,
     coalesce(sum((data->'usage'->>'outputTokens')::bigint), 0),
     coalesce(sum((data->'usage'->>'costMicros')::bigint), 0),
     count(*) FILTER (WHERE kind IN ` + runtimeKinds + `),
-    (array_agg(data->'origin') FILTER (WHERE data ? 'origin'))[1]
+    (array_agg(data->'origin') FILTER (WHERE data ? 'origin'))[1],
+    (array_agg(data->'user') FILTER (WHERE data ? 'user'))[1]
 FROM kap_inserted_steps
 WHERE run_id <> ''
 GROUP BY namespace, agent, run_id
@@ -456,7 +468,8 @@ ON CONFLICT (namespace, agent, run_id) DO UPDATE SET
     output_tokens  = r.output_tokens + EXCLUDED.output_tokens,
     cost_micros    = r.cost_micros + EXCLUDED.cost_micros,
     runtime_events = r.runtime_events + EXCLUDED.runtime_events,
-    origin         = coalesce(r.origin, EXCLUDED.origin)`
+    origin         = coalesce(r.origin, EXCLUDED.origin),
+    run_user       = coalesce(r.run_user, EXCLUDED.run_user)`
 
 // governedKinds and runtimeKinds are SQL lists of the kinds of governed
 // requests and of runtime events. Only governed requests count as the steps
@@ -467,13 +480,13 @@ const (
 )
 
 const runColumns = `namespace, agent, run_id, mode, started_at, last_step_at, ended_at,
-    steps, model_calls, tool_calls, agent_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events, origin`
+    steps, model_calls, tool_calls, agent_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events, origin, run_user`
 
 func scanRun(row pgx.CollectableRow) (Run, error) {
 	var r Run
 	err := row.Scan(&r.Namespace, &r.Agent, &r.ID, &r.Mode, &r.StartedAt, &r.LastStepAt, &r.EndedAt,
 		&r.Steps, &r.ModelCalls, &r.ToolCalls, &r.AgentCalls, &r.Egress, &r.Denials, &r.InputTokens, &r.OutputTokens, &r.CostMicros,
-		&r.RuntimeEvents, &r.Origin)
+		&r.RuntimeEvents, &r.Origin, &r.User)
 	return r, err
 }
 
@@ -516,6 +529,19 @@ func (s *Store) ListRuns(ctx context.Context, q RunQuery) (RunPage, error) {
 				args = append(args, f.value)
 				where = append(where, fmt.Sprintf("origin->'%s'->>'%s' = $%d", o.link, f.name, len(args)))
 			}
+		}
+	}
+	if q.User != (UserQuery{}) {
+		where = append(where, "run_user IS NOT NULL")
+	}
+	for _, f := range []struct{ condition, value string }{
+		{"run_user->>'issuer' = $%[1]d", q.User.Issuer},
+		{"run_user->>'subject' = $%[1]d", q.User.Subject},
+		{"(run_user->>'subject' = $%[1]d OR run_user->>'name' = $%[1]d)", q.User.Any},
+	} {
+		if f.value != "" {
+			args = append(args, f.value)
+			where = append(where, fmt.Sprintf(f.condition, len(args)))
 		}
 	}
 	if !q.Since.IsZero() {

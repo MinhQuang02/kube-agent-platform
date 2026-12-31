@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -612,5 +613,42 @@ func TestPrintDelegatedRun(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}
+	}
+}
+
+func TestRunsOfUsers(t *testing.T) {
+	api, kap := setup(t)
+	if code, _, errOut := kap("runs", "--user", "alice,ops=1"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if q := api.queries[0]; !strings.Contains(q, "fieldSelector="+url.QueryEscape(`user=alice\,ops\=1`)) {
+		t.Errorf("query = %s", q)
+	}
+
+	run := run1()
+	var out strings.Builder
+	printRunTable(&out, []recordsv1alpha1.Run{run}, false, started)
+	if strings.Contains(out.String(), "USER") {
+		t.Errorf("runs without users have a user column:\n%s", out.String())
+	}
+	run.User = &event.User{Issuer: "https://login", Subject: "u-1", Name: "alice\x1b[2J@example.com"}
+	out.Reset()
+	printRunTable(&out, []recordsv1alpha1.Run{run, run1()}, false, started)
+	printRun(&out, &run, started)
+	for _, want := range []string{"USER", "(u-1), https://login"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "\x1b") {
+		t.Errorf("the name of the user controls the terminal: %q", out.String())
+	}
+
+	ap := testApproval(recordsv1alpha1.ApprovalPending)
+	ap.Spec.User = &event.User{Issuer: "https://login", Subject: "u-1"}
+	out.Reset()
+	printApproval(&out, &ap, started)
+	if !strings.Contains(out.String(), "User:       u-1, https://login") {
+		t.Errorf("approval:\n%s", out.String())
 	}
 }

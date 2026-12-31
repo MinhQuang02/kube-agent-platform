@@ -76,8 +76,15 @@ export function useAgent(namespace: string, name: string) {
 export interface RunFilter {
   namespace?: string;
   agent?: string;
+  /** The subject or name of the user that the runs acted for. */
+  user?: string;
   since?: string;
   limit?: number;
+}
+
+/** Escapes a value for use in a field selector. */
+export function escapeSelectorValue(v: string): string {
+  return v.replace(/[\\,=]/g, "\\$&");
 }
 
 export function useRuns(f: RunFilter) {
@@ -90,6 +97,7 @@ export function useRuns(f: RunFilter) {
     queryFn: () =>
       kubeGet<List<Run>>(path, {
         labelSelector: f.agent && !f.namespace ? `kap.dev/agent=${f.agent}` : undefined,
+        fieldSelector: f.user ? `user=${escapeSelectorValue(f.user)}` : undefined,
         since: f.since,
         limit: f.limit ?? 200,
       }),

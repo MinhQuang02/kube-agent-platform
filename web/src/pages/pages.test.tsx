@@ -139,6 +139,35 @@ describe("run", () => {
   });
 });
 
+describe("users", () => {
+  const user = { issuer: "https://login", subject: "u-1", name: "alice@example.com" };
+
+  it("lists the runs of a user", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/runs`]: { metadata: {}, items: [{ ...run, user }, { ...run, metadata: { name: "run-2", namespace: "team-a" } }] },
+    });
+    renderApp("/runs?user=u-1");
+    expect(await screen.findByRole("link", { name: "alice@example.com" })).toHaveAttribute("href", "/runs?user=u-1");
+    const query = () => calls.filter((c) => c.path === `${RECORDS}/runs`).at(-1)?.query.get("fieldSelector");
+    expect(query()).toBe("user=u-1");
+    const input = screen.getByLabelText("User");
+    await userEvent.clear(input);
+    await waitFor(() => expect(query()).toBeNull());
+    await userEvent.type(input, "ops,a=b");
+    await waitFor(() => expect(query()).toBe("user=ops\\,a\\=b"));
+  });
+
+  it("names the user of a run", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agents/triage/runs/run-1`]: { ...run, user: { ...user, name: "ali\u202ece" } },
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: agent,
+    });
+    renderApp("/runs/team-a/triage/run-1");
+    expect(await screen.findByText(/on behalf of/)).toBeInTheDocument();
+    expect(screen.getByTitle("Hidden character")).toBeInTheDocument();
+  });
+});
+
 describe("delegation", () => {
   const front = { namespace: "team-a", agent: "front", run: "f1" };
   const delegated = {

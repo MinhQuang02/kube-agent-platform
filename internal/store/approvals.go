@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
 // MaxApprovalArguments bounds the size of the tool call arguments recorded
@@ -45,7 +46,9 @@ type Approval struct {
 	ID        string
 	Agent     string
 	Run       string
-	Pod       string
+	// User is the user that the run acts for, if it has one.
+	User *event.User
+	Pod  string
 	// ServiceAccount is the service account of the pod, which may not decide
 	// the approval.
 	ServiceAccount   string
@@ -70,6 +73,7 @@ type ApprovalRequest struct {
 	Namespace      string
 	Agent          string
 	Run            string
+	User           *event.User
 	Pod            string
 	ServiceAccount string
 	ToolServer     string
@@ -107,7 +111,7 @@ type ApprovalCount struct {
 }
 
 const approvalColumns = `namespace, id, agent, run_id, pod, service_account, tool_server, tool, arguments,
-	arguments_omitted, rules, timeout_ms, state, created_at, expires_at, decided_at, reviewer, reason, used_at`
+	arguments_omitted, rules, timeout_ms, state, created_at, expires_at, decided_at, reviewer, reason, used_at, run_user`
 
 // RequestApproval records a request for the approval of a tool call, or
 // returns the request of the same call that is still in effect: pending,
@@ -154,12 +158,12 @@ func (s *Store) RequestApproval(ctx context.Context, req ApprovalRequest) (a *Ap
 		}
 		for range 3 {
 			rows, err = tx.Query(ctx, `INSERT INTO kap_approvals (namespace, id, agent, run_id, pod, service_account,
-				tool_server, tool, arguments, arguments_omitted, rules, request_key, timeout_ms, state, created_at, expires_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'Pending', $14, $15)
+				tool_server, tool, arguments, arguments_omitted, rules, request_key, timeout_ms, state, created_at, expires_at, run_user)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'Pending', $14, $15, $16)
 				ON CONFLICT (namespace, id) DO NOTHING
 				RETURNING `+approvalColumns,
 				req.Namespace, newApprovalID(), req.Agent, req.Run, req.Pod, req.ServiceAccount, req.ToolServer, req.Tool,
-				nullJSON(stored), omitted, rules, key[:], req.Timeout.Milliseconds(), now, now.Add(req.Timeout))
+				nullJSON(stored), omitted, rules, key[:], req.Timeout.Milliseconds(), now, now.Add(req.Timeout), req.User)
 			if err != nil {
 				return err
 			}
@@ -429,7 +433,7 @@ func scanApproval(row pgx.CollectableRow) (Approval, error) {
 	var timeoutMS int64
 	var state string
 	err := row.Scan(&a.Namespace, &a.ID, &a.Agent, &a.Run, &a.Pod, &a.ServiceAccount, &a.ToolServer, &a.Tool, &args,
-		&a.ArgumentsOmitted, &rules, &timeoutMS, &state, &a.CreatedAt, &a.ExpiresAt, &a.DecidedAt, &a.Reviewer, &a.Reason, &a.UsedAt)
+		&a.ArgumentsOmitted, &rules, &timeoutMS, &state, &a.CreatedAt, &a.ExpiresAt, &a.DecidedAt, &a.Reviewer, &a.Reason, &a.UsedAt, &a.User)
 	if err != nil {
 		return a, err
 	}

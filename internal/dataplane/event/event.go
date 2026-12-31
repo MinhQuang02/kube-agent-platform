@@ -181,6 +181,14 @@ type User struct {
 	Name string `json:"name,omitempty"`
 }
 
+// DisplayName returns the name of the user, or the subject if it is not known.
+func (u *User) DisplayName() string {
+	if u.Name != "" {
+		return u.Name
+	}
+	return u.Subject
+}
+
 // Approval is the approval of a held tool call.
 type Approval struct {
 	// ID is the approval's name in the records API.

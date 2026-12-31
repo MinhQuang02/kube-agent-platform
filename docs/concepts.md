@@ -458,6 +458,10 @@ agent has `spec.users` with the same issuer: the token is exchanged for the firs
 its `audiences`. Policies can refer to the user and the user's groups in
 [conditions](reference/policy.md#conditions).
 
+Runs, steps and approvals record the user's issuer, subject and name, so that the
+console, `kubectl kap runs --user` and the [API](reference/api.md#list-runs) answer
+what agents did on behalf of a user.
+
 | Field | Meaning |
 |---|---|
 | `Agent.spec.users.header` | Header with the user's token. Defaults to `Authorization`, where credentials of other schemes than Bearer are left to the agent. |
