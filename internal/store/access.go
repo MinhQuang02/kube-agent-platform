@@ -39,7 +39,7 @@ type Access struct {
 // refused the use of, a model, tool, agent or host, and of those that executed a
 // program or accessed a file.
 const accessSteps = `(
-    SELECT namespace, agent, run_id, time, allowed,
+    SELECT namespace, agent, run_id, time, allowed, data ? 'fallback' AS fallback,
         CASE kind WHEN 'ModelCall' THEN 'Model' WHEN 'ToolCall' THEN 'Tool' WHEN 'AgentCall' THEN 'Agent' WHEN 'ProcessExec' THEN 'Program'
             WHEN 'FileAccess' THEN 'File' ELSE 'Host' END AS access_kind,
         CASE kind

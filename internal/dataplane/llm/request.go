@@ -55,6 +55,17 @@ func (r *Request) Billable() bool {
 	return false
 }
 
+// Generates reports whether the endpoint generates text. The model of such a call can
+// be replaced with another one, unlike that of an embedding, whose vectors are only
+// comparable with others of the same model.
+func (r *Request) Generates() bool {
+	switch r.Endpoint {
+	case EndpointChatCompletions, EndpointResponses, EndpointMessages:
+		return true
+	}
+	return false
+}
+
 // ClassifyEndpoint maps an HTTP method and an API path relative to the
 // provider's base URL to an endpoint.
 func ClassifyEndpoint(provider kapv1alpha1.ProviderType, method, path string) (Endpoint, error) {
@@ -134,6 +145,42 @@ func PrepareRequest(provider kapv1alpha1.ProviderType, endpoint Endpoint, body [
 	return req, body, nil
 }
 
+// ReplaceModel sets the model of a request body and preserves all other fields.
+func ReplaceModel(body []byte, model string) ([]byte, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, fmt.Errorf("invalid request body: %w", err)
+	}
+	encoded, err := json.Marshal(model)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := takeField(doc, "model"); err != nil {
+		return nil, err
+	}
+	doc["model"] = encoded
+	return json.Marshal(doc)
+}
+
+// takeField removes a field from an object and returns its value, or nil if the object
+// does not have it. Names are compared as strictjson does, so that no spelling of the
+// field remains that an upstream server could read instead of the one set later.
+func takeField(doc map[string]json.RawMessage, name string) (json.RawMessage, error) {
+	normalize := strings.NewReplacer("-", "", "_", "").Replace
+	var value json.RawMessage
+	for key, v := range doc {
+		if !strings.EqualFold(normalize(key), normalize(name)) {
+			continue
+		}
+		if value != nil {
+			return nil, fmt.Errorf("invalid request body: %s is set more than once", name)
+		}
+		value = v
+		delete(doc, key)
+	}
+	return value, nil
+}
+
 // enableStreamUsage sets stream_options.include_usage to true while preserving
 // all other fields of the request.
 func enableStreamUsage(body []byte) ([]byte, error) {
@@ -142,7 +189,11 @@ func enableStreamUsage(body []byte) ([]byte, error) {
 		return nil, fmt.Errorf("invalid request body: %w", err)
 	}
 	opts := map[string]json.RawMessage{}
-	if raw, ok := doc["stream_options"]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+	raw, err := takeField(doc, "stream_options")
+	if err != nil {
+		return nil, err
+	}
+	if raw != nil && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		if err := json.Unmarshal(raw, &opts); err != nil {
 			return nil, fmt.Errorf("invalid stream_options: %w", err)
 		}

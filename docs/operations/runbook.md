@@ -97,6 +97,8 @@ exhausted, model calls of its agents fail with `429` until the period ends.
    subject.
 2. Find the agents that spend most: `kubectl kap runs -n NAMESPACE --since 24h`.
 3. Raise the limit, or stop runaway runs; see `KapAgentRunLimitsExceeded`.
+4. To let agents continue on a cheaper model when a budget runs low, add a
+   [model fallback](../concepts.md#model-fallback).
 
 ### KapAgentRunLimitsExceeded
 
@@ -278,6 +280,7 @@ of the `kap-identity-jwks` ConfigMap; publish it again after each rotation.
 | A governed pod stays not ready | Its sidecar has no configuration: check the server and `kubectl -n NAMESPACE logs POD -c kap-sidecar`. |
 | The agent's model calls fail with `403` and the error code `kap_denied` | The model is not granted or a guardrail denies it; `kubectl kap steps --denied` shows the reason. |
 | The agent's model calls fail with `429` | An enforced budget is exhausted, or the server cannot be reached to verify it. |
+| The agent's answers come from another model than it requests | A budget's [model fallback](../concepts.md#model-fallback) is active; `kubectl kap runs show` names the budget. |
 | An egress connection is refused | The host is not in `spec.egress.allowedHosts`, or a guardrail denies it. |
 | Every model or tool call is a run of its own | Requests reach the agent without passing the sidecar's inbound listener, for example through `kubectl port-forward`. |
 | A task stays `Pending` with the reason `SandboxClaimed` | No sandbox is bound to it yet, or its pod does not start: `kubectl -n NAMESPACE describe sandboxclaim TASK`. |

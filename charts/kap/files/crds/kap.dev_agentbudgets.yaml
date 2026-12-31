@@ -140,6 +140,61 @@ spec:
                 x-kubernetes-validations:
                 - message: at least one of cost or tokens must be set
                   rule: has(self.cost) || has(self.tokens)
+              modelFallback:
+                description: |-
+                  ModelFallback replaces models with others, usually cheaper ones, once usage
+                  comes close to the limit.
+                properties:
+                  atPercent:
+                    default: 80
+                    description: |-
+                      AtPercent is the percentage of the limit from which on models are replaced
+                      until the period ends.
+                    format: int32
+                    maximum: 100
+                    minimum: 1
+                    type: integer
+                  models:
+                    description: |-
+                      Models lists the replacements. The first one that matches the requested model
+                      applies.
+                    items:
+                      description: ModelReplacement replaces models of a provider
+                        with another model of the provider.
+                      properties:
+                        provider:
+                          description: Provider is the name of a ModelProvider in
+                            the budget's namespace.
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                        replace:
+                          description: |-
+                            Replace lists the names of the models to replace. Glob patterns such as
+                            "gpt-5*" are supported. When empty, all other models of the provider are
+                            replaced.
+                          items:
+                            maxLength: 256
+                            minLength: 1
+                            type: string
+                          maxItems: 64
+                          type: array
+                        with:
+                          description: With is the model that is called instead. Agents
+                            need a grant for it.
+                          maxLength: 256
+                          minLength: 1
+                          type: string
+                      required:
+                      - provider
+                      - with
+                      type: object
+                    maxItems: 32
+                    minItems: 1
+                    type: array
+                required:
+                - models
+                type: object
               onExhausted:
                 default: Block
                 description: OnExhausted is the action taken when the limit is reached.

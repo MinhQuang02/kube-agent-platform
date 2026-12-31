@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/match"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 )
 
@@ -46,6 +48,13 @@ type Grant struct {
 	AllocatedCostMicros *int64    `json:"allocatedCostMicros,omitempty"`
 	AllocatedTokens     *int64    `json:"allocatedTokens,omitempty"`
 	ExpiresAt           time.Time `json:"expiresAt"`
+	// Usage is the consumption of all pods that share the limit in the period,
+	// including what the claim reported.
+	Usage Amount `json:"usage,omitzero"`
+	// LimitCostMicros and LimitTokens are the limits of the budget; nil if a
+	// dimension has no limit.
+	LimitCostMicros *int64 `json:"limitCostMicros,omitempty"`
+	LimitTokens     *int64 `json:"limitTokens,omitempty"`
 	// Exhausted reports that no further amount can be allocated.
 	Exhausted bool `json:"exhausted,omitempty"`
 	// Error explains why the claim could not be served.
@@ -63,6 +72,18 @@ type Budget struct {
 	// Enforce blocks model calls when the budget is exhausted; otherwise the
 	// budget only tracks usage.
 	Enforce bool
+	// Fallback replaces models once usage comes close to the limit.
+	Fallback *kapv1alpha1.ModelFallback
+}
+
+// replacement returns the model that the budget's fallback names for a model.
+func (b *Budget) replacement(provider, model string) string {
+	for _, r := range b.Fallback.Models {
+		if r.Provider == provider && (len(r.Replace) == 0 || match.AnyGlob(r.Replace, model)) {
+			return r.With
+		}
+	}
+	return model
 }
 
 const (
@@ -86,6 +107,9 @@ type state struct {
 	reported               Amount
 	allocCost, allocTokens *int64
 	lastGrant              Amount
+	// usage is the consumption of all pods at the last grant.
+	usage                  Amount
+	limitCost, limitTokens *int64
 	expires                time.Time
 	exhausted              bool
 	checked                time.Time
@@ -107,6 +131,24 @@ func (s *state) available(now time.Time) bool {
 		return false
 	}
 	return true
+}
+
+// fallbackActive reports whether usage has reached the percentage of the limit from
+// which on models are replaced. It counts what the pod consumed since the last grant,
+// and what other pods had reported by then.
+func (s *state) fallbackActive(now time.Time) bool {
+	if s.budget.Fallback == nil || !now.Before(s.periodEnd) {
+		return false
+	}
+	percent := s.budget.Fallback.AtPercent
+	if percent == 0 {
+		percent = kapv1alpha1.DefaultFallbackPercent
+	}
+	reached := func(limit *int64, used int64) bool {
+		return limit != nil && float64(used)*100 >= float64(*limit)*float64(percent)
+	}
+	return reached(s.limitCost, s.usage.CostMicros+s.consumed.CostMicros-s.reported.CostMicros) ||
+		reached(s.limitTokens, s.usage.Tokens+s.consumed.Tokens-s.reported.Tokens)
 }
 
 func (s *state) needsRenewal(now time.Time) bool {
@@ -220,6 +262,30 @@ func (m *Manager) Admit(ctx context.Context) *Denial {
 		}
 	}
 	return nil
+}
+
+// Fallback returns the model to call instead of a requested one, and the budget that
+// replaces it. The budget is empty if the model is not replaced. If several budgets
+// replace models, each applies once to the result of the others.
+func (m *Manager) Fallback(provider, model string) (replacement, budget string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	applied := map[string]bool{}
+	for changed := true; changed; {
+		changed = false
+		for _, name := range m.order {
+			st := m.budgets[name]
+			if applied[name] || !st.fallbackActive(now) {
+				continue
+			}
+			if next := st.budget.replacement(provider, model); next != model {
+				model, budget = next, name
+				applied[name], changed = true, true
+			}
+		}
+	}
+	return model, budget
 }
 
 // Record adds the usage of a completed model call to every budget.
@@ -367,6 +433,7 @@ func (m *Manager) apply(claims []Claim, grants []Grant, err error) {
 		if g.AllocatedTokens != nil {
 			st.lastGrant.Tokens = *g.AllocatedTokens - c.Consumed.Tokens
 		}
+		st.usage, st.limitCost, st.limitTokens = g.Usage, g.LimitCostMicros, g.LimitTokens
 		st.expires = g.ExpiresAt
 		st.exhausted = g.Exhausted
 	}
@@ -395,9 +462,11 @@ func (m *Manager) release() {
 
 // Status describes the lease of a budget.
 type Status struct {
-	Budget    string    `json:"budget"`
-	Enforced  bool      `json:"enforced"`
-	Consumed  Amount    `json:"consumed"`
+	Budget   string `json:"budget"`
+	Enforced bool   `json:"enforced"`
+	Consumed Amount `json:"consumed"`
+	// Fallback reports that the budget replaces models.
+	Fallback  bool      `json:"fallback,omitempty"`
 	Exhausted bool      `json:"exhausted,omitempty"`
 	Expires   time.Time `json:"expires,omitzero"`
 	Error     string    `json:"error,omitempty"`
@@ -407,11 +476,12 @@ type Status struct {
 func (m *Manager) Status() []Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	now := m.now()
 	out := make([]Status, 0, len(m.order))
 	for _, name := range m.order {
 		st := m.budgets[name]
 		out = append(out, Status{Budget: name, Enforced: st.budget.Enforce, Consumed: st.consumed,
-			Exhausted: st.exhausted, Expires: st.expires, Error: st.err})
+			Fallback: st.fallbackActive(now), Exhausted: st.exhausted, Expires: st.expires, Error: st.err})
 	}
 	return out
 }

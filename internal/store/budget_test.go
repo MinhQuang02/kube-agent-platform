@@ -241,3 +241,16 @@ func TestBudgetAlerts(t *testing.T) {
 		t.Errorf("usage = %+v", usage)
 	}
 }
+
+func TestLeaseReportsUsageOfAllPods(t *testing.T) {
+	now := base
+	s := testStore(t, func() time.Time { return now })
+	ctx := context.Background()
+	if _, err := s.Lease(ctx, leaseReq("pod-a", 300)); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.Lease(ctx, leaseReq("pod-b", 40))
+	if err != nil || res.UsedCost != 340 {
+		t.Errorf("lease = %+v, %v", res, err)
+	}
+}

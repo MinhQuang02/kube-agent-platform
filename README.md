@@ -85,7 +85,7 @@ flowchart LR
 | Agents that act for their users: users' tokens verified by the sidecar, runs that belong to one user, tool servers and other agents called with exchanged tokens of the user (RFC 8693) that the agent never sees, guardrails on the user's groups, and records of who an agent acted for | Available |
 | Governed calls between agents over the Agent2Agent (A2A) protocol: grants and admission by both sides, verified caller identity, guardrails on messages, bounded delegation depth, and run trees across agents and namespaces | Available |
 | Egress authorization by host name, without TLS interception | Available |
-| Daily, weekly and monthly budgets per team or agent, enforced with leases | Available |
+| Daily, weekly and monthly budgets per team or agent, enforced with leases, with a fallback to cheaper models when a budget runs low | Available |
 | Prometheus metrics, alerting rules and Grafana dashboards for the fleet, each agent and the platform | Available |
 | Service level objectives per agent, with generated burn rate alerts | Available |
 | Flight recorder: every run and step recorded in PostgreSQL, readable with `kubectl get runs.records.kap.dev` and `kubectl get steps.records.kap.dev` through an aggregated API | Available |

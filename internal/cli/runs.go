@@ -378,6 +378,9 @@ func stepDetails(st *event.Step) string {
 	if !st.Decision.Allowed && st.Decision.Reason != "" {
 		parts = append(parts, st.Decision.Reason)
 	}
+	if f := st.Fallback; f != nil {
+		parts = append(parts, fmt.Sprintf("%s requested, replaced by budget %s", f.RequestedModel, f.Budget))
+	}
 	if u := st.Usage; u != nil {
 		parts = append(parts, fmt.Sprintf("%d/%d tokens", u.InputTokens, u.OutputTokens), dollars(u.CostMicros))
 	}

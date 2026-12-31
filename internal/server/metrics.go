@@ -23,6 +23,7 @@ type Metrics struct {
 	runSteps     *prometheus.HistogramVec
 	eventsLatest *prometheus.GaugeVec
 	runtime      *prometheus.CounterVec
+	fallbacks    *prometheus.CounterVec
 }
 
 // NewMetrics creates the metrics and registers them.
@@ -51,6 +52,10 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name: "kap_model_cost_dollars_total",
 			Help: "Cost of model calls in US dollars by provider and model.",
 		}, with("provider", "model")),
+		fallbacks: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "kap_model_fallbacks_total",
+			Help: "Model calls for which a budget replaced the requested model.",
+		}, with("provider", "requested_model", "budget")),
 		toolErrors: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "kap_tool_call_errors_total",
 			Help: "Tool calls whose result reported an error.",
@@ -82,7 +87,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Help: "Runtime events observed in the containers of agents by kind.",
 		}, with("kind")),
 	}
-	reg.MustRegister(m.steps, m.denials, m.duration, m.tokens, m.cost, m.toolErrors, m.stepErrors, m.runs, m.runCost,
+	reg.MustRegister(m.steps, m.denials, m.duration, m.tokens, m.cost, m.fallbacks, m.toolErrors, m.stepErrors, m.runs, m.runCost,
 		m.runSteps, m.eventsLatest, m.runtime)
 	return m
 }
@@ -136,6 +141,9 @@ func (m *Metrics) Record(_ context.Context, steps []event.Step) error {
 				}
 			}
 			m.cost.WithLabelValues(ns, agent, s.Provider, s.Model).Add(float64(u.CostMicros) / 1e6)
+		}
+		if f := s.Fallback; f != nil && s.Decision.Allowed {
+			m.fallbacks.WithLabelValues(ns, agent, s.Provider, f.RequestedModel, f.Budget).Inc()
 		}
 		if s.Kind == event.KindToolCall && s.ToolResultErr {
 			m.toolErrors.WithLabelValues(ns, agent, s.Server, s.Tool).Inc()

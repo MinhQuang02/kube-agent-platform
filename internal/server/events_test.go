@@ -167,7 +167,8 @@ func TestMetrics(t *testing.T) {
 		{
 			Time: now, Kind: event.KindModelCall, Namespace: "team-a", Agent: "triage", Provider: "openai", Model: "gpt",
 			Decision: event.Decision{Allowed: true}, DurationMS: 500,
-			Usage: &event.Usage{InputTokens: 10, OutputTokens: 5, CostMicros: 500},
+			Usage:    &event.Usage{InputTokens: 10, OutputTokens: 5, CostMicros: 500},
+			Fallback: &event.Fallback{RequestedModel: "gpt-large", Budget: "team"},
 		},
 		{
 			Kind: event.KindToolCall, Namespace: "team-a", Agent: "triage", Server: "tickets", Tool: "close",
@@ -221,6 +222,7 @@ func TestMetrics(t *testing.T) {
 		{m.tokens, []string{"team-a", "triage", "openai", "gpt", "cached_input"}, 20},
 		{m.tokens, []string{"team-a", "triage", "openai", "gpt", "output"}, 55},
 		{m.cost, []string{"team-a", "triage", "openai", "gpt"}, 0.003},
+		{m.fallbacks, []string{"team-a", "triage", "openai", "gpt-large", "team"}, 1},
 		{m.toolErrors, []string{"team-a", "triage", "tickets", "get"}, 1},
 		{m.runs, []string{"team-a", "triage"}, 1},
 		{m.stepErrors, []string{"team-a", "triage", "ModelCall"}, 1},

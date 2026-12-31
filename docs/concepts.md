@@ -685,6 +685,48 @@ database; without one, enforced budgets deny model calls. A budget can be
 exceeded by the cost of the calls in flight when it runs out. See
 [ADR 0008](adr/0008-budget-ledger-with-leases.md).
 
+### Model fallback
+
+A budget can slow spending down before it stops it: with `modelFallback`, agents
+continue on cheaper models once usage reaches a percentage of the limit, 80 by default.
+
+```yaml
+spec:
+  period: Daily
+  limit:
+    cost: "25.00"
+  modelFallback:
+    atPercent: 80
+    models:
+      - provider: openai
+        replace: ["gpt-5", "gpt-5.1*"]
+        with: gpt-5-mini
+```
+
+- **The sidecar replaces the model in the request.** The agent needs no change; the
+  response names the model that was called. Requests keep their other parameters, so
+  choose a replacement that accepts them.
+- **The first entry of the provider that matches the requested model applies.** Without
+  `replace`, an entry applies to all other models of the provider.
+- **Embeddings are never replaced**, because vectors of different models cannot be
+  compared.
+- **A fallback does not extend what an agent may call.** The agent needs a grant for the
+  requested model and for the replacement, and policies apply to both. A call whose
+  replacement is not allowed is denied. The budget reports a replacement that agents are
+  not granted, or that has no pricing although the budget limits the cost, as
+  `Ready=False` with the reason `ReplacementUnavailable`, before the fallback starts.
+- **The limit stays in force.** With `onExhausted: Block`, calls to the cheaper model are
+  blocked as well when the limit is reached. To let agents continue on the cheaper model
+  instead, combine `atPercent: 100` with `onExhausted: Alert`.
+- **Several budgets** can apply to an agent. Each replaces a model at most once, and can
+  replace the model that another budget chose.
+
+The condition `FallbackActive` and an Event tell when a budget replaces models. Steps
+record the requested model and the budget; their cost is that of the model that was
+called. Usage of other pods is taken into account with a delay of up to a minute and a
+half, the interval in which sidecars renew their leases. See
+[ADR 0026](adr/0026-model-fallback.md).
+
 ## Tasks
 
 An **AgentTask** is a unit of work for a Task agent. The agent reads its `spec.input`

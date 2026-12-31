@@ -257,6 +257,12 @@ allocation. The server reports usage, exhaustion and threshold alerts in the
 AgentBudget's status and Events. See
 [ADR 0008](adr/0008-budget-ledger-with-leases.md).
 
+With each lease the server reports the usage of all pods and the limit. If the budget
+has a model fallback, the sidecar adds what it consumed since, and replaces the model of
+a call once the sum reaches the configured percentage of the limit. The replacement is
+authorized like a model that the agent requested. See
+[ADR 0026](adr/0026-model-fallback.md).
+
 ## Observability
 
 Sidecars emit a structured event for every step: model calls with token usage

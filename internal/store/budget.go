@@ -45,6 +45,9 @@ type LeaseResult struct {
 	AllocatedCost   *int64
 	AllocatedTokens *int64
 	ExpiresAt       time.Time
+	// UsedCost and UsedTokens are the consumption of all pods in the period.
+	UsedCost   int64
+	UsedTokens int64
 	// Exhausted reports that nothing more can be allocated.
 	Exhausted bool
 }
@@ -105,6 +108,8 @@ func (s *Store) Lease(ctx context.Context, req LeaseRequest) (LeaseResult, error
 		).Scan(&spentCost, &spentTokens, &heldCost, &heldTokens); err != nil {
 			return err
 		}
+
+		res.UsedCost, res.UsedTokens = spentCost, spentTokens
 
 		allocCost, allocTokens := holderCost, holderTokens
 		expires := now

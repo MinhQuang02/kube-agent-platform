@@ -322,3 +322,12 @@ func TestConvertAgentCall(t *testing.T) {
 		t.Errorf("failed task = %v", spans[2].Status())
 	}
 }
+
+func TestConvertFallback(t *testing.T) {
+	spans := newConverter().convert([]event.Step{{ID: "m1", Kind: event.KindModelCall, Namespace: "team-a", Agent: "triage", RunID: "run-2", Time: t0,
+		Provider: "openai", Model: "gpt-5-mini", Fallback: &event.Fallback{RequestedModel: "gpt-5", Budget: "team"}, Decision: event.Decision{Allowed: true}}})
+	a := attrs(spans[0])
+	if a[attrRequestModel].AsString() != "gpt-5-mini" || a["kap.model.requested"].AsString() != "gpt-5" || a["kap.model.fallback_budget"].AsString() != "team" {
+		t.Errorf("attributes = %v", a)
+	}
+}

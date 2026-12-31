@@ -62,6 +62,8 @@ const (
 	attrToolServer     = "kap.tool_server.name"
 	attrCost           = "kap.cost.usd"
 	attrStream         = "kap.model.stream"
+	attrRequestedModel = "kap.model.requested"
+	attrFallbackBudget = "kap.model.fallback_budget"
 	attrAllowed        = "kap.decision.allowed"
 	attrDecisionSource = "kap.decision.source"
 	attrDecisionReason = "kap.decision.reason"
@@ -283,6 +285,12 @@ func (c *converter) stepSpan(st *event.Step, tc event.TraceContext, hasParent bo
 		)
 		if st.Model != "" {
 			stub.Attributes = append(stub.Attributes, attribute.String(attrRequestModel, st.Model))
+		}
+		if f := st.Fallback; f != nil {
+			stub.Attributes = append(stub.Attributes,
+				attribute.String(attrRequestedModel, f.RequestedModel),
+				attribute.String(attrFallbackBudget, f.Budget),
+			)
 		}
 		if st.Stream {
 			stub.Attributes = append(stub.Attributes, attribute.Bool(attrStream, true))

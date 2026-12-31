@@ -50,6 +50,12 @@ describe("deniedBy", () => {
 });
 
 describe("stepDetails", () => {
+  it("names the requested model of a call that a budget changed", () => {
+    expect(stepDetails(step({ model: "gpt-5-mini", fallback: { requestedModel: "gpt-5", budget: "team" }, statusCode: 200 }))).toBe(
+      "gpt-5 requested, replaced by budget team, HTTP 200",
+    );
+  });
+
   it("summarizes usage, status and denial reasons", () => {
     expect(
       stepDetails(

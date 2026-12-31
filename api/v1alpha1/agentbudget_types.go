@@ -48,7 +48,21 @@ const (
 const (
 	// ConditionExhausted indicates that usage reached the budget limit in the current period.
 	ConditionExhausted = "Exhausted"
+
+	// ConditionFallbackActive indicates that usage reached the percentage from which on
+	// models are replaced in the current period.
+	ConditionFallbackActive = "FallbackActive"
 )
+
+// AgentBudget condition reasons.
+const (
+	// ReasonReplacementUnavailable means that a replacement model of the budget
+	// cannot be used, or that its cost is not known.
+	ReasonReplacementUnavailable = "ReplacementUnavailable"
+)
+
+// DefaultFallbackPercent is the default of ModelFallback.AtPercent.
+const DefaultFallbackPercent = 80
 
 // AgentBudgetSpec limits model spending of selected agents over a period.
 type AgentBudgetSpec struct {
@@ -81,6 +95,51 @@ type AgentBudgetSpec struct {
 	// +kubebuilder:default=Block
 	// +optional
 	OnExhausted ExhaustionAction `json:"onExhausted,omitempty"`
+
+	// ModelFallback replaces models with others, usually cheaper ones, once usage
+	// comes close to the limit.
+	// +optional
+	ModelFallback *ModelFallback `json:"modelFallback,omitempty"`
+}
+
+// ModelFallback replaces the models of calls that generate text. Embedding models
+// are never replaced.
+type ModelFallback struct {
+	// AtPercent is the percentage of the limit from which on models are replaced
+	// until the period ends.
+	// +kubebuilder:default=80
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	// +optional
+	AtPercent int32 `json:"atPercent,omitempty"`
+
+	// Models lists the replacements. The first one that matches the requested model
+	// applies.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=32
+	Models []ModelReplacement `json:"models"`
+}
+
+// ModelReplacement replaces models of a provider with another model of the provider.
+type ModelReplacement struct {
+	// Provider is the name of a ModelProvider in the budget's namespace.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Provider string `json:"provider"`
+
+	// Replace lists the names of the models to replace. Glob patterns such as
+	// "gpt-5*" are supported. When empty, all other models of the provider are
+	// replaced.
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=256
+	// +optional
+	Replace []string `json:"replace,omitempty"`
+
+	// With is the model that is called instead. Agents need a grant for it.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	With string `json:"with"`
 }
 
 // BudgetLimit is a usage limit. At least one field must be set.

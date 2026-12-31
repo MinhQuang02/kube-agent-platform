@@ -28,6 +28,90 @@ done
 echo
 `
 
+// fallbackScript calls a model seven times and prints the models that answered, or the
+// error.
+const fallbackScript = `
+for i in 1 2 3 4 5 6 7; do
+  curl -sS -X POST "$OPENAI_BASE_URL/chat/completions" -H 'Content-Type: application/json' \
+    -d '{"model":"mock-large","messages":[{"role":"user","content":"hi"}]}' |
+    grep -oE '"model":"[^"]*"|kap_budget_exhausted' | head -1 | tr '\n' ' '
+done
+echo
+`
+
+// TestModelFallback requires the server to be connected to a database.
+func TestModelFallback(t *testing.T) {
+	ns := namespace(t)
+	ctx := context.Background()
+	baseURL := deployMockLLM(t, ns)
+	price := &kapv1alpha1.ModelPricing{InputPerMillionTokens: "1", OutputPerMillionTokens: "1"}
+	budget := &kapv1alpha1.AgentBudget{
+		ObjectMeta: metav1.ObjectMeta{Name: "team", Namespace: ns},
+		Spec: kapv1alpha1.AgentBudgetSpec{
+			// Every completion uses 17 tokens: the third call reaches 40 percent, and the
+			// sixth the limit.
+			Period: kapv1alpha1.BudgetPeriodDaily, Limit: kapv1alpha1.BudgetLimit{Tokens: ptr.To[int64](100)},
+			ModelFallback: &kapv1alpha1.ModelFallback{AtPercent: 40, Models: []kapv1alpha1.ModelReplacement{{Provider: "mock", With: "mock-small"}}},
+		},
+	}
+	for _, obj := range []client.Object{
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "mock-llm", Namespace: ns}, StringData: map[string]string{"api-key": providerKey}},
+		&kapv1alpha1.ModelProvider{
+			ObjectMeta: metav1.ObjectMeta{Name: "mock", Namespace: ns},
+			Spec: kapv1alpha1.ModelProviderSpec{
+				Type: kapv1alpha1.ProviderTypeOpenAI, BaseURL: baseURL,
+				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
+				Models:         []kapv1alpha1.ModelDefinition{{Name: "mock-large", Pricing: price}, {Name: "mock-small", Pricing: price}},
+			},
+		},
+		budget,
+		&kapv1alpha1.Agent{
+			ObjectMeta: metav1.ObjectMeta{Name: "spender", Namespace: ns},
+			Spec: kapv1alpha1.AgentSpec{
+				Mode:   kapv1alpha1.AgentModeTask,
+				Models: []kapv1alpha1.ModelAccess{{Provider: "mock", Allow: []string{"mock-*"}}},
+				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+					Spec: corev1.PodSpec{Containers: []corev1.Container{container(curlImage, "sh", "-c", fallbackScript)}},
+				}},
+			},
+		},
+	} {
+		if err := c.Create(ctx, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	task := waitForPhase(t, startTask(t, ns, "spend", "spender", ""), kapv1alpha1.AgentTaskSucceeded)
+	logs, err := podLogs(ctx, ns, task.Status.PodName, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	large, small := `"model":"mock-large"`, `"model":"mock-small"`
+	if want := strings.Join([]string{large, large, large, small, small, small, "kap_budget_exhausted"}, " "); strings.TrimSpace(logs) != want {
+		sidecar, _ := podLogs(ctx, ns, task.Status.PodName, "kap-sidecar")
+		t.Fatalf("models = %s\nwant %s\nsidecar logs:\n%s", logs, want, sidecar)
+	}
+
+	eventually(t, "budget status to report the fallback", func(ctx context.Context) error {
+		if err := c.Get(ctx, client.ObjectKeyFromObject(budget), budget); err != nil {
+			return err
+		}
+		if !meta.IsStatusConditionTrue(budget.Status.Conditions, kapv1alpha1.ConditionFallbackActive) || !meta.IsStatusConditionTrue(budget.Status.Conditions, "Ready") {
+			return fmt.Errorf("conditions = %+v", budget.Status.Conditions)
+		}
+		return nil
+	})
+	replaced := 0
+	for _, step := range recordedSteps(t, ns, task.Status.RunID, 7) {
+		if f := step.Fallback; f != nil && f.RequestedModel == "mock-large" && f.Budget == "team" && step.Model == "mock-small" {
+			replaced++
+		}
+	}
+	if replaced != 3 {
+		t.Errorf("%d steps record the fallback, want 3", replaced)
+	}
+}
+
 // TestBudget requires the server to be connected to a database.
 func TestBudget(t *testing.T) {
 	ns := namespace(t)

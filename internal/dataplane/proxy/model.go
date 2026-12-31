@@ -6,12 +6,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httputil"
+	"slices"
 	"strings"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/llm"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/run"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
@@ -77,11 +79,7 @@ func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request) {
 		}
 		step.Decision = event.Decision{Allowed: true}
 	} else {
-		d := policy.Authorize(s.Capabilities, s.Policies, policy.Input{
-			Agent:   s.Agent,
-			Run:     p.runState(rn),
-			Request: policy.Request{Operation: kapv1alpha1.OperationModelCall, Provider: prov.Name, Model: req.Model},
-		})
+		d := p.authorizeModel(s, rn, prov.Name, req.Model)
 		if !d.Allowed {
 			deny(llm.ErrorDenied, event.FromPolicy(d))
 			return
@@ -96,6 +94,29 @@ func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request) {
 		if d, denied := p.admitBudgets(r.Context(), s); denied {
 			deny(llm.ErrorBudgetExhausted, d)
 			return
+		}
+	}
+	if p.budgets != nil && req.Generates() {
+		if model, budget := p.budgets.Fallback(prov.Name, req.Model); budget != "" {
+			step.Model, step.Fallback = model, &event.Fallback{RequestedModel: req.Model, Budget: budget}
+			// The agent needs the permission to call both models: a budget does not
+			// extend what the agent may call.
+			d := p.authorizeModel(s, rn, prov.Name, model)
+			if !d.Allowed {
+				d.Reason = fmt.Sprintf("budget %q replaces the model %q with %q: %s", budget, req.Model, model, d.Reason)
+				deny(llm.ErrorDenied, event.FromPolicy(d))
+				return
+			}
+			for _, m := range d.Matches {
+				if !slices.Contains(step.Decision.Matches, m) {
+					step.Decision.Matches = append(step.Decision.Matches, m)
+				}
+			}
+			if body, err = llm.ReplaceModel(body, model); err != nil {
+				deny(llm.ErrorBadRequest, event.Decision{Reason: err.Error()})
+				return
+			}
+			req.Model = model
 		}
 	}
 
@@ -148,6 +169,14 @@ func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p.emit(step, start)
+}
+
+func (p *Proxy) authorizeModel(s *config.Snapshot, rn *run.Run, provider, model string) policy.Decision {
+	return policy.Authorize(s.Capabilities, s.Policies, policy.Input{
+		Agent:   s.Agent,
+		Run:     p.runState(rn),
+		Request: policy.Request{Operation: kapv1alpha1.OperationModelCall, Provider: provider, Model: model},
+	})
 }
 
 func setProviderCredential(h http.Header, prov *config.Provider) {

@@ -69,6 +69,10 @@ the user's subject as `user.id` and, if it is known, the name as `user.name`. If
 tracing backend must not store personal data, remove these attributes in the
 OpenTelemetry Collector.
 
+Model calls whose model a [budget replaced](../concepts.md#model-fallback) carry the
+requested model as `kap.model.requested` and the budget as `kap.model.fallback_budget`;
+`gen_ai.request.model` is the model that was called.
+
 A denied request has the span status `ERROR` with the reason as description,
 `error.type=kap.denied`, and the attributes `kap.decision.source`,
 `kap.decision.reason` and, where they apply, `kap.policy.name`,

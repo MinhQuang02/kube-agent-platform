@@ -112,7 +112,7 @@ func postLeases(h http.Handler, token string, claims ...budget.Claim) (*httptest
 
 func TestLeasesHandlerGrants(t *testing.T) {
 	alloc := int64(500000)
-	ledger := &fakeLedger{result: store.LeaseResult{AllocatedCost: &alloc, ExpiresAt: leaseNow.Add(LeaseTTL)}}
+	ledger := &fakeLedger{result: store.LeaseResult{AllocatedCost: &alloc, ExpiresAt: leaseNow.Add(LeaseTTL), UsedCost: 8000000, UsedTokens: 300}}
 	h := newLeasesHandler(t, ledger)
 
 	w, grants := postLeases(h, "agent",
@@ -127,6 +127,9 @@ func TestLeasesHandlerGrants(t *testing.T) {
 	if g := grants[0]; g.Error != "" || *g.AllocatedCostMicros != alloc || !g.PeriodStart.Equal(time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)) ||
 		!g.PeriodEnd.Equal(time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("shared budget grant = %+v", g)
+	}
+	if g := grants[0]; g.Usage != (budget.Amount{CostMicros: 8000000, Tokens: 300}) || *g.LimitCostMicros != 10000000 || *g.LimitTokens != 1000000 {
+		t.Errorf("usage and limits of the grant = %+v", g)
 	}
 	if grants[2].Error != "the budget does not apply to the agent" || grants[3].Error != "budget not found" {
 		t.Errorf("errors = %q, %q", grants[2].Error, grants[3].Error)
@@ -214,7 +217,7 @@ func TestBudgetStatus(t *testing.T) {
 	if ab.Status.Usage.Cost != "8.50" || ab.Status.Usage.Tokens != 1200 || !ab.Status.PeriodStart.Time.Equal(time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("status = %+v", ab.Status)
 	}
-	if cond := meta.FindStatusCondition(ab.Status.Conditions, ConditionExhausted); cond == nil || cond.Status != metav1.ConditionFalse {
+	if cond := meta.FindStatusCondition(ab.Status.Conditions, kapv1alpha1.ConditionExhausted); cond == nil || cond.Status != metav1.ConditionFalse {
 		t.Errorf("exhausted condition = %+v", cond)
 	}
 	// Usage of 85% of the team budget crosses its 80% threshold; the lower
@@ -238,7 +241,7 @@ func TestBudgetStatus(t *testing.T) {
 	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "per-agent"}, ab); err != nil {
 		t.Fatal(err)
 	}
-	cond := meta.FindStatusCondition(ab.Status.Conditions, ConditionExhausted)
+	cond := meta.FindStatusCondition(ab.Status.Conditions, kapv1alpha1.ConditionExhausted)
 	if cond == nil || cond.Status != metav1.ConditionTrue || strings.Contains(cond.Message, "blocked") {
 		t.Errorf("exhausted condition of an alerting budget = %+v", cond)
 	}
@@ -279,5 +282,35 @@ func TestBundleBuilderBudgets(t *testing.T) {
 	again, _ := b.Build(context.Background(), "team-a", "triage", "")
 	if again.Version != bundle.Version {
 		t.Error("the version changed without a change in content")
+	}
+}
+
+func TestBudgetStatusOfAFallback(t *testing.T) {
+	ab := budgets()[0].(*kapv1alpha1.AgentBudget)
+	ab.Spec.AlertThresholds = []int32{50}
+	ab.Spec.ModelFallback = &kapv1alpha1.ModelFallback{Models: []kapv1alpha1.ModelReplacement{{Provider: "openai", With: "gpt-5-mini"}}}
+	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(ab).WithStatusSubresource(ab).Build()
+	ledger := &fakeLedger{usage: []store.BudgetUsage{{CostMicros: 7900000}}}
+	rec := &fakeRecorder{}
+	bs := &BudgetStatus{Client: c, Ledger: ledger, Recorder: rec, now: func() time.Time { return leaseNow }}
+	sync := func() *metav1.Condition {
+		t.Helper()
+		if err := bs.Sync(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Get(context.Background(), client.ObjectKeyFromObject(ab), ab); err != nil {
+			t.Fatal(err)
+		}
+		return meta.FindStatusCondition(ab.Status.Conditions, kapv1alpha1.ConditionFallbackActive)
+	}
+	if cond := sync(); cond == nil || cond.Status != metav1.ConditionFalse || !strings.Contains(cond.Message, "80%") {
+		t.Errorf("condition below the threshold = %+v", cond)
+	}
+	ledger.usage[0].CostMicros = 8000000
+	if cond := sync(); cond == nil || cond.Status != metav1.ConditionTrue || !strings.Contains(cond.Message, "all agents") {
+		t.Errorf("condition at the threshold = %+v", cond)
+	}
+	if e := rec.events[len(rec.events)-1]; e.reason != "BudgetThresholdReached" || e.note != "Usage of all agents reached 80% of the limit; models are replaced until the period ends" {
+		t.Errorf("event = %+v", e)
 	}
 }

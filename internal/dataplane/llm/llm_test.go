@@ -264,3 +264,25 @@ func TestFilterModelList(t *testing.T) {
 		t.Error("invalid body accepted")
 	}
 }
+
+func TestReplaceModel(t *testing.T) {
+	got, err := ReplaceModel([]byte(`{"mo-del":"a","max_tokens":12345678901234567890,"nested":{"model":"a"}}`), "b/c")
+	if err != nil || string(got) != `{"max_tokens":12345678901234567890,"model":"b/c","nested":{"model":"a"}}` {
+		t.Errorf("body = %s, %v", got, err)
+	}
+	if _, err := ReplaceModel([]byte(`{"model":"a","MODEL":"b"}`), "c"); err == nil {
+		t.Error("a body with two models was accepted")
+	}
+}
+
+func TestStreamUsageCannotBeDisabled(t *testing.T) {
+	_, body, err := PrepareRequest(kapv1alpha1.ProviderTypeOpenAI, EndpointChatCompletions,
+		[]byte(`{"model":"a","stream":true,"streamOptions":{"include_usage":false,"x":1}}`))
+	if err != nil || string(body) != `{"model":"a","stream":true,"stream_options":{"include_usage":true,"x":1}}` {
+		t.Errorf("body = %s, %v", body, err)
+	}
+	if _, _, err := PrepareRequest(kapv1alpha1.ProviderTypeOpenAI, EndpointChatCompletions,
+		[]byte(`{"model":"a","stream":true,"stream_options":{},"Stream_Options":{}}`)); err == nil {
+		t.Error("a body with two stream options was accepted")
+	}
+}

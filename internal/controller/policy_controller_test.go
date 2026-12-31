@@ -8,6 +8,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
@@ -123,4 +124,69 @@ func TestModelProviderCredentials(t *testing.T) {
 		return k8sClient.Update(context.Background(), current)
 	})
 	waitForProviderReady(metav1.ConditionTrue, kapv1alpha1.ReasonCredentialsFound)
+}
+
+func TestAgentBudgetFallback(t *testing.T) {
+	requireEnvtest(t)
+	ns := newNamespace(t)
+	ctx := context.Background()
+	budget := &kapv1alpha1.AgentBudget{
+		ObjectMeta: metav1.ObjectMeta{Name: "team", Namespace: ns},
+		Spec: kapv1alpha1.AgentBudgetSpec{
+			Period: kapv1alpha1.BudgetPeriodDaily, Limit: kapv1alpha1.BudgetLimit{Cost: ptr.To(kapv1alpha1.Money("10"))},
+			ModelFallback: &kapv1alpha1.ModelFallback{Models: []kapv1alpha1.ModelReplacement{
+				{Provider: "openai", Replace: []string{"gpt-5", "o*"}, With: "gpt-5-mini"},
+			}},
+		},
+	}
+	createAgent(t, ns, func(a *kapv1alpha1.Agent) {
+		a.Name, a.Spec.Models = "granted", []kapv1alpha1.ModelAccess{{Provider: "openai", Allow: []string{"gpt-5*"}}}
+	})
+	createAgent(t, ns, func(a *kapv1alpha1.Agent) {
+		a.Name, a.Spec.Models = "unaffected", []kapv1alpha1.ModelAccess{{Provider: "openai", Allow: []string{"gpt-4o"}}, {Provider: "other"}}
+	})
+	lacking := createAgent(t, ns, func(a *kapv1alpha1.Agent) {
+		a.Name, a.Spec.Models = "lacking", []kapv1alpha1.ModelAccess{{Provider: "openai", Allow: []string{"gpt-5"}}}
+	})
+	if err := k8sClient.Create(ctx, budget); err != nil {
+		t.Fatal(err)
+	}
+	if budget.Spec.ModelFallback.AtPercent != 80 {
+		t.Errorf("default threshold = %d", budget.Spec.ModelFallback.AtPercent)
+	}
+	waitFor := func(status metav1.ConditionStatus, message string) {
+		t.Helper()
+		eventually(t, "budget condition: "+message, func() error {
+			current := &kapv1alpha1.AgentBudget{}
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(budget), current); err != nil {
+				return err
+			}
+			if c := readyCondition(current.Status.Conditions); c.Status != status || !strings.Contains(c.Message, message) {
+				return fmt.Errorf("ready = %s: %s", c.Status, c.Message)
+			}
+			return nil
+		})
+	}
+	waitFor(metav1.ConditionFalse, `model provider "openai" not found`)
+
+	provider := &kapv1alpha1.ModelProvider{
+		ObjectMeta: metav1.ObjectMeta{Name: "openai", Namespace: ns},
+		Spec:       kapv1alpha1.ModelProviderSpec{Type: kapv1alpha1.ProviderTypeOpenAI, Models: []kapv1alpha1.ModelDefinition{{Name: "gpt-5-mini"}}},
+	}
+	if err := k8sClient.Create(ctx, provider); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(metav1.ConditionFalse, `has no pricing in model provider "openai"`)
+
+	eventually(t, "pricing", func() error {
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(provider), provider); err != nil {
+			return err
+		}
+		provider.Spec.Models[0].Pricing = &kapv1alpha1.ModelPricing{InputPerMillionTokens: "0.25", OutputPerMillionTokens: "2"}
+		return k8sClient.Update(ctx, provider)
+	})
+	waitFor(metav1.ConditionFalse, "is not granted to: lacking")
+
+	updateAgent(t, lacking, func(a *kapv1alpha1.Agent) { a.Spec.Models[0].Allow = append(a.Spec.Models[0].Allow, "gpt-5-mini") })
+	waitFor(metav1.ConditionTrue, "")
 }

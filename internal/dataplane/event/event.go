@@ -79,6 +79,14 @@ type Usage struct {
 	CostMicros int64 `json:"costMicros"`
 }
 
+// Fallback describes the replacement of the model of a call.
+type Fallback struct {
+	// RequestedModel is the model that the agent requested.
+	RequestedModel string `json:"requestedModel"`
+	// Budget is the AgentBudget that replaced it.
+	Budget string `json:"budget"`
+}
+
 // Step is one governed request of a run.
 type Step struct {
 	// ID identifies the step, so that a step delivered more than once is
@@ -109,6 +117,8 @@ type Step struct {
 	Endpoint string `json:"endpoint,omitempty"`
 	Stream   bool   `json:"stream,omitempty"`
 	Usage    *Usage `json:"usage,omitempty"`
+	// Fallback is set if a budget replaced the requested model with Model.
+	Fallback *Fallback `json:"fallback,omitempty"`
 
 	// Tool calls.
 	Server        string `json:"server,omitempty"`
@@ -266,6 +276,9 @@ func (l LogSink) Emit(s Step) {
 	switch s.Kind {
 	case KindModelCall:
 		attrs = append(attrs, slog.String("provider", s.Provider), slog.String("model", s.Model))
+		if f := s.Fallback; f != nil {
+			attrs = append(attrs, slog.String("requestedModel", f.RequestedModel), slog.String("budget", f.Budget))
+		}
 	case KindToolCall:
 		attrs = append(attrs, slog.String("server", s.Server), slog.String("tool", s.Tool))
 	case KindAgentCall:

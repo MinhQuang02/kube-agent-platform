@@ -115,6 +115,9 @@ var ErrVerification = errors.New("identity tokens cannot be verified")
 type Budgets interface {
 	Update(budgets []budget.Budget)
 	Admit(ctx context.Context) *budget.Denial
+	// Fallback returns the model to call instead of a requested one, and the budget
+	// that replaces it, which is empty if the model is not replaced.
+	Fallback(provider, model string) (replacement, budget string)
 	Record(tokens int64, cost money.Micros)
 }
 
@@ -200,7 +203,7 @@ func (p *Proxy) Update(s *config.Snapshot) {
 	if p.budgets != nil {
 		budgets := make([]budget.Budget, len(s.Budgets))
 		for i, b := range s.Budgets {
-			budgets[i] = budget.Budget{Name: b.Name, Enforce: b.Enforce}
+			budgets[i] = budget.Budget{Name: b.Name, Enforce: b.Enforce, Fallback: b.Fallback}
 		}
 		p.budgets.Update(budgets)
 	}
