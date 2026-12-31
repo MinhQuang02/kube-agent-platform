@@ -299,8 +299,8 @@ tool echo-secret guard echo '{"secret":"x"}'
 	}
 }
 
-// TestRunLimits checks that a run's tool calls are limited and that repeated
-// identical calls are detected as a loop.
+// TestRunLimits checks that repeated identical calls are detected as a loop,
+// and that the tool calls of a task are limited across the runs that it names.
 func TestRunLimits(t *testing.T) {
 	ns := namespace(t)
 	governedMocks(t, ns)
@@ -309,27 +309,27 @@ func TestRunLimits(t *testing.T) {
 		Spec: kapv1alpha1.AgentSpec{
 			Tools: []kapv1alpha1.ToolAccess{{Server: "mock-tools"}},
 			Limits: &kapv1alpha1.RunLimits{
-				MaxToolCalls:  ptr.To[int32](3),
+				MaxToolCalls:  ptr.To[int32](4),
 				LoopDetection: &kapv1alpha1.LoopDetection{MaxIdenticalToolCalls: 2},
 			},
 		},
 	}
 	_, results, logs := runTask(t, ns, agent, `
-for i in 1 2 3 4; do tool "limit-$i" limit-run echo "{\"i\":$i}"; done
 for i in 1 2 3; do tool "loop-$i" loop-run echo '{"same":true}'; done
+for i in 1 2 3; do tool "limit-$i" limit-run echo "{\"i\":$i}"; done
 `)
-	for _, label := range []string{"limit-1", "limit-2", "limit-3", "loop-1", "loop-2"} {
+	for _, label := range []string{"loop-1", "loop-2", "limit-1", "limit-2"} {
 		if r := results[label]; !r.allowed() {
 			t.Errorf("%s = %+v\n%s", label, r, logs)
 		}
 	}
-	for _, label := range []string{"limit-4", "loop-3"} {
+	for _, label := range []string{"loop-3", "limit-3"} {
 		if r := results[label]; r.code != "kap_run_limit_exceeded" || !r.isError {
 			t.Errorf("%s = %+v, want a limit denial\n%s", label, r, logs)
 		}
 	}
 	denied := func(s *event.Step) bool { return !s.Decision.Allowed }
-	if d := findStep(t, recordedSteps(t, ns, "limit-run", 4), "the call over the limit", denied).Decision; d.Source != policy.SourceLimit ||
+	if d := findStep(t, recordedSteps(t, ns, "limit-run", 3), "the call over the limit", denied).Decision; d.Source != policy.SourceLimit ||
 		d.Limit != "maxToolCalls" {
 		t.Errorf("limit decision = %+v", d)
 	}

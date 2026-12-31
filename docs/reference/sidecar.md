@@ -128,10 +128,17 @@ Each model call, tool call, agent call and egress connection belongs to a run:
 For service agents the inbound listener creates a run for every HTTP request
 that does not name one, and passes its ID to the agent in the `X-Kap-Run-Id`
 header and in `baggage`. The response to the caller carries the run ID in the
-`X-Kap-Run-Id` header; a value set by the agent is replaced. A run created for a request ends when the response is
-complete. Runs named by the caller end after `--run-idle-timeout` without
-requests. In a task or scheduled pod, the pod's run and every run that the
-agent named end when the sidecar stops.
+`X-Kap-Run-Id` header; a value set by the agent is replaced. A run created for a
+request ends when the response is complete. Runs named by the caller or by the
+agent end after `--run-idle-timeout` without requests; a run with a request in
+progress, such as a tool call that is held for approval, is not idle.
+
+In a task or scheduled pod, the run of the pod ends when the sidecar stops, and
+so does every run that the agent named and that is still active. `spec.limits`,
+loop detection and the totals that policies read, such as `run.cost`, cover the
+whole pod: the work of runs that the agent names counts toward the run of the pod
+too, so naming runs does not extend the limits. Stopping the run of the pod stops
+all of them.
 
 When a run ends, the sidecar emits a `RunEnded` step with the run's usage if
 the run made any governed request, allowed or denied, so that runs whose every
@@ -305,7 +312,7 @@ stoppedRuns:
 | `--admin-address` | `:15020` | Address of the admin endpoints. |
 | `--send-events` | `true` | Send step events to the server, in addition to logging them. Applies only with `--server-url`. |
 | `--detect-bypass` | `true` | Detect sockets of the sidecar's user that the sidecar does not own, deny every further request and report them to the server; see [traffic around the sidecar](injection.md#traffic-around-the-sidecar). Applies to the outbound interception mode when the sidecar does not run as root. |
-| `--run-idle-timeout` | `15m` | End runs that have made no request for this long. |
+| `--run-idle-timeout` | `15m` | End runs that have made no request for this long. Does not apply to the run of a task or scheduled pod. |
 | `--log-level` | `info` | `debug`, `info`, `warn` or `error`. |
 | `--version` | | Print the version and exit. |
 

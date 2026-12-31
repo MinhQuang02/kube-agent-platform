@@ -120,7 +120,8 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 		deny(access)
 		return
 	}
-	rn := p.tracker.Run(ref.id)
+	rn, done := p.tracker.Begin(ref.id)
+	defer done()
 	d := policy.Authorize(s.Capabilities, s.Policies, policy.Input{
 		Agent: s.Agent,
 		Run:   p.runState(rn),

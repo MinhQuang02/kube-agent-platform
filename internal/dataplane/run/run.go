@@ -133,6 +133,9 @@ type Run struct {
 	stopReason     string
 	traceParent    string
 	kept           bool
+	// inFlight counts the requests in progress. A run does not expire while
+	// it has any, however long they take.
+	inFlight int
 }
 
 // ID returns the run ID.
@@ -144,6 +147,7 @@ type Tracker struct {
 
 	mu     sync.Mutex
 	limits Limits
+	root   string
 	runs   map[string]*Run
 }
 
@@ -159,6 +163,28 @@ func (t *Tracker) SetLimits(l Limits) {
 	t.limits = l
 }
 
+// SetRoot names the run that all other runs are part of, such as the run of a
+// task's pod, in which the agent may name runs itself. The limits apply to the
+// work of all runs together as well as to each of them, so that naming a run
+// does not grant another allowance. The root run does not expire: it ends with
+// EndAll. An empty ID means that runs are independent.
+func (t *Tracker) SetRoot(id string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.root = id
+}
+
+// scope returns the runs that the work of a run counts toward: the root run,
+// if there is another, and the run itself. They are locked in this order.
+func (t *Tracker) scope(r *Run) []*Run {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.root == "" || t.root == r.id {
+		return []*Run{r}
+	}
+	return []*Run{t.runLocked(t.root), r}
+}
+
 func (t *Tracker) currentLimits() Limits {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -169,6 +195,10 @@ func (t *Tracker) currentLimits() Limits {
 func (t *Tracker) Run(id string) *Run {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.runLocked(id)
+}
+
+func (t *Tracker) runLocked(id string) *Run {
 	r, ok := t.runs[id]
 	if !ok {
 		now := t.now()
@@ -176,6 +206,24 @@ func (t *Tracker) Run(id string) *Run {
 		t.runs[id] = r
 	}
 	return r
+}
+
+// Begin returns the run with the given ID, starting it if it is not active,
+// for a request that is in progress until done is called. The run does not
+// expire before.
+func (t *Tracker) Begin(id string) (r *Run, done func()) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	r = t.runLocked(id)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.inFlight++
+	return r, sync.OnceFunc(func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.inFlight--
+		r.lastActive = t.now()
+	})
 }
 
 // Observe counts a governed request of a run, starting the run if it is not
@@ -190,79 +238,90 @@ func (t *Tracker) Observe(id string) {
 	r.mu.Unlock()
 }
 
-// Snapshot returns the state of a run for policy evaluation.
+// Snapshot returns the state of a run for policy evaluation. Its totals are
+// those of the root run, if there is one, as for the limits.
 func (t *Tracker) Snapshot(r *Run) policy.Run {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	total := t.scope(r)[0]
+	total.mu.Lock()
+	defer total.mu.Unlock()
 	return policy.Run{
 		ID:        r.id,
-		Steps:     r.usage.Steps,
-		ToolCalls: r.usage.ToolCalls,
-		Tokens:    r.usage.Tokens,
-		Cost:      r.usage.Cost,
-		Elapsed:   t.now().Sub(r.started),
+		Steps:     total.usage.Steps,
+		ToolCalls: total.usage.ToolCalls,
+		Tokens:    total.usage.Tokens,
+		Cost:      total.usage.Cost,
+		Elapsed:   t.now().Sub(total.started),
 	}
+}
+
+// admit checks the limits of a run and of the root run, and counts a new step
+// in both if neither is reached.
+func (t *Tracker) admit(r *Run, check func(*Run, Limits) error, count func(*Run)) error {
+	limits := t.currentLimits()
+	runs := t.scope(r)
+	for _, r := range runs {
+		r.mu.Lock()
+	}
+	defer func() {
+		for _, r := range runs {
+			r.mu.Unlock()
+		}
+	}()
+	for _, r := range runs {
+		if err := t.checkCommon(r, limits); err != nil {
+			return err
+		}
+		if err := check(r, limits); err != nil {
+			return err
+		}
+	}
+	for _, r := range runs {
+		count(r)
+		r.usage.Steps++
+		r.lastActive = t.now()
+	}
+	return nil
 }
 
 // AdmitModelCall checks the limits of the run and counts a new model call step.
 func (t *Tracker) AdmitModelCall(r *Run) error {
-	limits := t.currentLimits()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if err := t.checkCommon(r, limits); err != nil {
-		return err
-	}
-	r.usage.Steps++
-	r.lastActive = t.now()
-	return nil
+	return t.admit(r, func(*Run, Limits) error { return nil }, func(*Run) {})
 }
 
 // AdmitToolCall checks the limits of the run, including loop detection, and
 // counts a new tool call step.
 func (t *Tracker) AdmitToolCall(r *Run, server, tool string, args map[string]any) error {
-	limits := t.currentLimits()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if err := t.checkCommon(r, limits); err != nil {
-		return err
-	}
-	if limits.MaxToolCalls > 0 && r.usage.ToolCalls >= limits.MaxToolCalls {
-		return r.limitError(LimitToolCalls, "run reached its limit of %d tool calls", limits.MaxToolCalls)
-	}
 	key := callKey(server, tool, args)
-	if limits.MaxIdenticalToolCalls > 0 && r.identicalCalls[key] >= limits.MaxIdenticalToolCalls {
-		return r.limitError(LimitIdenticalToolCalls,
-			"run repeated the same call of tool %s/%s %d times; loop detected", server, tool, r.identicalCalls[key])
-	}
-	r.identicalCalls[key]++
-	r.usage.Steps++
-	r.usage.ToolCalls++
-	r.lastActive = t.now()
-	return nil
+	return t.admit(r, func(r *Run, l Limits) error {
+		if l.MaxToolCalls > 0 && r.usage.ToolCalls >= l.MaxToolCalls {
+			return r.limitError(LimitToolCalls, "run reached its limit of %d tool calls", l.MaxToolCalls)
+		}
+		if l.MaxIdenticalToolCalls > 0 && r.identicalCalls[key] >= l.MaxIdenticalToolCalls {
+			return r.limitError(LimitIdenticalToolCalls,
+				"run repeated the same call of tool %s/%s %d times; loop detected", server, tool, r.identicalCalls[key])
+		}
+		return nil
+	}, func(r *Run) {
+		r.identicalCalls[key]++
+		r.usage.ToolCalls++
+	})
 }
 
 // AdmitAgentCall checks the limits of the run, including loop detection, and
 // counts a new call to another agent, which would start a run of the given
 // depth. Content identifies the message among repetitions.
 func (t *Tracker) AdmitAgentCall(r *Run, peer string, content map[string]any, depth int) error {
-	limits := t.currentLimits()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if err := t.checkCommon(r, limits); err != nil {
-		return err
-	}
-	if limits.MaxDelegationDepth > 0 && depth > limits.MaxDelegationDepth {
-		return r.limitError(LimitDelegationDepth, "run reached its limit of %d agent calls in a chain of delegation", limits.MaxDelegationDepth)
-	}
 	key := callKey("a2a", peer, content)
-	if limits.MaxIdenticalToolCalls > 0 && r.identicalCalls[key] >= limits.MaxIdenticalToolCalls {
-		return r.limitError(LimitIdenticalToolCalls,
-			"run sent the same message to agent %s %d times; loop detected", peer, r.identicalCalls[key])
-	}
-	r.identicalCalls[key]++
-	r.usage.Steps++
-	r.lastActive = t.now()
-	return nil
+	return t.admit(r, func(r *Run, l Limits) error {
+		if l.MaxDelegationDepth > 0 && depth > l.MaxDelegationDepth {
+			return r.limitError(LimitDelegationDepth, "run reached its limit of %d agent calls in a chain of delegation", l.MaxDelegationDepth)
+		}
+		if l.MaxIdenticalToolCalls > 0 && r.identicalCalls[key] >= l.MaxIdenticalToolCalls {
+			return r.limitError(LimitIdenticalToolCalls,
+				"run sent the same message to agent %s %d times; loop detected", peer, r.identicalCalls[key])
+		}
+		return nil
+	}, func(r *Run) { r.identicalCalls[key]++ })
 }
 
 // Keep starts the run if it is not active, and reports it when it ends even if
@@ -285,11 +344,13 @@ func (t *Tracker) Touch(id string) {
 
 // RecordUsage adds the tokens and cost of a completed model call to the run.
 func (t *Tracker) RecordUsage(r *Run, tokens int64, cost money.Micros) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.usage.Tokens += tokens
-	r.usage.Cost += cost
-	r.lastActive = t.now()
+	for _, r := range t.scope(r) {
+		r.mu.Lock()
+		r.usage.Tokens += tokens
+		r.usage.Cost += cost
+		r.lastActive = t.now()
+		r.mu.Unlock()
+	}
 }
 
 func (t *Tracker) checkCommon(r *Run, l Limits) error {
@@ -332,11 +393,18 @@ func (t *Tracker) Stop(id, reason string) bool {
 	return true
 }
 
-// StopReason returns why a run was stopped, or an empty string if it was not.
+// StopReason returns why a run, or the root run that it is part of, was
+// stopped, or an empty string if it was not.
 func (t *Tracker) StopReason(r *Run) string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.stopReason
+	for _, r := range t.scope(r) {
+		r.mu.Lock()
+		reason := r.stopReason
+		r.mu.Unlock()
+		if reason != "" {
+			return reason
+		}
+	}
+	return ""
 }
 
 // Usage returns the usage of a run.
@@ -389,9 +457,10 @@ func (t *Tracker) End(id string) (Usage, bool) {
 	return t.Usage(r), true
 }
 
-// Expire removes runs that have been inactive for longer than idle and
-// returns their usage by run ID. Stopped runs are kept for at least the same
-// period so that late requests are still rejected.
+// Expire removes runs that have been inactive for longer than idle, except the
+// root run and runs with requests in progress, and returns their usage by run
+// ID. Stopped runs are kept for at least the same period so that late requests
+// are still rejected.
 func (t *Tracker) Expire(idle time.Duration) map[string]Usage {
 	now := t.now()
 	t.mu.Lock()
@@ -399,7 +468,7 @@ func (t *Tracker) Expire(idle time.Duration) map[string]Usage {
 	expired := map[string]Usage{}
 	for id, r := range t.runs {
 		r.mu.Lock()
-		inactive := now.Sub(r.lastActive) > idle
+		inactive := id != t.root && r.inFlight == 0 && now.Sub(r.lastActive) > idle
 		usage := r.usageLocked()
 		r.mu.Unlock()
 		if inactive {

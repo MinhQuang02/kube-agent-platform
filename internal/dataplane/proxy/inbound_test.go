@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/utils/ptr"
+
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -181,6 +183,50 @@ func TestInboundExplicitRun(t *testing.T) {
 	p.ExpireRuns(-time.Second)
 	if s := rec.last(t); s.Kind != event.KindRunEnded || s.RunID != "conversation-7" || s.RunUsage.Steps != 2 {
 		t.Errorf("expired run step = %+v", s)
+	}
+}
+
+// The limits of a task apply to its whole pod: neither an idle period nor runs
+// that the agent names itself grant another allowance.
+func TestTaskLimitsCoverThePod(t *testing.T) {
+	llm := fakeLLM(t)
+	b := testBundle(llm.URL, "http://mcp.invalid")
+	b.Agent.Spec.Mode = kapv1alpha1.AgentModeTask
+	b.Agent.Spec.Limits = &kapv1alpha1.RunLimits{MaxSteps: ptr.To[int32](2)}
+	p, rec := newTestProxy(t, b)
+	call := func(runID string) int {
+		h := http.Header{"Content-Type": {"application/json"}}
+		if runID != "" {
+			h.Set(HeaderRunID, runID)
+		}
+		return serve(p.Handler(), http.MethodPost, "/llm/openai/chat/completions", `{"model":"gpt-5-mini","messages":[]}`, h).Code
+	}
+
+	if code := call(""); code != http.StatusOK {
+		t.Fatalf("first call = %d", code)
+	}
+	p.ExpireRuns(-time.Second)
+	if s := rec.last(t); s.Kind == event.KindRunEnded {
+		t.Fatalf("the run of the pod ended while the pod runs: %+v", s)
+	}
+	if code := call("part-1"); code != http.StatusOK {
+		t.Fatalf("second call = %d", code)
+	}
+	for _, id := range []string{"", "part-1", "part-2"} {
+		if code := call(id); code != http.StatusForbidden {
+			t.Errorf("call of run %q beyond the limit = %d, want %d", id, code, http.StatusForbidden)
+		}
+	}
+
+	p.EndRuns()
+	ended := map[string]int64{}
+	for _, s := range rec.all() {
+		if s.Kind == event.KindRunEnded {
+			ended[s.RunID] = s.RunUsage.Steps
+		}
+	}
+	if ended["pod-uid"] != 2 || ended["part-1"] != 1 {
+		t.Errorf("steps of ended runs = %v", ended)
 	}
 }
 

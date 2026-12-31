@@ -136,7 +136,8 @@ func (p *Proxy) serveAgentCall(w http.ResponseWriter, r *http.Request, s *config
 		deny(access)
 		return
 	}
-	rn := p.tracker.Run(ref.id)
+	rn, done := p.tracker.Begin(ref.id)
+	defer done()
 	state := p.runState(rn)
 	d := policy.Authorize(s.Capabilities, s.Policies, policy.Input{
 		Agent: s.Agent,

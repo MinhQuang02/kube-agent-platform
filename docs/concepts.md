@@ -118,7 +118,8 @@ governance:
 
 - limits (`spec.limits`) apply per run: steps, tool calls, tokens, cost,
   wall-clock duration, repeated identical calls and the depth of
-  [delegation](#delegation-between-agents) to other agents;
+  [delegation](#delegation-between-agents) to other agents. In a task or
+  scheduled pod they cover the whole pod, even if the agent names runs itself;
 - a run can be stopped individually without affecting other runs of the agent
   (see [Stopping a run](#stopping-a-run));
 - every model call, tool call, agent call, egress connection and policy decision

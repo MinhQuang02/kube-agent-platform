@@ -101,6 +101,12 @@ flowchart LR
   nor answers with a task, and calls other agents after it answered, also starts
   a new chain.
 
+- **Runs that a service agent names.** A service agent serves many requests in one
+  pod and may name the run of a request it sends, so a compromised one can spread
+  its work over many runs, each with the limits of a run. The limits of a task or
+  scheduled agent cover its whole pod. Set an AgentBudget on service agents, which
+  bounds their spending regardless of runs.
+
 - **DNS as a channel.** Pods resolve names through the cluster's resolvers,
   which forward queries to upstream servers. A compromised agent can encode
   data in the names it resolves. Restrict upstream resolution in the cluster's
