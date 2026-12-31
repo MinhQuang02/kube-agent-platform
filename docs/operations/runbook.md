@@ -167,14 +167,14 @@ pager.
 The new revision of an agent failed its rollout or was rejected by an operator. The agent
 keeps running the stable revision, although its spec describes the rejected one.
 
-1. `kubectl -n NAMESPACE get agent AGENT -o jsonpath='{.status.rollout.message}'` names the
-   reason: the failed gate with the measured value, or the pods that did not start.
+1. `kubectl kap rollout status AGENT -n NAMESPACE` names the reason: the failed gate with
+   the measured value, or the pods that did not start.
 2. Compare the runs of both revisions with
    `kubectl kap runs --agent AGENT -n NAMESPACE --revision REVISION`.
 3. Correct the agent's spec, which starts the rollout of a new revision, or return it to the
-   settings of the stable revision. If the cause was outside of the agent, such as an
-   unavailable tool server, annotate the agent with
-   `rollout.kap.dev/retry=REVISION`.
+   settings of the stable revision with `kubectl kap rollout undo AGENT`. If the cause was
+   outside of the agent, such as an unavailable tool server, use
+   `kubectl kap rollout retry AGENT`.
 
 ### KapAgentErrorBudgetBurn
 
