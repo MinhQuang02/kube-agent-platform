@@ -78,6 +78,21 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	return f
 }
 
+// changeAgent changes the served agent. Requests that a command gave up on may
+// still be served.
+func (f *fakeAPI) changeAgent(change func(*kapv1alpha1.Agent)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.agent = f.agent.DeepCopy()
+	change(f.agent)
+}
+
+func (f *fakeAPI) currentAgent() *kapv1alpha1.Agent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.agent
+}
+
 func run1() recordsv1alpha1.Run {
 	ended := started.Add(1500 * time.Millisecond)
 	return recordsv1alpha1.Run{
@@ -195,7 +210,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Data:       map[string]string{"key.pem": f.pubPEM},
 		})
 	case "GET /apis/kap.dev/v1alpha1/namespaces/team-a/agents/triage":
-		writeTestJSON(w, http.StatusOK, f.agent)
+		writeTestJSON(w, http.StatusOK, f.currentAgent())
 	case "GET /apis/kap.dev/v1alpha1/namespaces/team-a/agentrevisions":
 		writeTestJSON(w, http.StatusOK, kapv1alpha1.AgentRevisionList{
 			TypeMeta: metav1.TypeMeta{Kind: "AgentRevisionList", APIVersion: "kap.dev/v1alpha1"}, Items: f.revisions})

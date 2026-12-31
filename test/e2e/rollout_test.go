@@ -192,9 +192,15 @@ func TestRollout(t *testing.T) {
 		}
 		return nil
 	})
+	// Pods of a rejected revision that still shut down are governed by the stable
+	// one.
+	rejected := &kapv1alpha1.AgentRevision{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "triage-3"}, rejected); err != nil || rejected.Status.RejectedAt == nil {
+		t.Fatalf("status = %+v, %v", rejected.Status, err)
+	}
 	for _, run := range waitForRunsOf(t, ns, "triage", "triage-3", 1) {
-		if run.Summary.Denials == 0 {
-			t.Errorf("run %s of the rejected revision has no denials", run.Name)
+		if run.StartedAt.Before(rejected.Status.RejectedAt.Time) && run.Summary.Denials == 0 {
+			t.Errorf("run %s of the candidate has no denials", run.Name)
 		}
 	}
 	for _, run := range waitForRunsOf(t, ns, "triage", "triage-2", 10) {
