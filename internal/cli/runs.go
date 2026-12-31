@@ -291,7 +291,7 @@ func formatOffset(d time.Duration) string {
 
 func stepTarget(st *event.Step) string {
 	if t := st.Target(); t != "" {
-		return truncateText(t, maxTargetWidth)
+		return truncateText(oneLine(t), maxTargetWidth)
 	}
 	return "-"
 }
@@ -345,7 +345,7 @@ func stepDetails(st *event.Step) string {
 	if st.Error != "" {
 		parts = append(parts, st.Error)
 	}
-	return strings.Join(parts, ", ")
+	return oneLine(strings.Join(parts, ", "))
 }
 
 // approvalDetails describes the approval of a held tool call.
@@ -377,7 +377,7 @@ func runtimeDetails(st *event.Step) string {
 			parts = append(parts, "parent "+p.Parent)
 		}
 	}
-	return strings.Join(parts, ", ")
+	return oneLine(strings.Join(parts, ", "))
 }
 
 func newStopRunCommand(g *globals) *cobra.Command {

@@ -143,7 +143,7 @@ func printAnomalyTable(out io.Writer, items []recordsv1alpha1.Anomaly, withNames
 	for i := range items {
 		a := &items[i]
 		row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s", duration.HumanDuration(max(now.Sub(a.CreationTimestamp.Time), 0)), a.Agent, a.Type,
-			dash(a.Run), a.Message)
+			dash(a.Run), oneLine(a.Message))
 		if withNamespace {
 			row = a.Namespace + "\t" + row
 		}

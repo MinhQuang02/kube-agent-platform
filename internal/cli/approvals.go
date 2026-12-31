@@ -134,7 +134,7 @@ func printApprovalTable(out io.Writer, items []recordsv1alpha1.Approval, withNam
 	fmt.Fprintln(w, header)
 	for i := range items {
 		ap := &items[i]
-		row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s", ap.Name, ap.Spec.Agent, ap.Spec.ToolServer+"/"+ap.Spec.Tool,
+		row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s", ap.Name, ap.Spec.Agent, oneLine(ap.Spec.ToolServer+"/"+ap.Spec.Tool),
 			approvalState(ap), dash(ap.Status.Reviewer), approvalExpires(ap, now), duration.HumanDuration(now.Sub(ap.CreationTimestamp.Time)))
 		if withNamespace {
 			row = ap.Namespace + "\t" + row
@@ -207,7 +207,7 @@ func printApproval(out io.Writer, ap *recordsv1alpha1.Approval, now time.Time) {
 	if ap.Spec.Run != "" {
 		fmt.Fprintf(w, "Run:\t%s\n", ap.Spec.Run)
 	}
-	fmt.Fprintf(w, "Tool:\t%s/%s\n", ap.Spec.ToolServer, ap.Spec.Tool)
+	fmt.Fprintf(w, "Tool:\t%s\n", oneLine(ap.Spec.ToolServer+"/"+ap.Spec.Tool))
 	fmt.Fprintf(w, "State:\t%s\n", approvalState(ap))
 	fmt.Fprintf(w, "Requested:\t%s (%s ago)\n", ap.CreationTimestamp.UTC().Format(time.RFC3339),
 		duration.HumanDuration(now.Sub(ap.CreationTimestamp.Time)))
@@ -297,8 +297,8 @@ rules that hold the call list reviewers, membership in every such list.`,
 			if output != "" {
 				return printObject(g.out, output, ap)
 			}
-			fmt.Fprintf(g.out, "approval %s of %s/%s (tool call %s/%s) %s\n", ap.Name, ap.Namespace, ap.Spec.Agent,
-				ap.Spec.ToolServer, ap.Spec.Tool, past)
+			fmt.Fprintf(g.out, "approval %s of %s/%s (tool call %s) %s\n", ap.Name, ap.Namespace, ap.Spec.Agent,
+				oneLine(ap.Spec.ToolServer+"/"+ap.Spec.Tool), past)
 			return nil
 		},
 	}
