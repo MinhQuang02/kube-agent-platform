@@ -79,3 +79,8 @@ export function percent(fraction: number): string {
   const p = fraction * 100;
   return `${p >= 10 || p === 0 ? Math.round(p) : p.toFixed(1)}%`;
 }
+
+/** Starts a message of the platform, which is a clause, like a sentence. */
+export function sentence(message: string): string {
+  return message.charAt(0).toUpperCase() + message.slice(1);
+}

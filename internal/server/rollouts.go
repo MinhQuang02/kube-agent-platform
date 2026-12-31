@@ -139,12 +139,10 @@ func (a *RolloutAnalyzer) analyze(ctx context.Context, agent *kapv1alpha1.Agent)
 		now = a.now()
 	}
 	var scores []string
-	compared := false
 	for _, g := range spec.Gates {
 		if g.Score != "" && !slices.Contains(scores, g.Score) {
 			scores = append(scores, g.Score)
 		}
-		compared = compared || g.MaxRegression != ""
 	}
 	q := store.RevisionQuery{Namespace: agent.Namespace, Agent: agent.Name, Revision: agent.Status.CandidateRevision,
 		Since: ro.StartedAt.Time, StepSince: ptr.Deref(ro.StepStartedAt, *ro.StartedAt).Time, Scores: scores}
@@ -153,7 +151,7 @@ func (a *RolloutAnalyzer) analyze(ctx context.Context, agent *kapv1alpha1.Agent)
 		return fmt.Errorf("measuring revision %s: %w", q.Revision, err)
 	}
 	stable := &store.RevisionStats{}
-	if compared {
+	if len(spec.Gates) > 0 {
 		q.Revision, q.Since = agent.Status.StableRevision, ro.StartedAt.Add(-baselinePeriod)
 		if stable, err = a.Runs.RevisionStats(ctx, q); err != nil {
 			return fmt.Errorf("measuring revision %s: %w", q.Revision, err)
@@ -205,24 +203,25 @@ func evaluateGate(g *kapv1alpha1.RolloutGate, candidate, stable *store.RevisionS
 	if runs > 0 {
 		st.Value = formatValue(value)
 	}
-	if runs < minRuns {
-		st.Message = fmt.Sprintf("the candidate has %d of %d %s", runs, minRuns, noun)
-		return st
+	stableRuns, stableValue := measure(g, stable)
+	if stableRuns > 0 {
+		st.StableValue = formatValue(stableValue)
 	}
-
 	limit, limited := math.Inf(1), false
 	if higher {
 		limit = math.Inf(-1)
 	}
 	if t, err := strconv.ParseFloat(g.Threshold, 64); err == nil {
 		limit, limited = t, true
+		st.Limit = formatValue(limit)
 	}
+	if runs < minRuns {
+		st.Message = fmt.Sprintf("the candidate has %d of %d %s", runs, minRuns, noun)
+		return st
+	}
+
 	baseline := true
 	if m, err := strconv.ParseFloat(g.MaxRegression, 64); err == nil {
-		stableRuns, stableValue := measure(g, stable)
-		if stableRuns > 0 {
-			st.StableValue = formatValue(stableValue)
-		}
 		if baseline = stableRuns >= minRuns; baseline {
 			limit, limited = stricter(limit, regressionLimit(g.Measure, stableValue, m), higher), true
 		} else {

@@ -1,4 +1,4 @@
-import { age, count, dollars, humanDuration, moneyToMicros, percent, shortDuration, timeUntil } from "./format";
+import { age, count, dollars, humanDuration, moneyToMicros, percent, sentence, shortDuration, timeUntil } from "./format";
 
 describe("dollars", () => {
   it.each([
@@ -73,5 +73,12 @@ describe("percent", () => {
     expect(percent(0.0525)).toBe("5.3%");
     expect(percent(0.8)).toBe("80%");
     expect(percent(Number.NaN)).toBe("-");
+  });
+});
+
+describe("sentence", () => {
+  it("starts with a capital letter and keeps the rest", () => {
+    expect(sentence("gate errors failed: 5 of kap-1")).toBe("Gate errors failed: 5 of kap-1");
+    expect(sentence("")).toBe("");
   });
 });

@@ -337,8 +337,8 @@ type RevisionAnalysis struct {
 	Runs     int64 `json:"runs"`
 	StepRuns int64 `json:"stepRuns"`
 
-	// StableRuns is the number of runs of the stable revision that the candidate is
-	// compared with.
+	// StableRuns is the number of runs of the stable revision that ended since one
+	// day before the rollout. It is only counted if the rollout has gates.
 	StableRuns int64 `json:"stableRuns"`
 
 	// Gates are the outcomes of the rollout's gates.
@@ -360,12 +360,13 @@ type GateStatus struct {
 	// +optional
 	Value string `json:"value,omitempty"`
 
-	// StableValue is the measured value of the stable revision, if the gate
-	// compares them.
+	// StableValue is the measured value of the stable revision, if it has runs to
+	// measure.
 	// +optional
 	StableValue string `json:"stableValue,omitempty"`
 
-	// Limit is the worst value that passes.
+	// Limit is the worst value that passes. Until the stable revision has enough
+	// runs to compare with, it is the threshold of the gate.
 	// +optional
 	Limit string `json:"limit,omitempty"`
 

@@ -143,7 +143,7 @@ func (r *AgentReconciler) reconcileRollout(ctx context.Context, agent *kapv1alph
 		if n == 0 {
 			st.Rollout = &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutComplete}
 		} else {
-			ro.Message = fmt.Sprintf("waiting for %d pods of revision %s to end", n, ro.ReplacedRevision)
+			ro.Message = fmt.Sprintf("waiting for the pods of revision %s to end, %d left", ro.ReplacedRevision, n)
 		}
 	}
 	setRolledOut(agent, stable, current)

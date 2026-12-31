@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Empty, QueryState } from "@/components/ui/state";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
-import { age } from "@/lib/format";
+import { age, sentence } from "@/lib/format";
 import { revisionImages } from "@/lib/revisions";
 
 /** The rollout of an agent and the history of its revisions. */
@@ -60,7 +60,7 @@ function History({ agent, revisions }: { agent: Agent; revisions: AgentRevision[
                   </TD>
                   <TD>
                     {r.status?.phase ?? "-"}
-                    {r.status?.message && <div className="max-w-80 text-xs text-muted">{r.status.message}</div>}
+                    {r.status?.message && <div className="max-w-80 text-xs text-muted">{sentence(r.status.message)}</div>}
                   </TD>
                   <TD className="min-w-56 font-mono text-xs break-all">{revisionImages(r).join(", ") || "-"}</TD>
                   <TD className="text-right text-muted tabular">{age(r.metadata.creationTimestamp)}</TD>
