@@ -36,6 +36,7 @@ All agent metrics carry the `namespace` and `agent` labels.
 | `kap_step_duration_seconds` | Histogram | `kind` | Duration of allowed model, tool and agent calls, including the upstream response. |
 | `kap_model_tokens_total` | Counter | `provider`, `model`, `type` | Tokens of model calls by type: `input`, `cached_input`, `cache_write`, `output`. |
 | `kap_model_cost_dollars_total` | Counter | `provider`, `model` | Cost of model calls in US dollars, computed from the ModelProvider's pricing. |
+| `kap_model_fallbacks_total` | Counter | `provider`, `requested_model`, `budget` | Allowed model calls for which a [budget replaced](../concepts.md#model-fallback) the requested model. The other metrics count these calls under the model that was called. |
 | `kap_tool_call_errors_total` | Counter | `server`, `tool` | Tool calls whose result reported an error. |
 | `kap_step_errors_total` | Counter | `kind` | Allowed model, tool and agent calls that failed upstream with a 5xx status or a connection failure. |
 | `kap_runs_completed_total` | Counter | | Completed runs that made at least one governed request, allowed or denied. |

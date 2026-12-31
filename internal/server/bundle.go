@@ -97,8 +97,9 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name, podRevision 
 		// refused, so that it fails closed.
 		if selected, err := BudgetSelects(ab, agent); selected || err != nil {
 			bundle.Budgets = append(bundle.Budgets, config.BudgetRef{
-				Name:    ab.Name,
-				Enforce: ab.Spec.OnExhausted != kapv1alpha1.ExhaustionActionAlert,
+				Name:     ab.Name,
+				Enforce:  ab.Spec.OnExhausted != kapv1alpha1.ExhaustionActionAlert,
+				Fallback: ab.Spec.ModelFallback,
 			})
 		}
 	}

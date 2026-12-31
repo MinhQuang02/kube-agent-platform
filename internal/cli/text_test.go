@@ -62,3 +62,11 @@ func TestOutputEscapesTextOfAgents(t *testing.T) {
 		t.Errorf("JSON output changed the model to %q: %v", decoded.Steps[1].Model, err)
 	}
 }
+
+func TestStepDetailsOfAFallback(t *testing.T) {
+	st := event.Step{Kind: event.KindModelCall, Provider: "openai", Model: "gpt-5-mini", StatusCode: 200,
+		Fallback: &event.Fallback{RequestedModel: "gpt-5", Budget: "team"}, Decision: event.Decision{Allowed: true}}
+	if got, want := stepDetails(&st), "gpt-5 requested, replaced by budget team, HTTP 200"; got != want {
+		t.Errorf("details = %q, want %q", got, want)
+	}
+}

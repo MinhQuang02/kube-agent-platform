@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -165,6 +166,8 @@ func (h *LeasesHandler) grant(ctx context.Context, log *slog.Logger, caller *Cal
 	if g.ExpiresAt.After(end) {
 		g.ExpiresAt = end
 	}
+	g.Usage = budget.Amount{CostMicros: res.UsedCost, Tokens: res.UsedTokens}
+	g.LimitCostMicros, g.LimitTokens = limitCost, limitTokens
 	g.Exhausted = res.Exhausted
 	return g
 }
@@ -209,9 +212,6 @@ type BudgetStatus struct {
 
 // FieldManager is the field manager of the server's status updates.
 const FieldManager = "kap-server"
-
-// ConditionExhausted reports that a budget's limit is reached.
-const ConditionExhausted = "Exhausted"
 
 // RegisterMetrics registers the budget metrics.
 func (b *BudgetStatus) RegisterMetrics(reg prometheus.Registerer) {
@@ -292,13 +292,17 @@ func (b *BudgetStatus) syncOne(ctx context.Context, ab *kapv1alpha1.AgentBudget)
 	}
 
 	var total store.BudgetUsage
-	var exhausted []string
+	var exhausted, replaced []string
+	fallbackAt := fallbackPercent(ab)
 	for _, u := range usage {
 		total.CostMicros += u.CostMicros
 		total.Tokens += u.Tokens
 		ratio := usageRatio(u, limitCost, limitTokens)
 		if ratio >= 1 {
 			exhausted = append(exhausted, subjectName(u.Subject))
+		}
+		if fallbackAt > 0 && ratio*100 >= float64(fallbackAt) {
+			replaced = append(replaced, subjectName(u.Subject))
 		}
 		if err := b.alert(ctx, ab, start, u, ratio); err != nil {
 			return err
@@ -321,31 +325,32 @@ func (b *BudgetStatus) syncOne(ctx context.Context, ab *kapv1alpha1.AgentBudget)
 		}
 	}
 
-	cond := metav1.Condition{
-		Type:               ConditionExhausted,
-		Status:             metav1.ConditionFalse,
-		Reason:             "WithinLimit",
-		Message:            "usage is within the limit",
-		ObservedGeneration: ab.Generation,
+	conds := []metav1.Condition{exhaustedCondition(ab, exhausted)}
+	if fallbackAt > 0 {
+		conds = append(conds, fallbackCondition(fallbackAt, replaced))
 	}
-	if len(exhausted) > 0 {
-		slices.Sort(exhausted)
-		cond.Status, cond.Reason = metav1.ConditionTrue, "LimitReached"
-		cond.Message = fmt.Sprintf("the limit is reached for %v", exhausted)
-		if ab.Spec.OnExhausted != kapv1alpha1.ExhaustionActionAlert {
-			cond.Message += "; model calls are blocked until the period ends"
+	changed := fallbackAt == 0 && meta.FindStatusCondition(ab.Status.Conditions, kapv1alpha1.ConditionFallbackActive) != nil
+	applied := make([]any, len(conds))
+	for i := range conds {
+		cond := &conds[i]
+		cond.ObservedGeneration, cond.LastTransitionTime = ab.Generation, metav1.NewTime(now)
+		if existing := meta.FindStatusCondition(ab.Status.Conditions, cond.Type); existing != nil &&
+			existing.Status == cond.Status && existing.Reason == cond.Reason && existing.Message == cond.Message {
+			cond.LastTransitionTime = existing.LastTransitionTime
+		} else {
+			changed = true
+		}
+		applied[i] = map[string]any{
+			"type":               cond.Type,
+			"status":             string(cond.Status),
+			"reason":             cond.Reason,
+			"message":            cond.Message,
+			"observedGeneration": cond.ObservedGeneration,
+			"lastTransitionTime": cond.LastTransitionTime.UTC().Format(time.RFC3339),
 		}
 	}
-	if existing := meta.FindStatusCondition(ab.Status.Conditions, ConditionExhausted); existing != nil &&
-		existing.Status == cond.Status && existing.Reason == cond.Reason && existing.Message == cond.Message {
-		cond.LastTransitionTime = existing.LastTransitionTime
-	} else {
-		cond.LastTransitionTime = metav1.NewTime(now)
-	}
 	usageStatus := kapv1alpha1.BudgetUsage{Cost: kapv1alpha1.Money(money.Micros(total.CostMicros).String()), Tokens: total.Tokens}
-	unchanged := ab.Status.PeriodStart != nil && ab.Status.PeriodStart.Time.Equal(start) &&
-		ab.Status.Usage == usageStatus && cond.LastTransitionTime.Time.Before(now)
-	if unchanged {
+	if !changed && ab.Status.PeriodStart != nil && ab.Status.PeriodStart.Time.Equal(start) && ab.Status.Usage == usageStatus {
 		return nil
 	}
 	// The patch contains only the fields the server owns; the controller
@@ -357,18 +362,48 @@ func (b *BudgetStatus) syncOne(ctx context.Context, ab *kapv1alpha1.AgentBudget)
 		"status": map[string]any{
 			"periodStart": start.Format(time.RFC3339),
 			"usage":       map[string]any{"cost": string(usageStatus.Cost), "tokens": usageStatus.Tokens},
-			"conditions": []any{map[string]any{
-				"type":               cond.Type,
-				"status":             string(cond.Status),
-				"reason":             cond.Reason,
-				"message":            cond.Message,
-				"observedGeneration": cond.ObservedGeneration,
-				"lastTransitionTime": cond.LastTransitionTime.UTC().Format(time.RFC3339),
-			}},
+			"conditions":  applied,
 		},
 	}}
 	err = b.Client.Status().Patch(ctx, patch, client.Apply, client.FieldOwner(FieldManager), client.ForceOwnership) //nolint:staticcheck
 	return client.IgnoreNotFound(err)
+}
+
+func exhaustedCondition(ab *kapv1alpha1.AgentBudget, subjects []string) metav1.Condition {
+	if len(subjects) == 0 {
+		return metav1.Condition{Type: kapv1alpha1.ConditionExhausted, Status: metav1.ConditionFalse,
+			Reason: "WithinLimit", Message: "usage is within the limit"}
+	}
+	slices.Sort(subjects)
+	cond := metav1.Condition{Type: kapv1alpha1.ConditionExhausted, Status: metav1.ConditionTrue,
+		Reason: "LimitReached", Message: "the limit is reached for " + strings.Join(subjects, ", ")}
+	if ab.Spec.OnExhausted != kapv1alpha1.ExhaustionActionAlert {
+		cond.Message += "; model calls are blocked until the period ends"
+	}
+	return cond
+}
+
+func fallbackCondition(percent int, subjects []string) metav1.Condition {
+	if len(subjects) == 0 {
+		return metav1.Condition{Type: kapv1alpha1.ConditionFallbackActive, Status: metav1.ConditionFalse,
+			Reason: "BelowThreshold", Message: fmt.Sprintf("models are replaced when usage reaches %d%% of the limit", percent)}
+	}
+	slices.Sort(subjects)
+	return metav1.Condition{Type: kapv1alpha1.ConditionFallbackActive, Status: metav1.ConditionTrue,
+		Reason: "ThresholdReached", Message: fmt.Sprintf("usage reached %d%% of the limit for %s; models are replaced until the period ends", percent, strings.Join(subjects, ", "))}
+}
+
+// fallbackPercent returns the percentage of the limit from which on models are
+// replaced, or 0 if the budget replaces none.
+func fallbackPercent(ab *kapv1alpha1.AgentBudget) int {
+	f := ab.Spec.ModelFallback
+	switch {
+	case f == nil:
+		return 0
+	case f.AtPercent == 0:
+		return kapv1alpha1.DefaultFallbackPercent
+	}
+	return int(f.AtPercent)
 }
 
 func subjectName(s string) string {
@@ -397,6 +432,10 @@ func (b *BudgetStatus) alert(ctx context.Context, ab *kapv1alpha1.AgentBudget, p
 	if !slices.Contains(thresholds, 100) {
 		thresholds = append(thresholds, 100)
 	}
+	fallbackAt := fallbackPercent(ab)
+	if fallbackAt > 0 && !slices.Contains(thresholds, int32(fallbackAt)) {
+		thresholds = append(thresholds, int32(fallbackAt))
+	}
 	crossed := 0
 	for _, t := range thresholds {
 		if ratio*100 >= float64(t) && int(t) > crossed {
@@ -412,11 +451,14 @@ func (b *BudgetStatus) alert(ctx context.Context, ab *kapv1alpha1.AgentBudget, p
 	}
 	reason, kind := "BudgetThresholdReached", corev1.EventTypeWarning
 	note := fmt.Sprintf("Usage of %s reached %d%% of the limit", subjectName(u.Subject), crossed)
+	switch {
+	case crossed >= 100 && ab.Spec.OnExhausted != kapv1alpha1.ExhaustionActionAlert:
+		note += "; model calls are blocked until the period ends"
+	case fallbackAt > 0 && crossed >= fallbackAt:
+		note += "; models are replaced until the period ends"
+	}
 	if crossed >= 100 {
 		reason = "BudgetExhausted"
-		if ab.Spec.OnExhausted != kapv1alpha1.ExhaustionActionAlert {
-			note += "; model calls are blocked until the period ends"
-		}
 	}
 	b.Recorder.Eventf(ab, nil, kind, reason, "Alert", note)
 	return nil

@@ -287,3 +287,27 @@ func TestListAnomalies(t *testing.T) {
 		t.Errorf("anomalies after the retention period = %v", got)
 	}
 }
+
+func TestFallbackIsNotNewAccess(t *testing.T) {
+	c := &clock{now: base}
+	s := testStore(t, c.Now)
+	ctx := context.Background()
+	call := func(id, model string, fallback *event.Fallback) []Anomaly {
+		t.Helper()
+		got, err := s.RecordAndDetect(ctx, []event.Step{{ID: id, Kind: event.KindModelCall, Namespace: "team-a", Agent: "triage", RunID: "run-" + id,
+			Time: c.Now(), Provider: "openai", Model: model, Fallback: fallback, Decision: event.Decision{Allowed: true}}}, detect)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	call("m1", "gpt-5", nil)
+	advance(t, s, c, 96*time.Hour)
+	call("m2", "gpt-5", nil)
+	if got := call("m3", "gpt-5-mini", &event.Fallback{RequestedModel: "gpt-5", Budget: "team"}); len(got) != 0 {
+		t.Errorf("a model that a budget chose = %+v", got)
+	}
+	if got := call("m4", "gpt-4o", nil); len(got) != 1 || got[0].Access.Target != "openai/gpt-4o" {
+		t.Errorf("a model that the agent chose = %+v", got)
+	}
+}

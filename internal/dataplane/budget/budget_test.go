@@ -7,15 +7,18 @@ import (
 	"testing"
 	"time"
 
+	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 )
 
 // ledger is a fake server that allocates a cost limit in fixed grants.
 type ledger struct {
-	mu        sync.Mutex
-	limit     int64
-	grant     int64
-	consumed  int64
+	mu       sync.Mutex
+	limit    int64
+	grant    int64
+	consumed int64
+	// others is what other pods consumed.
+	others    int64
 	allocated int64
 	period    time.Time
 	calls     int
@@ -39,10 +42,11 @@ func (l *ledger) Lease(_ context.Context, claims []Claim) ([]Grant, error) {
 		if c.Release {
 			l.allocated = l.consumed
 		} else {
-			remaining := l.limit - l.consumed
+			remaining := l.limit - l.consumed - l.others
 			l.allocated = l.consumed + min(l.grant, max(remaining, 0))
 			g.Exhausted = remaining <= 0
 		}
+		g.Usage.CostMicros, g.LimitCostMicros = l.consumed+l.others, &l.limit
 		alloc := l.allocated
 		g.AllocatedCostMicros = &alloc
 		out = append(out, g)
@@ -249,5 +253,87 @@ func TestUpdateKeepsState(t *testing.T) {
 	st := m.Status()
 	if len(st) != 2 || st[0].Consumed.CostMicros != 10 || st[0].Enforced || st[1].Budget != "org" {
 		t.Errorf("status = %+v", st)
+	}
+}
+
+func fallbackTo(percent int32, model string, replace ...string) *kapv1alpha1.ModelFallback {
+	return &kapv1alpha1.ModelFallback{AtPercent: percent, Models: []kapv1alpha1.ModelReplacement{{Provider: "openai", Replace: replace, With: model}}}
+}
+
+func TestFallback(t *testing.T) {
+	l := &ledger{limit: 1000, grant: 1000}
+	m, now := newTestManager(l, Budget{Name: "team", Enforce: true, Fallback: fallbackTo(0, "mini", "large*")})
+	ctx := context.Background()
+	check := func(provider, model, want, wantBudget string) {
+		t.Helper()
+		if got, budget := m.Fallback(provider, model); got != want || budget != wantBudget {
+			t.Errorf("Fallback(%s, %s) = %q, %q, want %q, %q", provider, model, got, budget, want, wantBudget)
+		}
+	}
+	check("openai", "large", "large", "")
+	m.Admit(ctx)
+	m.Record(1, money.Micros(799))
+	check("openai", "large", "large", "")
+
+	// The pod's own usage counts before it is reported.
+	m.Record(1, money.Micros(1))
+	check("openai", "large", "mini", "team")
+	check("openai", "large-2", "mini", "team")
+	check("openai", "other", "other", "")
+	check("openai", "mini", "mini", "")
+	check("anthropic", "large", "large", "")
+	if !m.Status()[0].Fallback {
+		t.Error("the status does not report the fallback")
+	}
+
+	// It is not counted twice once the server knows it.
+	m.renew(ctx, []string{"team"}, func(*state, time.Time) bool { return true })
+	if used := m.budgets["team"].usage.CostMicros; used != 800 {
+		t.Fatalf("usage = %d", used)
+	}
+	check("openai", "large", "mini", "team")
+
+	*now = now.Add(24 * time.Hour)
+	check("openai", "large", "large", "")
+}
+
+func TestFallbackCountsOtherPods(t *testing.T) {
+	l := &ledger{limit: 1000, grant: 100, others: 850}
+	m, _ := newTestManager(l, Budget{Name: "team", Fallback: fallbackTo(90, "mini")})
+	m.renew(context.Background(), []string{"team"}, (*state).needsRenewal)
+	if model, _ := m.Fallback("openai", "large"); model != "large" {
+		t.Errorf("model = %q below the threshold", model)
+	}
+	m.Record(1, money.Micros(50))
+	if model, budget := m.Fallback("openai", "large"); model != "mini" || budget != "team" {
+		t.Errorf("model = %q, budget %q", model, budget)
+	}
+}
+
+func TestFallbackOfSeveralBudgets(t *testing.T) {
+	l := &ledger{limit: 100, grant: 100, others: 95}
+	// Each budget replaces a model once, whatever the order of the budgets, and
+	// budgets that replace each other's models do not loop.
+	m, _ := newTestManager(l,
+		Budget{Name: "a", Fallback: fallbackTo(90, "small", "medium")},
+		Budget{Name: "b", Fallback: fallbackTo(90, "medium", "large", "small")},
+		Budget{Name: "c", Fallback: fallbackTo(99, "tiny")},
+	)
+	m.renew(context.Background(), []string{"a", "b", "c"}, (*state).needsRenewal)
+	if model, budget := m.Fallback("openai", "large"); model != "small" || budget != "a" {
+		t.Errorf("model = %q, budget %q", model, budget)
+	}
+}
+
+func TestFallbackAppliesFirstMatch(t *testing.T) {
+	b := Budget{Fallback: &kapv1alpha1.ModelFallback{Models: []kapv1alpha1.ModelReplacement{
+		{Provider: "openai", Replace: []string{"large"}, With: "medium"},
+		{Provider: "openai", Replace: []string{"medium"}, With: "small"},
+	}}}
+	if got := b.replacement("openai", "large"); got != "medium" {
+		t.Errorf("large is replaced with %q", got)
+	}
+	if got := b.replacement("openai", "medium"); got != "small" {
+		t.Errorf("medium is replaced with %q", got)
 	}
 }

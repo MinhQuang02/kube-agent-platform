@@ -71,6 +71,8 @@ type BudgetRef struct {
 	Name string `json:"name"`
 	// Enforce blocks model calls once the budget is exhausted.
 	Enforce bool `json:"enforce,omitempty"`
+	// Fallback replaces models once usage comes close to the limit.
+	Fallback *kapv1alpha1.ModelFallback `json:"fallback,omitempty"`
 }
 
 // PeerRef identifies an agent that the agent may call.

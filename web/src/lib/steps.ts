@@ -54,6 +54,7 @@ export function deniedBy(s: Step): string {
 /** Summarizes the details of a step for a timeline row. */
 export function stepDetails(s: Step): string {
   const parts: string[] = [];
+  if (s.fallback) parts.push(`${s.fallback.requestedModel} requested, replaced by budget ${s.fallback.budget}`);
   if (s.kind === "ModelCall" && s.usage) {
     parts.push(`${s.usage.inputTokens}/${s.usage.outputTokens} tokens`);
   }

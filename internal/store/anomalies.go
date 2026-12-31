@@ -118,7 +118,8 @@ SELECT namespace, agent, run_id, time, access_kind, target
 FROM (
     SELECT DISTINCT ON (namespace, agent, access_kind, target) namespace, agent, run_id, time, access_kind, target
     FROM ` + accessSteps + ` steps
-    WHERE allowed
+    -- A budget, not the agent, chose the model of a call with a fallback.
+    WHERE allowed AND NOT fallback
     ORDER BY namespace, agent, access_kind, target, time
 ) b
 WHERE NOT EXISTS (

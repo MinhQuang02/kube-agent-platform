@@ -235,9 +235,12 @@ const policies = [
   },
 ];
 
-const budget = (name: string, cost: string, limit: string, more = {}) => ({
+const fallback = (models: { provider: string; replace?: string[]; with: string }[]) => ({ modelFallback: { atPercent: 80, models } });
+const falling = { conditions: [{ type: "Ready", status: "True" }, { type: "FallbackActive", status: "True", message: "usage reached 80% of the limit" }] };
+
+const budget = (name: string, cost: string, limit: string, more = {}, spec = {}) => ({
   metadata: { name, namespace: "team-a" },
-  spec: { period: "Monthly", limit: { cost: limit }, alertThresholds: [50, 80] },
+  spec: { period: "Monthly", limit: { cost: limit }, alertThresholds: [50, 80], ...spec },
   status: { usage: { cost, tokens: 1_204_000 }, matchedAgents: 3, conditions: [{ type: "Ready", status: "True" }], ...more },
 });
 
@@ -292,7 +295,7 @@ async function mockBackend(page: Page) {
       case `GET ${KAP}/agentpolicies`:
         return json(route, { metadata: {}, items: policies });
       case `GET ${KAP}/agentbudgets`:
-        return json(route, { metadata: {}, items: [budget("support", "31.40", "100"), budget("research", "88.12", "100"), budget("trial", "20", "20", { conditions: [{ type: "Exhausted", status: "True" }] })] });
+        return json(route, { metadata: {}, items: [budget("support", "31.40", "100"), budget("research", "88.12", "100", falling, fallback([{ provider: "openai", replace: ["gpt-5", "gpt-5.1*"], with: "gpt-5-mini" }])), budget("trial", "20", "20", { conditions: [{ type: "Exhausted", status: "True" }] })] });
       case `GET ${RECORDS}/agentaccesses`:
         return json(route, { metadata: {}, items: [access] });
       case `GET ${RECORDS}/steps`:
@@ -488,7 +491,12 @@ test("fits the names that clusters use without cutting off columns", async ({ pa
         spec: { ...approval.spec, agent: agentName, run: runID, toolServer: denied.server, tool: denied.tool, arguments: { to: "a".repeat(200), body: "First line\n\nSecond line", attachments: [{ name: "report.pdf", url: `https://files.example.com/${"x".repeat(200)}` }] } },
       },
     ],
-    [`${KAP}/agentbudgets`]: [{ ...budget("customer-operations-monthly", "1204.123456", "2500"), metadata: { name: "customer-operations-monthly", namespace: ns } }],
+    [`${KAP}/agentbudgets`]: [{
+      ...budget("customer-operations-monthly", "2204.123456", "2500",
+        { conditions: [{ type: "FallbackActive", status: "True" }, { type: "Ready", status: "False", reason: "ReplacementUnavailable", message: 'the replacement "gpt-4.1-mini-2025-04-14" of model provider "openai-production" is not granted to: customer-operations-escalation-triage' }] },
+        fallback([{ provider: "openai-production", with: "gpt-4.1-mini-2025-04-14" }])),
+      metadata: { name: "customer-operations-monthly", namespace: ns },
+    }],
   };
   await page.route("**/api/k8s/apis/**", (route) => {
     const items = lists[new URL(route.request().url()).pathname];

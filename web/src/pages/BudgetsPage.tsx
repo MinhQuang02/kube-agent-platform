@@ -1,4 +1,4 @@
-import { AlertTriangle, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, XCircle } from "lucide-react";
 import { useBudgets } from "@/api/queries";
 import type { AgentBudget } from "@/api/types";
 import { useNamespace } from "@/app/namespace";
@@ -30,7 +30,7 @@ export function BudgetsPage() {
                   <TH>Period</TH>
                   <TH>Cost</TH>
                   <TH>Tokens</TH>
-                  <TH>When exhausted</TH>
+                  <TH>At the limit</TH>
                   <TH>Status</TH>
                 </tr>
               </THead>
@@ -89,11 +89,17 @@ function BudgetRow({ budget: b, showNamespace }: { budget: AgentBudget; showName
           label={`Tokens of ${b.metadata.name}`}
         />
       </TD>
-      <TD>{b.spec.onExhausted === "Alert" ? "Alert only" : "Block model calls"}</TD>
+      <TD>
+        <Fallback budget={b} />
+        <div>
+          {b.spec.modelFallback && <span className="text-muted tabular">100%: </span>}
+          {b.spec.onExhausted === "Alert" ? "Alert only" : "Block model calls"}
+        </div>
+      </TD>
       <TD>
         {exhausted ? (
           <span className="inline-flex items-center gap-1.5 text-sm">
-            <XCircle className="size-3.5 text-critical" aria-hidden />
+            <XCircle className="size-3.5 shrink-0 text-critical" aria-hidden />
             Exhausted
           </span>
         ) : (
@@ -104,14 +110,51 @@ function BudgetRow({ budget: b, showNamespace }: { budget: AgentBudget; showName
   );
 }
 
+/** Lists the models that the budget replaces, and from which usage on. */
+function Fallback({ budget }: { budget: AgentBudget }) {
+  const f = budget.spec.modelFallback;
+  if (!f) return null;
+  return (
+    <div className="mb-1">
+      <span className="text-muted tabular">{f.atPercent ?? 80}%: </span>
+      Replace models
+      <ul className="mt-0.5 text-xs text-muted">
+        {f.models.map((m, i) => (
+          <li key={i} className="wrap-anywhere">
+            <span className="font-mono">{m.replace?.length ? m.replace.join(", ") : "all others"}</span> with{" "}
+            <span className="font-mono">
+              {m.provider}/{m.with}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function BudgetReady({ budget }: { budget: AgentBudget }) {
   const c = budget.status?.conditions?.find((x) => x.type === "Ready");
-  if (!c || c.status === "True") return <span className="text-muted">Within limit</span>;
+  const falling = budget.status?.conditions?.find((x) => x.type === "FallbackActive" && x.status === "True");
+  const problem = c && c.status !== "True" ? c : undefined;
+  if (!problem && !falling) return <span className="text-muted">Within limit</span>;
   return (
-    <span className="inline-flex items-center gap-1.5 text-sm" title={c.message}>
-      <AlertTriangle className="size-3.5 text-warning" aria-hidden />
-      {c.reason ?? "Not ready"}
-    </span>
+    <div className="flex flex-col gap-1 text-sm">
+      {falling && (
+        <span className="inline-flex items-center gap-1.5" title={falling.message}>
+          <ArrowDownRight className="size-3.5 shrink-0 text-warning" aria-hidden />
+          Replacing models
+        </span>
+      )}
+      {problem && (
+        <div>
+          <span className="inline-flex items-center gap-1.5">
+            <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden />
+            {problem.reason ?? "Not ready"}
+          </span>
+          {problem.message && <div className="max-w-64 text-xs wrap-anywhere text-muted">{problem.message}</div>}
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -19,7 +19,7 @@ installed with the platform as the `kap-console` Deployment and Service in the
 | Anomalies | Behavior that deviates from the agents' recent history, filtered by agent, type and time. The pages of agents and runs show their own anomalies. |
 | Access | The access of every agent with its findings, and reverse queries: the agents that can reach a host, a model, a model provider, a tool, a tool server, an agent or a secret, or that were observed to use a host, a model, a tool or an agent. |
 | Policies | Guardrail policies with their rules, the agents they select and the recent steps their rules matched. |
-| Budgets | Budgets with their consumption in the current period against their limits. |
+| Budgets | Budgets with their consumption in the current period against their limits, what happens near and at the limit, and whether models are being replaced. |
 | Audit | Verification of an agent's audit chain against the published checkpoint keys, and export of the chain as JSON. |
 
 The namespace selector at the top restricts every page to a namespace. Users

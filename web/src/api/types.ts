@@ -192,6 +192,7 @@ export interface AgentBudget {
     limit: { cost?: string; tokens?: number };
     alertThresholds?: number[];
     onExhausted?: string;
+    modelFallback?: { atPercent?: number; models: { provider: string; replace?: string[]; with: string }[] };
   };
   status?: {
     conditions?: Condition[];
@@ -290,6 +291,7 @@ export interface Step {
     outputTokens: number;
     costMicros: number;
   };
+  fallback?: { requestedModel: string; budget: string };
   server?: string;
   tool?: string;
   toolResultError?: boolean;

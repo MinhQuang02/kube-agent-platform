@@ -405,6 +405,45 @@ describe("budgets", () => {
     expect(screen.getByText("$60.00 of $100.00")).toBeInTheDocument();
     expect(screen.getByText("60%")).toBeInTheDocument();
   });
+
+  it("shows which models a budget replaces and what prevents it", async () => {
+    fakeBackend({
+      [`GET ${KAP}/namespaces/team-a/agentbudgets`]: {
+        metadata: {},
+        items: [
+          {
+            metadata: { name: "daily", namespace: "team-a" },
+            spec: {
+              period: "Daily",
+              limit: { cost: "10" },
+              modelFallback: {
+                atPercent: 70,
+                models: [
+                  { provider: "openai", replace: ["gpt-5"], with: "gpt-5-mini" },
+                  { provider: "anthropic", with: "claude-haiku-4-5" },
+                ],
+              },
+            },
+            status: {
+              usage: { cost: "8" },
+              matchedAgents: 2,
+              conditions: [
+                { type: "FallbackActive", status: "True", reason: "ThresholdReached" },
+                { type: "Ready", status: "False", reason: "ReplacementUnavailable", message: "not granted to: triage" },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    renderApp("/budgets", "team-a");
+    expect(await screen.findByText("Replacing models")).toBeInTheDocument();
+    expect(screen.getByText("70%:")).toBeInTheDocument();
+    const items = screen.getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual(expect.arrayContaining(["gpt-5 with openai/gpt-5-mini", "all others with anthropic/claude-haiku-4-5"]));
+    expect(screen.getByText("ReplacementUnavailable")).toBeInTheDocument();
+    expect(screen.getByText("not granted to: triage")).toBeInTheDocument();
+  });
 });
 
 describe("audit", () => {

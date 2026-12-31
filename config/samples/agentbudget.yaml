@@ -11,7 +11,8 @@ spec:
   alertThresholds: [50, 80, 95]
   onExhausted: Block
 ---
-# Each production agent may spend at most 20 dollars per day.
+# Each production agent may spend at most 20 dollars per day, and continues on a
+# cheaper model from 16 dollars on.
 apiVersion: kap.dev/v1alpha1
 kind: AgentBudget
 metadata:
@@ -24,3 +25,9 @@ spec:
   period: Daily
   limit:
     cost: "20.00"
+  modelFallback:
+    atPercent: 80
+    models:
+      - provider: openai
+        replace: ["gpt-5"]
+        with: gpt-5-mini
