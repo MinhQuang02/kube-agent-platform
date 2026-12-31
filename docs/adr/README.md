@@ -30,6 +30,7 @@ decision that changes is superseded by a new record.
 | [0022](0022-delegated-user-identity.md) | Act for users with exchanged tokens | Accepted |
 | [0023](0023-agent-revisions.md) | Roll out agents as revisions | Accepted |
 | [0024](0024-rollout-gates.md) | Decide rollouts by the runs of the candidate | Accepted |
+| [0025](0025-warm-pools.md) | Execute tasks in sandboxes that wait for them | Accepted |
 
 ## Template
 

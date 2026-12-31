@@ -37,10 +37,23 @@ const (
 	ReasonRunTerminated   = "RunTerminated"
 	ReasonInvalidTemplate = "InvalidTemplate"
 	ReasonNoRevision      = "NoRevision"
+
+	// ReasonSandboxClaimed means the task runs in a sandbox of the agent's warm
+	// pool, or waits for one.
+	ReasonSandboxClaimed   = "SandboxClaimed"
+	ReasonSandboxSucceeded = "SandboxSucceeded"
+	ReasonSandboxFailed    = "SandboxFailed"
 )
 
-// EnvTaskInput is the environment variable that carries AgentTaskSpec.Input.
-const EnvTaskInput = "KAP_TASK_INPUT"
+const (
+	// EnvTaskInput is the environment variable that carries AgentTaskSpec.Input
+	// in pods that are created for a task.
+	EnvTaskInput = "KAP_TASK_INPUT"
+
+	// EnvTaskURL is the environment variable with the URL of the sidecar at which
+	// the pods of Task agents read AgentTaskSpec.Input.
+	EnvTaskURL = "KAP_TASK_URL"
+)
 
 // AgentTaskSpec defines a unit of work for a Task agent.
 // +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec is immutable"
@@ -50,14 +63,15 @@ type AgentTaskSpec struct {
 	// +kubebuilder:validation:MaxLength=253
 	Agent string `json:"agent"`
 
-	// Input is passed to the agent containers in the KAP_TASK_INPUT environment
-	// variable.
+	// Input is what the agent should do. Agent containers read it from the URL in
+	// the KAP_TASK_URL environment variable or, unless the agent has a warm pool,
+	// from the KAP_TASK_INPUT environment variable.
 	// +kubebuilder:validation:MaxLength=32768
 	// +optional
 	Input string `json:"input,omitempty"`
 
-	// TTLSecondsAfterFinished limits the lifetime of the task's Job after it
-	// finishes. The AgentTask itself is retained.
+	// TTLSecondsAfterFinished limits the lifetime of the task's Job or sandbox
+	// after it finishes. The AgentTask itself is retained.
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	TTLSecondsAfterFinished *int32 `json:"ttlSecondsAfterFinished,omitempty"`
@@ -99,9 +113,19 @@ type AgentTaskStatus struct {
 	// +optional
 	Revision string `json:"revision,omitempty"`
 
-	// JobName is the name of the Job that executes the task.
+	// JobName is the name of the Job that executes the task, unless a sandbox of
+	// the agent's warm pool does.
 	// +optional
 	JobName string `json:"jobName,omitempty"`
+
+	// SandboxClaimName is the name of the SandboxClaim that holds the sandbox of
+	// the agent's warm pool that executes the task.
+	// +optional
+	SandboxClaimName string `json:"sandboxClaimName,omitempty"`
+
+	// PodName is the name of the pod that executes the task.
+	// +optional
+	PodName string `json:"podName,omitempty"`
 
 	// StartTime is when the task's pod started.
 	// +optional

@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
+	sandboxextv1beta1 "sigs.k8s.io/agent-sandbox/extensions/api/v1beta1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -44,6 +45,11 @@ type AgentReconciler struct {
 	RuleLabels map[string]string
 	// Recorder reports the progress of rollouts as events, if set.
 	Recorder events.EventRecorder
+	// Sandboxes tells whether warm pools are available. Injector adds the data
+	// plane to the pods of warm pools before the admission webhook does, so that a
+	// new version of it replaces them; nil if the webhook is disabled.
+	Sandboxes *Sandboxes
+	Injector  PodInjector
 	// Now returns the current time; time.Now if nil.
 	Now func() time.Time
 }
@@ -108,6 +114,9 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if reconcileErr == nil {
 		reconcileErr = r.reconcileResources(ctx, agent, ro)
 	}
+	if reconcileErr == nil {
+		reconcileErr = r.reconcileWarmPool(ctx, agent)
+	}
 	slo, sloErr := r.reconcileSLOs(ctx, agent)
 	missing, refErr := r.missingReferences(ctx, agent)
 	pods, podErr := r.countPods(ctx, agent)
@@ -128,6 +137,9 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	}
 	if ro != nil && ro.requeueAfter > 0 && (result.RequeueAfter == 0 || ro.requeueAfter < result.RequeueAfter) {
 		result.RequeueAfter = ro.requeueAfter
+	}
+	if warmPool(agent) != nil && agent.Status.WarmPool == nil && (result.RequeueAfter == 0 || sandboxRetryInterval < result.RequeueAfter) {
+		result.RequeueAfter = sandboxRetryInterval
 	}
 	return result, errors.Join(reconcileErr, sloErr, refErr, podErr, waitErr)
 }
@@ -353,7 +365,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		GenericFunc: func(_ event.GenericEvent) bool { return false },
 	}
 
-	return ctrl.NewControllerManagedBy(mgr).
+	c, err := ctrl.NewControllerManagedBy(mgr).
 		For(&kapv1alpha1.Agent{}).
 		Owns(&kapv1alpha1.AgentRevision{}).
 		Owns(&corev1.ServiceAccount{}).
@@ -366,7 +378,12 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&kapv1alpha1.IdentityProvider{}, identityToAgents, builder.WithPredicates(createOrDelete)).
 		Watches(&kapv1alpha1.Agent{}, calleeToAgents, builder.WithPredicates(a2aChanged())).
 		Named("agent").
-		Complete(r)
+		Build(r)
+	if err != nil {
+		return err
+	}
+	r.Sandboxes.watch(c, &sandboxextv1beta1.SandboxWarmPool{}, &kapv1alpha1.Agent{})
+	return nil
 }
 
 // a2aChanged filters agent events to those that can change which agents may

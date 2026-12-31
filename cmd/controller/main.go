@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	sandboxextv1beta1 "sigs.k8s.io/agent-sandbox/extensions/api/v1beta1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -114,6 +115,7 @@ func run(o options) error {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kapv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(sandboxextv1beta1.AddToScheme(scheme))
 
 	var tlsOpts []func(*tls.Config)
 	if !o.enableHTTP2 {
@@ -166,12 +168,18 @@ func run(o options) error {
 		return fmt.Errorf("--prometheus-rule-labels: %w", err)
 	}
 	c := mgr.GetClient()
+	sandboxes, err := controller.NewSandboxes(mgr)
+	if err != nil {
+		return err
+	}
+	agents := &controller.AgentReconciler{Client: c, APIReader: mgr.GetAPIReader(), RuleLabels: ruleLabels,
+		Recorder: mgr.GetEventRecorder(controller.FieldOwner), Sandboxes: sandboxes}
 	setups := []struct {
 		name  string
 		setup func(ctrl.Manager) error
 	}{
-		{"Agent", (&controller.AgentReconciler{Client: c, APIReader: mgr.GetAPIReader(), RuleLabels: ruleLabels, Recorder: mgr.GetEventRecorder(controller.FieldOwner)}).SetupWithManager},
-		{"AgentTask", (&controller.AgentTaskReconciler{Client: c}).SetupWithManager},
+		{"Agent", agents.SetupWithManager},
+		{"AgentTask", (&controller.AgentTaskReconciler{Client: c, Sandboxes: sandboxes}).SetupWithManager},
 		{"ModelProvider", (&controller.ModelProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},
 		{"ToolServer", (&controller.ToolServerReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},
 		{"IdentityProvider", (&controller.IdentityProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},
@@ -215,9 +223,11 @@ func run(o options) error {
 	}
 
 	if o.enableWebhooks {
-		if err := setupWebhooks(mgr, o, rotator); err != nil {
+		injector, err := setupWebhooks(mgr, o, rotator)
+		if err != nil {
 			return err
 		}
+		agents.Injector = injector
 		if err := mgr.AddReadyzCheck("webhook", mgr.GetWebhookServer().StartedChecker()); err != nil {
 			return err
 		}
@@ -231,17 +241,17 @@ func run(o options) error {
 	return mgr.Start(ctx)
 }
 
-func setupWebhooks(mgr ctrl.Manager, o options, rotator *controller.CertificateRotator) error {
+func setupWebhooks(mgr ctrl.Manager, o options, rotator *controller.CertificateRotator) (*webhook.Injector, error) {
 	if o.sidecarImage == "" || o.initImage == "" {
-		return errors.New("--sidecar-image and --init-image are required when webhooks are enabled")
+		return nil, errors.New("--sidecar-image and --init-image are required when webhooks are enabled")
 	}
 	ports, err := redirect.ParsePorts(o.excludePorts)
 	if err != nil {
-		return fmt.Errorf("--sidecar-exclude-outbound-ports: %w", err)
+		return nil, fmt.Errorf("--sidecar-exclude-outbound-ports: %w", err)
 	}
 	cidrs, err := redirect.ParseCIDRs(o.excludeCIDRs)
 	if err != nil {
-		return fmt.Errorf("--sidecar-exclude-outbound-cidrs: %w", err)
+		return nil, fmt.Errorf("--sidecar-exclude-outbound-cidrs: %w", err)
 	}
 	cidrStrings := make([]string, len(cidrs))
 	for i, p := range cidrs {
@@ -262,10 +272,11 @@ func setupWebhooks(mgr ctrl.Manager, o options, rotator *controller.CertificateR
 		LogLevel:             o.sidecarLogLevel,
 	}
 	decoder := admission.NewDecoder(mgr.GetScheme())
+	injector := &webhook.Injector{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Config: cfg, Decoder: decoder}
 	server := mgr.GetWebhookServer()
-	server.Register("/mutate-pods", &ctrlwebhook.Admission{Handler: &webhook.Injector{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Config: cfg, Decoder: decoder}})
+	server.Register("/mutate-pods", &ctrlwebhook.Admission{Handler: injector})
 	server.Register("/validate-pods", &ctrlwebhook.Admission{Handler: &webhook.Validator{Config: cfg, Decoder: decoder}})
-	return nil
+	return injector, nil
 }
 
 func syncWithRetry(ctx context.Context, r *controller.CertificateRotator) error {

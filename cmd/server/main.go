@@ -135,7 +135,10 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		Metrics:                metricsOpts,
 		HealthProbeBindAddress: probeAddr,
 		Cache: cache.Options{
-			ByObject: map[client.Object]cache.ByObject{&corev1.Pod{}: {Label: governedPods}},
+			ByObject: map[client.Object]cache.ByObject{
+				&corev1.Pod{}:            {Label: governedPods},
+				&kapv1alpha1.AgentTask{}: {Transform: server.TrimTask},
+			},
 		},
 		Client: client.Options{
 			Cache: &client.CacheOptions{DisableFor: []client.Object{&corev1.Secret{}}},

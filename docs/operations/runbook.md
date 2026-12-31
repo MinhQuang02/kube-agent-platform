@@ -211,6 +211,39 @@ the agent dashboard.
    relay an `X-Kap-User` header that a client sends. Recreate the pods of an agent
    before it relies on `spec.users`.
 
+## Warm pools
+
+Agents with `spec.runtime.warmPool` need the controller and the extensions of
+[agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox). The platform is tested
+with v1.0.15:
+
+```sh
+kubectl apply --server-side -f \
+  https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.15/sandbox-with-extensions.yaml
+```
+
+The controller notices the installation within 30 seconds. Look at the pool of an agent and
+the sandboxes that execute tasks:
+
+```sh
+kubectl -n NAMESPACE get agent AGENT -o jsonpath='{.status.warmPool}'
+kubectl -n NAMESPACE get sandboxwarmpools,sandboxclaims -l kap.dev/agent=AGENT
+```
+
+- **Size.** Every waiting sandbox occupies the resources that its containers request,
+  including those of the sidecar. Size the pool for the number of tasks that arrive while
+  a replacement starts. More tasks start in new pods, which takes as long as without a
+  pool.
+- **Sandboxes that do not become ready.** Their pods show the cause, as for any other pod.
+  An agent that exits before it has read its task leaves a failed sandbox in the pool,
+  which agent-sandbox replaces after a grace period of five minutes. Agents must wait for
+  the task instead of exiting without one.
+- **Changes.** Each change of the agent, and each upgrade of the platform that changes the
+  sidecar, replaces the waiting sandboxes. Sandboxes with a task finish it.
+- **Removing agent-sandbox.** Remove `warmPool` from the agents first. The controller
+  checks for agent-sandbox only until it finds it; restart the controller after
+  removing its CRDs.
+
 ## Keys and certificates
 
 | Material | Where | Rotation |
@@ -247,4 +280,6 @@ of the `kap-identity-jwks` ConfigMap; publish it again after each rotation.
 | The agent's model calls fail with `429` | An enforced budget is exhausted, or the server cannot be reached to verify it. |
 | An egress connection is refused | The host is not in `spec.egress.allowedHosts`, or a guardrail denies it. |
 | Every model or tool call is a run of its own | Requests reach the agent without passing the sidecar's inbound listener, for example through `kubectl port-forward`. |
+| A task stays `Pending` with the reason `SandboxClaimed` | No sandbox is bound to it yet, or its pod does not start: `kubectl -n NAMESPACE describe sandboxclaim TASK`. |
+| A task in a warm pool ends without doing anything | The agent reads `KAP_TASK_INPUT`, which is not set in sandboxes. It must read its task from `KAP_TASK_URL`. |
 | A run stays `Running` | Runs named by the caller end after `--run-idle-timeout` (15 minutes) without requests. |

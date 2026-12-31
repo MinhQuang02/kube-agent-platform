@@ -61,9 +61,10 @@ The controller turns declarative resources into Kubernetes objects:
 | `Agent` (managed, `Service`) | ServiceAccount, Deployment |
 | `Agent` (managed, `Scheduled`) | ServiceAccount, CronJob |
 | `Agent` (managed, `Task`) | ServiceAccount |
+| `Agent` (managed, `Task`, with a warm pool) | SandboxTemplate and SandboxWarmPool of [agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) |
 | `Agent` (managed, with a rollout) | AgentRevisions, and the candidate's Deployment of a `Service` agent |
 | `Agent` (any, quarantined) | Deny-all NetworkPolicy |
-| `AgentTask` | Job |
+| `AgentTask` | Job, or SandboxClaim if the agent has a warm pool |
 
 Owned objects carry controller references and are applied with server-side
 apply, so the controller only manages the fields it sets and objects are garbage

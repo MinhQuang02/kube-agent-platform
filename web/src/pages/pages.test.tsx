@@ -208,6 +208,25 @@ describe("agent", () => {
     expect(screen.getByText("Not ready")).toBeInTheDocument();
   });
 
+  it.each([
+    ["2 of 3 sandboxes ready", { warmPool: { name: "triage-0a1b2c3d", size: 3, ready: 2 } }],
+    [
+      "agent-sandbox is not installed",
+      { conditions: [{ type: "WarmPoolReady", status: "False", reason: "AgentSandboxNotInstalled", message: "agent-sandbox is not installed" }] },
+    ],
+  ])("shows the warm pool of a task agent: %s", async (want, status) => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: { ...summary, mode: "Task" },
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: {
+        ...agent,
+        spec: { ...agent.spec, mode: "Task", runtime: { warmPool: { size: 3 } } },
+        status: { pods: 2, ...status },
+      },
+    });
+    renderApp("/agents/team-a/triage");
+    expect((await screen.findByText("Warm pool")).nextElementSibling).toHaveTextContent(want);
+  });
+
   it("hides actions the user may not take", async () => {
     fakeBackend({
       "POST /api/k8s/apis/authorization.k8s.io/v1/selfsubjectaccessreviews": { status: { allowed: false } },

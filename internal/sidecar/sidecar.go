@@ -75,6 +75,9 @@ type Options struct {
 	// Approvals obtains approvals of held tool calls from the server.
 	// Without it, tool calls that require approval are denied.
 	Approvals proxy.Approvals
+	// Tasks obtains the task of the pod from the server. Without it, Task agents
+	// cannot read their task from the sidecar.
+	Tasks proxy.Tasks
 }
 
 // Source delivers configuration bundles to the sidecar. Run calls apply with
@@ -123,7 +126,7 @@ func New(o Options) (*Sidecar, error) {
 		log:      o.Logger,
 		proxy: proxy.New(proxy.Options{Identity: o.Identity, Sink: o.Sink, Logger: o.Logger,
 			Budgets: budgetsOrNil(o.Budgets), IdentityTokens: o.IdentityTokens, Approvals: o.Approvals,
-			Callers: o.Callers, Users: o.Users, Probes: o.Probes}),
+			Callers: o.Callers, Users: o.Users, Probes: o.Probes, Tasks: o.Tasks}),
 	}, nil
 }
 

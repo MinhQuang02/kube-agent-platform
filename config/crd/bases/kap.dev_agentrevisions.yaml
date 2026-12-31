@@ -195,6 +195,25 @@ spec:
                       RuntimeClassName selects the RuntimeClass, for example a gVisor or Kata
                       Containers runtime, used for the agent's pods.
                     type: string
+                  warmPool:
+                    description: |-
+                      WarmPool keeps pods of a Task agent running before their task exists, so
+                      that tasks start without waiting for a pod. It requires agent-sandbox in the
+                      cluster; without it, each task starts a pod of its own. The agent reads its
+                      task from the URL in the KAP_TASK_URL environment variable, because
+                      KAP_TASK_INPUT is not set in these pods.
+                    properties:
+                      size:
+                        description: |-
+                          Size is the number of sandboxes that wait for a task. A sandbox that
+                          receives a task is replaced.
+                        format: int32
+                        maximum: 500
+                        minimum: 1
+                        type: integer
+                    required:
+                    - size
+                    type: object
                 type: object
               template:
                 description: Template is the agent's pod template.

@@ -58,7 +58,7 @@ export interface Agent {
     workload: { template?: unknown; selector?: LabelSelector };
     replicas?: number;
     schedule?: { cron: string; timeZone?: string; concurrencyPolicy?: string };
-    runtime?: { runtimeClassName?: string };
+    runtime?: { runtimeClassName?: string; warmPool?: { size: number } };
     models?: { provider: string; allow?: string[] }[];
     tools?: { server: string; allow?: string[] }[];
     agents?: { agent: string; namespace?: string }[];
@@ -88,6 +88,7 @@ export interface Agent {
     stableRevision?: string;
     candidateRevision?: string;
     rollout?: RolloutStatus;
+    warmPool?: { name: string; size: number; ready: number; revision?: string };
   };
 }
 

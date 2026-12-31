@@ -22,6 +22,7 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/run"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/task"
 	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -84,6 +85,9 @@ type Options struct {
 	// Approvals obtains the approval of tool calls that RequireApproval
 	// rules hold. Without it, such calls are denied.
 	Approvals Approvals
+	// Tasks obtains the task of a Task agent's pod. Without it, the task endpoint
+	// responds that there is none.
+	Tasks Tasks
 }
 
 // IdentityTokens obtains identity tokens for tool servers and other agents.
@@ -128,10 +132,12 @@ type Proxy struct {
 	users     UserTokens
 	probes    map[Probe]bool
 	approvals Approvals
+	tasks     Tasks
 	now       func() time.Time
 
 	cfg              atomic.Pointer[config.Snapshot]
 	lockdown         atomic.Pointer[string]
+	assigned         atomic.Pointer[task.Assignment]
 	tracker          *run.Tracker
 	inbound          inboundRuns
 	inboundTransport http.RoundTripper
@@ -152,6 +158,7 @@ func New(o Options) *Proxy {
 		users:     o.Users,
 		probes:    make(map[Probe]bool, len(o.Probes)),
 		approvals: o.Approvals,
+		tasks:     o.Tasks,
 		now:       time.Now,
 		tracker:   run.NewTracker(run.Limits{}),
 	}
@@ -235,6 +242,7 @@ func (p *Proxy) Handler() http.Handler {
 	mux.HandleFunc("/mcp/{server}/{path...}", p.serveTool)
 	mux.HandleFunc("/a2a/{agent}", p.serveAgent)
 	mux.HandleFunc("/a2a/{agent}/{path...}", p.serveAgent)
+	mux.HandleFunc(task.Path, p.serveTask)
 	return mux
 }
 

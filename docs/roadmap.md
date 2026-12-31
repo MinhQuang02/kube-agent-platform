@@ -118,6 +118,6 @@ tested increment. Items may move between milestones as the design evolves; the
 ## Milestone 13: Sandboxed agents
 
 - [x] Agents in gVisor, covered by the end-to-end tests
-- [ ] Pre-warmed sandboxes for task agents
+- [x] Pre-warmed sandboxes for task agents
 - [ ] Switch to a cheaper model when a budget is nearly exhausted
 - [ ] Release v0.8.0

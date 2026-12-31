@@ -54,6 +54,10 @@ const (
 	// It is absent from agents without a rollout.
 	ConditionRolledOut = "RolledOut"
 
+	// ConditionWarmPoolReady reports whether the agent's warm pool holds the
+	// configured number of sandboxes. It is present on agents with a warm pool.
+	ConditionWarmPoolReady = "WarmPoolReady"
+
 	ReasonReconciled        = "Reconciled"
 	ReasonReconcileFailed   = "ReconcileFailed"
 	ReasonSuspended         = "Suspended"
@@ -63,6 +67,15 @@ const (
 	// ReasonWaitingForPods reports that the Deployment of a service agent has
 	// too few available pods.
 	ReasonWaitingForPods = "WaitingForPods"
+
+	// ReasonSandboxesReady means every sandbox of the warm pool can receive a task.
+	ReasonSandboxesReady = "SandboxesReady"
+	// ReasonWaitingForSandboxes means the warm pool holds fewer ready sandboxes
+	// than its size.
+	ReasonWaitingForSandboxes = "WaitingForSandboxes"
+	// ReasonAgentSandboxMissing means the agent-sandbox API is not installed, so
+	// that each task starts a pod of its own.
+	ReasonAgentSandboxMissing = "AgentSandboxNotInstalled"
 
 	// ReasonRulesApplied reports that the SLO rules are applied.
 	ReasonRulesApplied = "RulesApplied"
@@ -77,6 +90,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="!has(self.a2a) || self.mode == 'Service'",message="a2a is only supported for Service agents"
 // +kubebuilder:validation:XValidation:rule="!has(self.users) || self.mode == 'Service'",message="users is only supported for Service agents"
 // +kubebuilder:validation:XValidation:rule="!has(self.rollout) || (has(self.workload.template) && self.mode in ['Service', 'Task'])",message="rollout is only supported for managed Service and Task agents"
+// +kubebuilder:validation:XValidation:rule="!has(self.runtime) || !has(self.runtime.warmPool) || (has(self.workload.template) && self.mode == 'Task')",message="runtime.warmPool is only supported for managed Task agents"
 type AgentSpec struct {
 	// Mode determines which workload the platform manages and how runs are delimited.
 	// +kubebuilder:default=Service
@@ -302,6 +316,23 @@ type RuntimeSpec struct {
 	// Containers runtime, used for the agent's pods.
 	// +optional
 	RuntimeClassName *string `json:"runtimeClassName,omitempty"`
+
+	// WarmPool keeps pods of a Task agent running before their task exists, so
+	// that tasks start without waiting for a pod. It requires agent-sandbox in the
+	// cluster; without it, each task starts a pod of its own. The agent reads its
+	// task from the URL in the KAP_TASK_URL environment variable, because
+	// KAP_TASK_INPUT is not set in these pods.
+	// +optional
+	WarmPool *WarmPoolSpec `json:"warmPool,omitempty"`
+}
+
+// WarmPoolSpec configures the pre-warmed sandboxes of a Task agent.
+type WarmPoolSpec struct {
+	// Size is the number of sandboxes that wait for a task. A sandbox that
+	// receives a task is replaced.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=500
+	Size int32 `json:"size"`
 }
 
 // ModelAccess grants access to a ModelProvider.
@@ -592,6 +623,27 @@ type AgentStatus struct {
 	// Rollout is the state of the agent's rollout.
 	// +optional
 	Rollout *RolloutStatus `json:"rollout,omitempty"`
+
+	// WarmPool is the state of the agent's pre-warmed sandboxes.
+	// +optional
+	WarmPool *WarmPoolStatus `json:"warmPool,omitempty"`
+}
+
+// WarmPoolStatus describes the pre-warmed sandboxes of an agent.
+type WarmPoolStatus struct {
+	// Name of the SandboxWarmPool that matches the agent's current settings.
+	Name string `json:"name"`
+
+	// Size is the number of sandboxes that the pool should hold.
+	Size int32 `json:"size"`
+
+	// Ready is the number of sandboxes that can receive a task.
+	Ready int32 `json:"ready"`
+
+	// Revision is the name of the AgentRevision that the sandboxes run, if the
+	// agent has a rollout. Tasks of a candidate do not use the pool.
+	// +optional
+	Revision string `json:"revision,omitempty"`
 }
 
 // +kubebuilder:object:root=true

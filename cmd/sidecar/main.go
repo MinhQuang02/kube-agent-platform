@@ -103,6 +103,9 @@ func run() error {
 		if o.Approvals, err = sidecar.NewApprovalClient(serverURL, tokenFile, ca); err != nil {
 			return err
 		}
+		if o.Tasks, err = sidecar.NewTaskClient(serverURL, tokenFile, ca, log); err != nil {
+			return err
+		}
 		if sendEvents {
 			var err error
 			sink, err = sidecar.NewServerSink(sidecar.ServerSinkOptions{URL: serverURL, TokenFile: tokenFile, CA: ca, Logger: log})

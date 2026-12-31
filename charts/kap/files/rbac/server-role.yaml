@@ -59,6 +59,7 @@ rules:
   - agentbudgets
   - agentpolicies
   - agentrevisions
+  - agenttasks
   - identityproviders
   - modelproviders
   - toolservers

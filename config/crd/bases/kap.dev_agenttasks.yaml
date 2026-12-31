@@ -67,14 +67,15 @@ spec:
                 type: string
               input:
                 description: |-
-                  Input is passed to the agent containers in the KAP_TASK_INPUT environment
-                  variable.
+                  Input is what the agent should do. Agent containers read it from the URL in
+                  the KAP_TASK_URL environment variable or, unless the agent has a warm pool,
+                  from the KAP_TASK_INPUT environment variable.
                 maxLength: 32768
                 type: string
               ttlSecondsAfterFinished:
                 description: |-
-                  TTLSecondsAfterFinished limits the lifetime of the task's Job after it
-                  finishes. The AgentTask itself is retained.
+                  TTLSecondsAfterFinished limits the lifetime of the task's Job or sandbox
+                  after it finishes. The AgentTask itself is retained.
                 format: int32
                 minimum: 0
                 type: integer
@@ -153,7 +154,9 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               jobName:
-                description: JobName is the name of the Job that executes the task.
+                description: |-
+                  JobName is the name of the Job that executes the task, unless a sandbox of
+                  the agent's warm pool does.
                 type: string
               message:
                 description: Message is a human-readable explanation of the current
@@ -168,6 +171,9 @@ spec:
                 - Failed
                 - Terminated
                 type: string
+              podName:
+                description: PodName is the name of the pod that executes the task.
+                type: string
               revision:
                 description: |-
                   Revision is the name of the AgentRevision that executes the task, if the
@@ -176,6 +182,11 @@ spec:
               runID:
                 description: RunID identifies the run that executes the task in the
                   flight recorder.
+                type: string
+              sandboxClaimName:
+                description: |-
+                  SandboxClaimName is the name of the SandboxClaim that holds the sandbox of
+                  the agent's warm pool that executes the task.
                 type: string
               startTime:
                 description: StartTime is when the task's pod started.

@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	sandboxextv1beta1 "sigs.k8s.io/agent-sandbox/extensions/api/v1beta1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
@@ -40,8 +43,16 @@ func TestMain(m *testing.M) {
 
 func runWithEnvtest(m *testing.M) int {
 	ctrl.SetLogger(zap.New(zap.WriteTo(os.Stderr), zap.UseDevMode(true)))
+	sandbox, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "sigs.k8s.io/agent-sandbox").Output()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "locating the agent-sandbox module: %v\n", err)
+		return 1
+	}
 	testEnv := &envtest.Environment{
-		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
+		CRDDirectoryPaths: []string{
+			filepath.Join("..", "..", "config", "crd", "bases"),
+			filepath.Join(strings.TrimSpace(string(sandbox)), "k8s", "crds"),
+		},
 		ErrorIfCRDPathMissing: true,
 	}
 	cfg, err := testEnv.Start()
@@ -54,6 +65,7 @@ func runWithEnvtest(m *testing.M) int {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kapv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(sandboxextv1beta1.AddToScheme(scheme))
 
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 		Scheme:  scheme,
@@ -76,9 +88,15 @@ func runWithEnvtest(m *testing.M) int {
 		return 1
 	}
 	c := mgr.GetClient()
+	sandboxes, err := NewSandboxes(mgr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "setting up warm pools: %v\n", err)
+		return 1
+	}
 	for _, setup := range []func(ctrl.Manager) error{
-		(&AgentReconciler{Client: c, APIReader: mgr.GetAPIReader(), Recorder: mgr.GetEventRecorder(FieldOwner)}).SetupWithManager,
-		(&AgentTaskReconciler{Client: c}).SetupWithManager,
+		(&AgentReconciler{Client: c, APIReader: mgr.GetAPIReader(), Recorder: mgr.GetEventRecorder(FieldOwner),
+			Sandboxes: sandboxes, Injector: fakeInjector{}}).SetupWithManager,
+		(&AgentTaskReconciler{Client: c, Sandboxes: sandboxes}).SetupWithManager,
 		(&ModelProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager,
 		(&ToolServerReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager,
 		(&IdentityProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager,
