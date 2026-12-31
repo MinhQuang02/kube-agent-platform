@@ -13,6 +13,7 @@ import (
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
+	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
@@ -312,5 +313,41 @@ func TestInboundAgentUnreachable(t *testing.T) {
 	w := serve(p.Inbound(target), http.MethodGet, "/", "", nil)
 	if w.Code != http.StatusBadGateway || w.Header().Get("Connection") != "close" {
 		t.Errorf("status = %d, headers = %v", w.Code, w.Header())
+	}
+}
+
+// Proxies remove the headers that the Connection header lists, and servers that
+// pass headers in environment variables take underscores for dashes. A client
+// must not use either to change what the agent learns about its request.
+func TestClientsCannotAlterPlatformHeaders(t *testing.T) {
+	var p *Proxy
+	var seen http.Header
+	agent := inboundAgent(t, &p, func(_ http.ResponseWriter, r *http.Request) { seen = r.Header.Clone() })
+	b := userBundle("http://mcp.invalid")
+	b.Agent.Spec.A2A = &kapv1alpha1.A2ASpec{Callers: []kapv1alpha1.A2ACaller{{Namespace: "team-b"}}}
+	planner := &identity.AgentClaims{Namespace: "team-b", Agent: "planner", Run: "parent", Delegation: &identity.Delegation{Depth: 1}}
+	p, _ = newTestProxy(t, b, withUsers(&fakeUsers{}), withCallers(fakeCallers{"planner-token": planner}))
+
+	h := bearer("user:alice")
+	h.Set(HeaderIdentity, "planner-token")
+	h["Connection"] = []string{"X-Kap-User, x-kap-caller", "X-Kap-Run-Id, Baggage"}
+	h["X_Kap_Run_Id"] = []string{"run-of-bob"}
+	h["X-Kap_run-Id"] = []string{"run-of-bob"}
+	h.Set("Baggage", "tenant=acme")
+	w := serve(agent, http.MethodPost, "/ask", "question", h)
+	run := w.Header().Get(HeaderRunID)
+	if w.Code != http.StatusOK || run == "" {
+		t.Fatalf("%d %s, run %q", w.Code, w.Body, run)
+	}
+	if seen.Get(HeaderUser) != "alice" || seen.Get(HeaderCaller) != "team-b/planner" || seen.Get(HeaderRunID) != run {
+		t.Errorf("the agent received %v", seen)
+	}
+	if got := baggageValue(seen.Values("Baggage"), BaggageRunID); got != run {
+		t.Errorf("baggage names the run %q, want %q", got, run)
+	}
+	for name, values := range seen {
+		if name != HeaderRunID && sameHeader(name, HeaderRunID) {
+			t.Errorf("the agent received %s: %v", name, values)
+		}
 	}
 }

@@ -38,6 +38,10 @@ type inboundExchange struct {
 
 type inboundExchangeKey struct{}
 
+// inboundHeaders are the headers, in canonical form, with which the platform
+// describes a request to the agent.
+var inboundHeaders = []string{HeaderRunID, HeaderCaller, HeaderUser, "Baggage"}
+
 // Inbound returns a handler that relays inbound requests to the agent at
 // target.
 //
@@ -68,6 +72,14 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 			pr.Out.URL.Host = target.Host
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
+			// The headers that a client lists in the Connection header are removed
+			// before this function is called. It must not remove those with which
+			// the platform describes the request.
+			for _, name := range inboundHeaders {
+				if values := pr.In.Header.Values(name); len(values) > 0 {
+					pr.Out.Header[name] = slices.Clone(values)
+				}
+			}
 			if x, _ := pr.In.Context().Value(inboundExchangeKey{}).(*inboundExchange); x != nil {
 				// The response is observed, and must not be compressed.
 				pr.Out.Header.Del("Accept-Encoding")
@@ -130,6 +142,7 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 		}
 
 		id, minted := p.inboundRun(r, x, origin)
+		dropHeaders(r.Header, runHeaders)
 		dropBaggage(r.Header, BaggageRunID)
 		r.Header.Set(HeaderRunID, id)
 		r.Header.Add("Baggage", BaggageRunID+"="+id)

@@ -404,6 +404,7 @@ func prepareRelay(h http.Header) {
 var (
 	agentCredentials = headerSet("Authorization", "X-Api-Key", "Api-Key", "Cookie", "Proxy-Authorization")
 	platformHeaders  = headerSet(HeaderIdentity, HeaderCaller, HeaderUser)
+	runHeaders       = headerSet(HeaderRunID)
 	unrelayedHeaders = headerSet(HeaderRunID, HeaderIdentity, HeaderCaller, HeaderUser, "Accept-Encoding", "Content-Encoding",
 		"X-Http-Method-Override", "X-Http-Method", "X-Method-Override", "Connection", "Upgrade", "Http2-Settings")
 )
