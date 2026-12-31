@@ -103,7 +103,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Guardrails on the user and the user's groups
 - [x] Users in recorded runs, approvals, `kubectl kap`, the console and traces
 - [x] End-to-end tests and an example
-- [ ] Release v0.6.0
+- [x] Release v0.6.0
 
 ## Later
 
