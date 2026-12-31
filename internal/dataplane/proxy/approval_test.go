@@ -14,6 +14,7 @@ import (
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
@@ -349,5 +350,25 @@ func TestAcceptsEventStream(t *testing.T) {
 		if got := acceptsEventStream(http.Header{"Accept": {accept}}); got != want {
 			t.Errorf("acceptsEventStream(%q) = %v", accept, got)
 		}
+	}
+}
+
+func TestHeldToolCallKeepsItsRun(t *testing.T) {
+	srv := fakeMCP(t)
+	f := newFakeApprovals(recordsv1alpha1.ApprovalPending)
+	p, rec := newTestProxy(t, approvalBundle(srv.URL), func(o *Options) { o.Approvals = f })
+	done := serveAsync(context.Background(), p.Handler(), toolCall(1, "search_tickets", `{}`), jsonOnly("run-1"))
+	waitUntilWaiting(t, f)
+
+	// A negative idle period expires every run that may expire.
+	p.ExpireRuns(-time.Second)
+	if steps := rec.all(); len(steps) != 0 {
+		t.Fatalf("the run ended while a call was held: %+v", steps)
+	}
+	f.decisions <- approval.Status{ID: "ap-1", State: recordsv1alpha1.ApprovalApproved, Reviewer: "alice"}
+	await(t, done)
+	p.ExpireRuns(-time.Second)
+	if s := rec.last(t); s.Kind != event.KindRunEnded || s.RunID != "run-1" || s.RunUsage.ToolCalls != 1 {
+		t.Errorf("run end = %+v", s)
 	}
 }

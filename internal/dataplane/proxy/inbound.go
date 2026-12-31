@@ -122,6 +122,8 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 		r.Header.Set(HeaderRunID, id)
 		r.Header.Add("Baggage", BaggageRunID+"="+id)
 		p.inbound.begin(id, origin, minted)
+		_, done := p.tracker.Begin(id)
+		defer done()
 		if tp := r.Header.Get("Traceparent"); tp != "" {
 			if _, ok := event.ParseTraceParent(tp); ok {
 				p.tracker.SetTraceParent(id, tp)

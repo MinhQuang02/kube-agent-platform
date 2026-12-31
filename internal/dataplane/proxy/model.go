@@ -68,7 +68,8 @@ func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request) {
 		deny(llm.ErrorDenied, d)
 		return
 	}
-	rn := p.tracker.Run(ref.id)
+	rn, done := p.tracker.Begin(ref.id)
+	defer done()
 	if ep == llm.EndpointListModels {
 		if !s.Capabilities.GrantsProvider(prov.Name) {
 			deny(llm.ErrorDenied, event.Decision{Source: policy.SourceCapability, Reason: fmt.Sprintf("model provider %q is not granted to the agent", prov.Name)})

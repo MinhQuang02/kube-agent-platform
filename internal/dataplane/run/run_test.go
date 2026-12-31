@@ -276,3 +276,78 @@ func TestAdmitAgentCall(t *testing.T) {
 		t.Errorf("usage of a kept run = %+v", u)
 	}
 }
+
+func TestRunsWithRequestsInProgressDoNotExpire(t *testing.T) {
+	tr, clock := newTracker(Limits{MaxSteps: 1})
+	r, done := tr.Begin("held")
+	if err := tr.AdmitModelCall(r); err != nil {
+		t.Fatal(err)
+	}
+	clock.advance(time.Hour)
+	if expired := tr.Expire(15 * time.Minute); len(expired) != 0 {
+		t.Fatalf("a run with a request in progress expired: %v", expired)
+	}
+	wantLimit(t, tr.AdmitModelCall(tr.Run("held")), LimitSteps)
+
+	// The idle period starts when the request completes.
+	done()
+	done()
+	clock.advance(10 * time.Minute)
+	if expired := tr.Expire(15 * time.Minute); len(expired) != 0 {
+		t.Fatalf("the run expired %v after its last request", 10*time.Minute)
+	}
+	clock.advance(10 * time.Minute)
+	if expired := tr.Expire(15 * time.Minute); len(expired) != 1 {
+		t.Fatalf("Expire() = %v, want the idle run", expired)
+	}
+}
+
+func TestRootRunBoundsAllRuns(t *testing.T) {
+	args := map[string]any{"q": "x"}
+	tr, clock := newTracker(Limits{MaxToolCalls: 3, MaxCost: money.MustParse("1"), MaxIdenticalToolCalls: 2, MaxDuration: time.Hour})
+	tr.SetRoot("pod")
+	for i, id := range []string{"a", "b"} {
+		if err := tr.AdmitToolCall(tr.Run(id), "s", "t", args); err != nil {
+			t.Fatalf("call %d: %v", i+1, err)
+		}
+	}
+	wantLimit(t, tr.AdmitToolCall(tr.Run("c"), "s", "t", args), LimitIdenticalToolCalls)
+	if err := tr.AdmitToolCall(tr.Run("c"), "s", "other", nil); err != nil {
+		t.Fatal(err)
+	}
+	wantLimit(t, tr.AdmitToolCall(tr.Run("d"), "s", "t", nil), LimitToolCalls)
+	if s := tr.Snapshot(tr.Run("d")); s.ID != "d" || s.ToolCalls != 3 || s.Steps != 3 {
+		t.Errorf("Snapshot() = %+v, want the totals of the root run", s)
+	}
+	if u := tr.Usage(tr.Run("a")); u.ToolCalls != 1 || u.Steps != 1 {
+		t.Errorf("usage of one run = %+v", u)
+	}
+
+	tr.RecordUsage(tr.Run("e"), 10, money.MustParse("1"))
+	wantLimit(t, tr.AdmitModelCall(tr.Run("f")), LimitCost)
+
+	// The totals outlive an idle period, and the runs that made them.
+	clock.advance(30 * time.Minute)
+	if expired := tr.Expire(15 * time.Minute); len(expired) != 6 || tr.Len() != 1 {
+		t.Errorf("Expire() = %v, %d runs left; want only the root run left", expired, tr.Len())
+	}
+	wantLimit(t, tr.AdmitModelCall(tr.Run("g")), LimitCost)
+	clock.advance(30 * time.Minute)
+	wantLimit(t, tr.AdmitModelCall(tr.Run("h")), LimitDuration)
+
+	// Stopping the root run stops the runs that are part of it.
+	tr.Stop("pod", "incident")
+	if reason := tr.StopReason(tr.Run("i")); reason != "incident" {
+		t.Errorf("StopReason() = %q", reason)
+	}
+	var se *StoppedError
+	if err := tr.AdmitModelCall(tr.Run("i")); !errors.As(err, &se) || se.RunID != "pod" {
+		t.Errorf("error = %v", err)
+	}
+
+	// Without a root run, runs have limits of their own.
+	tr.SetRoot("")
+	if err := tr.AdmitModelCall(tr.Run("j")); err != nil {
+		t.Error(err)
+	}
+}

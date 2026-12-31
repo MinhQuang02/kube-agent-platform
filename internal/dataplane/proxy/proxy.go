@@ -177,6 +177,11 @@ func New(o Options) *Proxy {
 // Update replaces the enforced configuration.
 func (p *Proxy) Update(s *config.Snapshot) {
 	p.tracker.SetLimits(s.Limits)
+	root := ""
+	if podIsRun(s) {
+		root = p.id.PodUID
+	}
+	p.tracker.SetRoot(root)
 	for id, reason := range s.StoppedRuns {
 		p.tracker.Stop(id, reason)
 	}
@@ -235,6 +240,12 @@ type runRef struct {
 	ephemeral bool
 }
 
+// podIsRun reports whether each pod of the agent is one run: an execution of a
+// task or scheduled agent.
+func podIsRun(s *config.Snapshot) bool {
+	return s.Agent.Mode == kapv1alpha1.AgentModeTask || s.Agent.Mode == kapv1alpha1.AgentModeScheduled
+}
+
 // resolveRun attributes a request to a run: by explicit header or baggage, by
 // the single active inbound request, by the pod for task and scheduled agents,
 // and otherwise to a run of its own.
@@ -250,7 +261,7 @@ func (p *Proxy) resolveRun(h http.Header, s *config.Snapshot) runRef {
 			return runRef{id: id}
 		}
 	}
-	if s.Agent.Mode == kapv1alpha1.AgentModeTask || s.Agent.Mode == kapv1alpha1.AgentModeScheduled {
+	if podIsRun(s) {
 		return runRef{id: p.id.PodUID}
 	}
 	return runRef{id: "req-" + randomID(), ephemeral: true}
