@@ -107,7 +107,7 @@ Install the platform with the Helm chart, here with a PostgreSQL instance for
 evaluation:
 
 ```sh
-helm install kap oci://ghcr.io/minhquang02/charts/kap --version 0.7.0 \
+helm install kap oci://ghcr.io/minhquang02/charts/kap --version 0.8.0 \
   --namespace kap-system --create-namespace --set postgres.enabled=true --wait
 ```
 
@@ -117,7 +117,7 @@ also attaches `install.yaml`, which installs the same platform without Helm.
 Run a minimal task agent and watch its task complete:
 
 ```sh
-kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/v0.7.0/config/samples/quickstart.yaml
+kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/v0.8.0/config/samples/quickstart.yaml
 kubectl get agenttask hello-world --watch
 ```
 

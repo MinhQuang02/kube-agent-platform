@@ -120,4 +120,4 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Agents in gVisor, covered by the end-to-end tests
 - [x] Pre-warmed sandboxes for task agents
 - [x] Switch to a cheaper model when a budget is nearly exhausted
-- [ ] Release v0.8.0
+- [x] Release v0.8.0
