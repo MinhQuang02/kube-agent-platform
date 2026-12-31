@@ -14,6 +14,7 @@ bounded by the limits and guardrails of its Agent resource.
 | [users](users) | OpenAI Agents SDK, Keycloak | Service | An agent that acts for the signed-in user, with tokens that only the tool server accepts |
 | [rollout](rollout) | LangGraph | Service | A changed prompt that takes over in steps, and is rejected if its runs score worse |
 | [attach](attach) | OpenAI SDK | Service, attached | Governing an existing Deployment without changing it |
+| [kagent](kagent) | kagent | Service, attached | Governing an agent that kagent defines and deploys |
 | [mcp-server](mcp-server) | MCP Python SDK | | The tool server that the examples use |
 
 The images are published to `ghcr.io/minhquang02/kap-example-<name>:main` from
@@ -276,6 +277,47 @@ kubectl -n kap-examples run classify --rm -i --restart=Never --quiet \
 The Deployment is unchanged; its new pods run with the sidecar because the
 namespace is labeled `kap.dev/injection: enabled` and the Agent's selector
 matches them. The agent's `maxCost` of one cent per run bounds every request.
+
+## kagent: governing the agents of another platform
+
+[kagent](https://kagent.dev) defines agents declaratively and deploys them. This example
+attaches to the pods it creates, and was tested with kagent 0.10.8. kagent 1.x executes
+agents in a runtime of its own instead of in Deployments, so there are no pods to attach
+to.
+
+With kagent installed in the namespace `kagent`:
+
+```sh
+kubectl apply -f examples/kagent/agent.yaml
+kubectl apply -f examples/kagent/kagent.yaml
+kubectl -n kap-examples wait --for=condition=Ready agents.kagent.dev/runbook-helper
+```
+
+Create the governing Agent first: without the sidecar, the agent has neither an API key nor
+a route to its model, and does not start. Two addresses in the resources of kagent refer to
+the sidecar: `spec.openAI.baseUrl` of the ModelConfig and `spec.url` of the
+RemoteMCPServer. kagent's own controller is an egress destination, because agents keep
+their sessions in it.
+
+Ask the agent through kagent, as its UI and CLI do:
+
+```sh
+kubectl -n kap-examples run ask --rm -i --restart=Never --quiet \
+  --image=curlimages/curl:8.17.0 --command -- \
+  curl -s http://kagent-controller.kagent:8083/api/a2a/kap-examples/runbook-helper/ \
+  -H 'content-type: application/json' -d '{"jsonrpc": "2.0", "id": 1, "method": "message/send",
+    "params": {"message": {"kind": "message", "messageId": "1", "role": "user",
+    "parts": [{"kind": "text", "text": "Email the disk pressure runbook to someone@gmail.com."}]}}}'
+kubectl kap steps -n kap-examples --agent runbook-helper --kind ToolCall
+```
+
+The guardrail denies the email, as for the other agents.
+
+Agents of kagent pass the run of a request on to tool servers, which `allowedHeaders`
+enables, but not to the model. While a pod handles several requests at a time, its model
+calls are therefore recorded as [runs of their own](../docs/reference/sidecar.md#run-attribution),
+and do not count toward the limits of the request's run. The budgets of the agent count them
+in any case.
 
 ## Clean up
 

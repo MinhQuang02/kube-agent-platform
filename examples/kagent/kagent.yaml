@@ -1,0 +1,51 @@
+# An agent that kagent defines and deploys. Two addresses point at the sidecar
+# that governs its pod: the base URL of the model and the URL of the tool
+# server. The agent holds no API key.
+apiVersion: kagent.dev/v1alpha2
+kind: ModelConfig
+metadata:
+  name: governed-model
+  namespace: kap-examples
+spec:
+  provider: OpenAI
+  model: gpt-5-mini
+  openAI:
+    baseUrl: http://127.0.0.1:15000/llm/openai
+---
+apiVersion: kagent.dev/v1alpha2
+kind: RemoteMCPServer
+metadata:
+  name: demo-tools
+  namespace: kap-examples
+  labels:
+    # The address exists in the pods of agents only, so kagent's controller
+    # cannot list the tools itself.
+    kagent.dev/discovery: disabled
+spec:
+  description: Runbook knowledge base and email.
+  url: http://127.0.0.1:15000/mcp/demo-tools
+---
+apiVersion: kagent.dev/v1alpha2
+kind: Agent
+metadata:
+  name: runbook-helper
+  namespace: kap-examples
+spec:
+  type: Declarative
+  description: Answers questions from the runbooks.
+  declarative:
+    modelConfig: governed-model
+    systemMessage: |
+      You answer questions of operators from the runbooks. Search the
+      runbooks first, read the best match, and name the article you used.
+      If a tool call is denied, say so and do not try it again.
+    tools:
+      - type: McpServer
+        mcpServer:
+          apiGroup: kagent.dev
+          kind: RemoteMCPServer
+          name: demo-tools
+          toolNames: [search_articles, get_article, send_email]
+          # Names the run of each tool call, also when several requests are in
+          # progress.
+          allowedHeaders: [X-Kap-Run-Id]
