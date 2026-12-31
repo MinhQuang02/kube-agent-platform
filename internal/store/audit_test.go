@@ -185,3 +185,38 @@ func TestAuditRetention(t *testing.T) {
 		t.Errorf("report = %+v", r)
 	}
 }
+
+// A chain whose steps all expired before the checkpoint that attests them
+// must not look like a chain whose records were deleted.
+func TestAuditRetentionOfIdleAgent(t *testing.T) {
+	now := base
+	s := testStore(t, func() time.Time { return now })
+	ctx := context.Background()
+	sign, keys := testSigner(t)
+	if err := s.Record(ctx, []event.Step{
+		model("first", "run-1", base.Add(-20*time.Minute), 1),
+		model("last", "run-1", base.Add(-10*time.Minute), 1),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Checkpoint(ctx, sign); err != nil {
+		t.Fatal(err)
+	}
+
+	// The steps are older than the cutoff, the checkpoint is not.
+	now = base.Add(24*time.Hour - 5*time.Minute)
+	if err := s.Maintain(ctx, 24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if r := verifyChain(t, s, keys); !r.OK() || r.Records != 1 || r.FirstSeq != 2 || r.Checkpoints != 1 {
+		t.Errorf("report while the checkpoint is retained = %+v", r)
+	}
+
+	now = base.Add(24*time.Hour + 5*time.Minute)
+	if err := s.Maintain(ctx, 24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if r := verifyChain(t, s, keys); !r.OK() || r.Records != 0 {
+		t.Errorf("report after the checkpoint expired = %+v", r)
+	}
+}
