@@ -1,6 +1,6 @@
 import type { Run } from "@/api/types";
 import { age, count, dollars, shortDuration } from "@/lib/format";
-import { AgentLink, RunLink } from "./links";
+import { AgentCell, RunLink } from "./links";
 import { Empty } from "./ui/state";
 import { TBody, TD, TH, THead, TR, Table } from "./ui/table";
 
@@ -15,9 +15,7 @@ export function RunsTable({ runs, showAgent = true, showNamespace = false }: { r
       <THead>
         <tr>
           <TH>Run</TH>
-          {showNamespace && <TH>Namespace</TH>}
           {showAgent && <TH>Agent</TH>}
-          <TH>Status</TH>
           <TH className="text-right">Steps</TH>
           <TH className="text-right">Denials</TH>
           <TH className="text-right">Tokens</TH>
@@ -35,23 +33,22 @@ export function RunsTable({ runs, showAgent = true, showNamespace = false }: { r
             <TR key={`${ns}/${r.metadata.name}`} className="hover:bg-raised/60">
               <TD>
                 <RunLink namespace={ns} agent={r.agent} run={r.metadata.name} />
+                <div className="text-xs text-muted">
+                  {status.label === "Running" ? (
+                    <span className="inline-flex items-center gap-1.5 text-ink">
+                      <span className="size-2 animate-pulse rounded-full bg-accent" aria-hidden />
+                      Running
+                    </span>
+                  ) : (
+                    "Ended"
+                  )}
+                </div>
               </TD>
-              {showNamespace && <TD className="text-muted">{ns}</TD>}
               {showAgent && (
                 <TD>
-                  <AgentLink namespace={ns} name={r.agent} />
+                  <AgentCell namespace={ns} name={r.agent} showNamespace={showNamespace} />
                 </TD>
               )}
-              <TD>
-                {status.label === "Running" ? (
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="size-2 animate-pulse rounded-full bg-accent" aria-hidden />
-                    Running
-                  </span>
-                ) : (
-                  <span className="text-muted">Ended</span>
-                )}
-              </TD>
               <TD className="text-right tabular">{count(s.steps)}</TD>
               <TD className="text-right tabular">
                 <span className={s.denials > 0 ? "font-medium text-critical-ink" : ""}>{count(s.denials)}</span>

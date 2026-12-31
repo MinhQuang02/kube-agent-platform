@@ -66,6 +66,16 @@ describe("stepDetails", () => {
   });
 });
 
+describe("stepDetails of held tool calls", () => {
+  const approval = { id: "ap1", state: "Pending" as const, waitMs: 30_000 };
+  it("names the approval once", () => {
+    expect(stepDetails(step({ approval, decision: { allowed: false, source: "Approval", reason: "approval ap1 is pending" } }))).toBe(
+      "waited 30s, approval ap1 is pending",
+    );
+    expect(stepDetails(step({ approval: { ...approval, state: "Approved", reviewer: "alice" } }))).toMatch(/^approval ap1 approved by alice after 30s/);
+  });
+});
+
 describe("stepDetails of agent calls", () => {
   it("names the method and the state of the task", () => {
     expect(stepDetails(step({ kind: "AgentCall", method: "SendMessage", taskState: "completed", statusCode: 200 }))).toBe(

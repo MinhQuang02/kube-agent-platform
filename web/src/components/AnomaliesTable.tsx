@@ -1,7 +1,7 @@
 import { Sparkle, TrendingUp } from "lucide-react";
 import type { Anomaly } from "@/api/types";
 import { age } from "@/lib/format";
-import { AgentLink, RunLink } from "./links";
+import { AgentCell, RunLink } from "./links";
 import { Empty } from "./ui/state";
 import { TBody, TD, TH, THead, TR, Table } from "./ui/table";
 
@@ -35,7 +35,6 @@ export function AnomaliesTable({
       <THead>
         <tr>
           <TH>Age</TH>
-          {showNamespace && <TH>Namespace</TH>}
           {showAgent && <TH>Agent</TH>}
           <TH>Type</TH>
           <TH>Description</TH>
@@ -48,10 +47,9 @@ export function AnomaliesTable({
             <TD className="text-muted tabular" title={a.metadata.creationTimestamp}>
               {age(a.metadata.creationTimestamp)}
             </TD>
-            {showNamespace && <TD className="text-muted">{a.metadata.namespace}</TD>}
             {showAgent && (
               <TD>
-                <AgentLink namespace={a.metadata.namespace ?? ""} name={a.agent} />
+                <AgentCell namespace={a.metadata.namespace ?? ""} name={a.agent} showNamespace={showNamespace} />
               </TD>
             )}
             <TD>

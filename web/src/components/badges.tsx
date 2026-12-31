@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import type { AgentState, Step, StepKind } from "@/api/types";
-import { deniedBy, stepOutcome } from "@/lib/steps";
+import { stepOutcome } from "@/lib/steps";
 import { cn } from "@/lib/utils";
 
 function Pill({ icon: Icon, tone, children }: { icon: ComponentType<{ className?: string }>; tone: string; children: ReactNode }) {
@@ -61,12 +61,9 @@ export function OutcomeBadge({ step }: { step: Step }) {
       );
     case "denied":
       return (
-        <span className="inline-flex flex-wrap items-center gap-1.5">
-          <Pill icon={XCircle} tone="text-critical">
-            denied
-          </Pill>
-          <span className="text-xs text-muted">{deniedBy(step)}</span>
-        </span>
+        <Pill icon={XCircle} tone="text-critical">
+          denied
+        </Pill>
       );
     case "observed":
       return (

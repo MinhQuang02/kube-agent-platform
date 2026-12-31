@@ -207,7 +207,7 @@ function Overview({ summary, agent }: { summary: AgentSummary; agent: Agent | un
             {agent?.status?.serviceAccountName && <Field label="Service account">{agent.status.serviceAccountName}</Field>}
             {spec?.quarantine && <Field label="Quarantine reason">{spec.quarantine.reason || "-"}</Field>}
             <Field label="Payload capture">{spec?.observability?.payloadCapture ?? "None"}</Field>
-            <Field label="Last activity">{age(summary.lastActivityTime)}</Field>
+            <Field label="Last activity">{summary.lastActivityTime ? `${age(summary.lastActivityTime)} ago` : "none recorded"}</Field>
           </dl>
         </Card>
         <Card>

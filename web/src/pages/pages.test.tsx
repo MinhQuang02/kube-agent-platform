@@ -265,6 +265,26 @@ describe("audit", () => {
     expect(screen.getByText(/the last 20 records are not yet covered by a checkpoint/)).toBeInTheDocument();
   });
 
+  it("does not call an empty chain verified", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries`]: { metadata: {}, items: [summary] },
+      "GET /api/audit/verify": {
+        namespace: "team-a",
+        agent: "triage",
+        firstSeq: 0,
+        lastSeq: 0,
+        records: 0,
+        prunedData: 0,
+        checkpoints: 0,
+        attestedSeq: 0,
+      },
+    });
+    renderApp("/audit?agent=team-a/triage", "team-a");
+    await userEvent.click(await screen.findByRole("button", { name: "Verify chain" }));
+    expect(await screen.findByText("triage has no audit records to verify")).toBeInTheDocument();
+    expect(screen.queryByText("Chain verified")).not.toBeInTheDocument();
+  });
+
   it("reports problems", async () => {
     fakeBackend({
       [`GET ${RECORDS}/namespaces/team-a/agentsummaries`]: { metadata: {}, items: [summary] },
@@ -326,11 +346,14 @@ describe("approvals", () => {
       },
     });
     renderApp("/approvals", "team-a");
-    const table = await screen.findByRole("table");
-    expect(within(table).getByText("tickets/close_all")).toBeInTheDocument();
-    expect(within(table).getByText("Bulk closes need a support lead.")).toBeInTheDocument();
-    expect(within(table).getByText(/"count": 140/)).toBeInTheDocument();
-    expect(within(table).getByText(/Expires in 2[78]m/)).toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Approvals" });
+    expect(within(list).getByRole("heading", { name: "tickets/close_all" })).toBeInTheDocument();
+    expect(within(list).getByText("Bulk closes need a support lead.")).toBeInTheDocument();
+    expect(within(list).getByText("billing")).toBeInTheDocument();
+    expect(within(list).getByText("140")).toBeInTheDocument();
+    expect(within(list).getByText(/Expires in 2[78]m/)).toBeInTheDocument();
+    await userEvent.click(within(list).getByRole("button", { name: "Show as JSON" }));
+    expect(within(list).getByText(/"count": 140/)).toBeInTheDocument();
     expect(calls.find((c) => c.path.endsWith("/approvals"))?.query.get("fieldSelector")).toBe("status.state=Pending");
 
     await userEvent.click(await screen.findByRole("button", { name: "Approve tickets/close_all of triage" }));
@@ -366,7 +389,29 @@ describe("approvals", () => {
 
     await userEvent.selectOptions(screen.getByLabelText("State"), "All states");
     expect(await screen.findByText("wrong queue")).toBeInTheDocument();
-    expect(screen.getByText("by bob")).toBeInTheDocument();
+    expect(screen.getByText(/^Denied by bob, /)).toBeInTheDocument();
+  });
+
+  it("shows what the arguments of a tool call contain", async () => {
+    const body = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n");
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/approvals`]: {
+        metadata: {},
+        items: [
+          { ...approval, spec: { ...approval.spec, arguments: { to: "a\u202emoc@example", id: "42", cc: "", body } } },
+          { ...approval, metadata: { ...approval.metadata, name: "b" }, spec: { ...approval.spec, arguments: undefined, argumentsOmitted: true } },
+        ],
+      },
+    });
+    renderApp("/approvals", "team-a");
+    // Hidden characters are visible, and strings that look like numbers are quoted.
+    expect(await screen.findByText("\\u202e")).toBeInTheDocument();
+    expect(screen.getByText('"42"')).toBeInTheDocument();
+    expect(screen.getByText("empty")).toBeInTheDocument();
+    expect(screen.queryByText(/line 30/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show all 230 characters" }));
+    expect(screen.getByText(/line 30/)).toBeInTheDocument();
+    expect(screen.getByText(/cannot be reviewed/)).toBeInTheDocument();
   });
 
   it("shows approved tool calls in run timelines", async () => {

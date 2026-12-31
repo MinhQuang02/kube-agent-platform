@@ -42,6 +42,7 @@ export function approvalDetails(a: NonNullable<Step["approval"]>): string {
 
 /** Names the layer and rule that denied a step: Policy ticket-safety/no-bulk-close. */
 export function deniedBy(s: Step): string {
+  if (stepOutcome(s) !== "denied") return "";
   const d = s.decision;
   const parts: string[] = [d.source ?? ""];
   if (d.policy) parts.push(`${d.policy}/${d.rule ?? ""}`);
@@ -61,7 +62,10 @@ export function stepDetails(s: Step): string {
     if (s.taskState) parts.push(`task ${s.taskState}`);
   }
   if (s.statusCode) parts.push(`HTTP ${s.statusCode}`);
-  if (s.approval) parts.push(approvalDetails(s.approval));
+  // The reason of a denial names the approval already.
+  if (s.approval) {
+    parts.push(!s.decision.allowed && s.decision.reason?.includes(s.approval.id) ? `waited ${humanDuration(s.approval.waitMs)}` : approvalDetails(s.approval));
+  }
   if (s.toolResultError) parts.push("tool error");
   if (s.process) {
     const p = s.process;

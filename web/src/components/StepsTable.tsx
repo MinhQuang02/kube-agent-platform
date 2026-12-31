@@ -1,8 +1,9 @@
-import type { StepObject } from "@/api/types";
+import type { Step, StepObject } from "@/api/types";
 import { age } from "@/lib/format";
-import { stepDetails, stepTarget } from "@/lib/steps";
+import { deniedBy, stepDetails, stepTarget } from "@/lib/steps";
+import { AgentText } from "./AgentText";
 import { KindLabel, OutcomeBadge } from "./badges";
-import { AgentLink, RunLink } from "./links";
+import { AgentCell, RunLink } from "./links";
 import { Empty } from "./ui/state";
 import { TBody, TD, TH, THead, TR, Table } from "./ui/table";
 
@@ -21,14 +22,10 @@ export function StepsTable({
       <THead>
         <tr>
           <TH>Age</TH>
-          {showNamespace && <TH>Namespace</TH>}
-          {showAgent && <TH>Agent</TH>}
-          <TH>Kind</TH>
-          <TH>Target</TH>
+          <TH>Step</TH>
           <TH>Decision</TH>
-          <TH>Details</TH>
-          <TH>Run</TH>
-          <TH>Pod</TH>
+          {showAgent && <TH>Agent</TH>}
+          <TH>Run and pod</TH>
         </tr>
       </THead>
       <TBody>
@@ -37,25 +34,48 @@ export function StepsTable({
             <TD className="text-muted tabular" title={s.time}>
               {age(s.time)}
             </TD>
-            {showNamespace && <TD className="text-muted">{s.namespace}</TD>}
-            {showAgent && (
-              <TD>
-                <AgentLink namespace={s.namespace} name={s.agent} />
-              </TD>
-            )}
-            <TD>
-              <KindLabel kind={s.kind} />
+            <TD className="w-full min-w-56">
+              <StepCell step={s} />
             </TD>
-            <TD className="max-w-80 font-mono text-xs break-all">{stepTarget(s) || "-"}</TD>
             <TD>
               <OutcomeBadge step={s} />
             </TD>
-            <TD className="max-w-96 text-xs text-muted">{stepDetails(s)}</TD>
-            <TD>{s.runID ? <RunLink namespace={s.namespace} agent={s.agent} run={s.runID} /> : <span className="text-muted">-</span>}</TD>
-            <TD className="font-mono text-xs text-muted">{s.pod || "-"}</TD>
+            {showAgent && (
+              <TD>
+                <AgentCell namespace={s.namespace} name={s.agent} showNamespace={showNamespace} />
+              </TD>
+            )}
+            <TD>
+              {s.runID ? <RunLink namespace={s.namespace} agent={s.agent} run={s.runID} /> : <span className="text-muted">-</span>}
+              {s.pod && <div className="mt-0.5 font-mono text-xs whitespace-nowrap text-muted">{s.pod}</div>}
+            </TD>
           </TR>
         ))}
       </TBody>
     </Table>
+  );
+}
+
+/** Shows what a step did in two lines, with denials and approvals below them. */
+function StepCell({ step: s }: { step: Step }) {
+  const target = stepTarget(s);
+  const details = stepDetails(s);
+  const reason = deniedBy(s);
+  // Reasons and approvals take more than the rest of the first line.
+  const below = !!reason || !!s.approval;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-3">
+        <KindLabel kind={s.kind} />
+        {!below && details && <span className="text-xs text-muted">{details}</span>}
+      </div>
+      {target && <div className="font-mono text-xs leading-5 wrap-anywhere"><AgentText>{target}</AgentText></div>}
+      {below && (
+        <div className="text-xs wrap-anywhere text-muted">
+          {details && <div>{details}</div>}
+          {reason && <div>{reason}</div>}
+        </div>
+      )}
+    </>
   );
 }
