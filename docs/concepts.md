@@ -269,7 +269,8 @@ governance:
 - a run can be stopped individually without affecting other runs of the agent
   (see [Stopping a run](#stopping-a-run));
 - every model call, tool call, agent call, egress connection and policy decision
-  of a run is recorded as a **step** in the run's timeline.
+  of a run is recorded as a **step** in the run's timeline. A run that makes no such
+  request, like the task of the quickstart, has no record.
 
 Runs and steps are high-volume records, so they are stored by the KAP server
 rather than as Kubernetes objects. The server serves them through the
