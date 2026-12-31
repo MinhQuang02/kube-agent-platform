@@ -112,7 +112,8 @@ Verification recomputes the hash of every record from its step, checks that
 the records are contiguous and linked, and checks the signatures of the
 checkpoints with the public keys that the platform publishes in the
 kap-audit-public-keys ConfigMap, or with the keys in --keys. It fails if the
-chain was altered, or if its latest records are not covered by a checkpoint.`,
+chain was altered. Records after the latest checkpoint are linked to it but not
+attested yet; the report counts them.`,
 		Example: `  # Verify the chain of an agent in the cluster
   kubectl kap audit verify triage
 
@@ -217,8 +218,11 @@ func parsePublicKeys(data []byte) (map[string]ed25519.PublicKey, error) {
 
 func printReport(out io.Writer, r *audit.Report) {
 	result := "verified"
-	if !r.OK() {
+	switch {
+	case !r.OK():
 		result = "FAILED"
+	case r.Records == 0:
+		result = "nothing to verify"
 	}
 	fmt.Fprintf(out, "Audit chain of %s/%s: %s\n\n", r.Namespace, r.Agent, result)
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
@@ -235,6 +239,9 @@ func printReport(out io.Writer, r *audit.Report) {
 	} else {
 		fmt.Fprintf(w, "Checkpoints:\t%d valid, the latest attests record %d at %s\n",
 			r.Checkpoints, r.AttestedSeq, r.LastCheckpoint.UTC().Format(time.RFC3339))
+	}
+	if n := r.LastSeq - r.AttestedSeq; n > 0 {
+		fmt.Fprintf(w, "Not attested yet:\t%d of the latest records\n", n)
 	}
 	_ = w.Flush()
 	if len(r.Problems) > 0 {
