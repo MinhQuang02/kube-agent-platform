@@ -11,6 +11,7 @@ bounded by the limits and guardrails of its Agent resource.
 | [openai-agents](openai-agents) | OpenAI Agents SDK | Task | An AgentTask run to completion in its own pod |
 | [crewai](crewai) | CrewAI | Scheduled | A multi-agent crew on a cron schedule |
 | [a2a](a2a) | OpenAI Agents SDK, A2A Python SDK | Task and Service | An agent that delegates to another agent, and the tree of their runs |
+| [users](users) | OpenAI Agents SDK, Keycloak | Service | An agent that acts for the signed-in user, with tokens that only the tool server accepts |
 | [attach](attach) | OpenAI SDK | Service, attached | Governing an existing Deployment without changing it |
 | [mcp-server](mcp-server) | MCP Python SDK | | The tool server that the examples use |
 
@@ -136,6 +137,58 @@ kubectl kap runs tree -n kap-examples \
   "$(kubectl -n kap-examples get agenttask disk-pressure-plan -o jsonpath='{.status.runID}')"
 ```
 
+## Users: an agent that acts for whoever asks
+
+An HR assistant reads and requests time off on behalf of the employee who talks to it.
+The example comes with an identity provider, Keycloak, and two employees: Alice, a
+manager, and Bob.
+
+```sh
+kubectl -n kap-examples create secret generic login \
+  --from-literal=client-secret="$(openssl rand -hex 24)" \
+  --from-literal=user-password="$(openssl rand -hex 12)"
+kubectl apply -f examples/users/login.yaml -f examples/users/agent.yaml
+kubectl -n kap-examples rollout status deployment/login deployment/time-off deployment/hr-assistant
+```
+
+Sign in as an employee and ask the assistant. The client sends the employee's token,
+which is issued for the assistant and which the time-off server would reject:
+
+```sh
+PASSWORD="$(kubectl -n kap-examples get secret login -o jsonpath='{.data.user-password}' | base64 -d)"
+ask() {
+  kubectl -n kap-examples run "ask-$RANDOM" --rm -i --restart=Never --quiet \
+    --image=curlimages/curl:8.17.0 --env="PASSWORD=$PASSWORD" --env="EMPLOYEE=$1" \
+    --env="BODY={\"message\": \"$2\"}" --command -- sh -c '
+      token=$(curl -s http://login:8080/realms/company/protocol/openid-connect/token \
+        -d grant_type=password -d client_id=portal -d username="$EMPLOYEE" -d password="$PASSWORD" |
+        sed "s/.*\"access_token\":\"\([^\"]*\)\".*/\1/")
+      curl -s http://hr-assistant/chat -H "Authorization: Bearer $token" \
+        -H "content-type: application/json" -d "$BODY"'
+}
+ask alice "How many days off do I have left?"
+ask bob "How many days off do I have left?"
+```
+
+Alice and Bob get different answers from the same agent. The sidecar verifies the
+token, removes it from the request, and exchanges it at the identity provider for one
+that only the time-off server accepts. That server verifies the token itself and
+returns the records of its subject, so neither the model nor a prompt can make the
+agent read the records of someone else.
+
+A guardrail on the groups of the user lets only managers approve requests:
+
+```sh
+ask bob "Approve request 1 of bob."      # denied by the guardrail
+ask alice "Approve request 1 of bob."
+```
+
+The records name the employee of each run:
+
+```sh
+kubectl kap runs -n kap-examples --user bob
+```
+
 ## Attaching an existing workload
 
 Deploy the classifier as its own tooling would, then govern it:
@@ -163,7 +216,7 @@ kubectl delete namespace kap-examples
 ## Build the images
 
 ```sh
-for name in mcp-server langgraph openai-agents crewai a2a attach; do
+for name in mcp-server langgraph openai-agents crewai a2a users attach; do
   docker build -t "ghcr.io/minhquang02/kap-example-$name:main" "examples/$name"
 done
 ```

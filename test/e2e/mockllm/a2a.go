@@ -28,7 +28,7 @@ type a2aMessage struct {
 // A2A_DELEGATE_TO names, and otherwise answers it with a model call. The
 // message "loop" is delegated to A2A_LOOP_TO instead. Outbound requests carry
 // the run ID of the inbound request, as an instrumented agent's would. The
-// answer starts with the caller that the platform reported.
+// answer starts with the caller and the user that the platform reported.
 func serveA2A(w http.ResponseWriter, r *http.Request) {
 	var msg struct {
 		ID     json.RawMessage `json:"id"`
@@ -69,7 +69,7 @@ func serveA2A(w http.ResponseWriter, r *http.Request) {
 	}
 	writeRPC(w, msg.ID, map[string]any{"message": a2aMessage{
 		MessageID: "answer-" + runID, Role: "ROLE_AGENT",
-		Parts: []a2aPart{{Text: fmt.Sprintf("[caller=%s] %s", r.Header.Get("X-Kap-Caller"), answer)}},
+		Parts: []a2aPart{{Text: fmt.Sprintf("[caller=%s user=%s] %s", r.Header.Get("X-Kap-Caller"), r.Header.Get("X-Kap-User"), answer)}},
 	}}, nil)
 }
 

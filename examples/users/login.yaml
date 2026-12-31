@@ -1,0 +1,147 @@
+# An identity provider for the demonstration: Keycloak in development mode with
+# the employees Alice, who is a manager, and Bob. It keeps its data in memory and
+# serves plain HTTP; use the identity provider of your organization otherwise.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: login-realm
+  namespace: kap-examples
+data:
+  realm.json: |
+    {
+      "realm": "company",
+      "enabled": true,
+      "sslRequired": "none",
+      "groups": [{"name": "managers"}],
+      "users": [
+        {
+          "username": "alice", "email": "alice@example.com", "emailVerified": true, "enabled": true,
+          "firstName": "Alice", "lastName": "Example", "groups": ["/managers"],
+          "credentials": [{"type": "password", "value": "${USER_PASSWORD}", "temporary": false}]
+        },
+        {
+          "username": "bob", "email": "bob@example.com", "emailVerified": true, "enabled": true,
+          "firstName": "Bob", "lastName": "Example",
+          "credentials": [{"type": "password", "value": "${USER_PASSWORD}", "temporary": false}]
+        }
+      ],
+      "clients": [
+        {
+          "clientId": "portal",
+          "description": "The application in which employees sign in. Its tokens are accepted by the assistant.",
+          "publicClient": true,
+          "standardFlowEnabled": false,
+          "directAccessGrantsEnabled": true,
+          "protocolMappers": [
+            {
+              "name": "assistant-audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+              "config": {"included.client.audience": "hr-assistant", "access.token.claim": "true"}
+            },
+            {
+              "name": "groups", "protocol": "openid-connect", "protocolMapper": "oidc-group-membership-mapper",
+              "config": {"claim.name": "groups", "full.path": "false", "access.token.claim": "true"}
+            }
+          ]
+        },
+        {
+          "clientId": "hr-assistant",
+          "description": "The assistant, which may exchange the tokens of employees for tokens of the time-off server.",
+          "secret": "${CLIENT_SECRET}",
+          "publicClient": false,
+          "standardFlowEnabled": false,
+          "attributes": {"standard.token.exchange.enabled": "true"},
+          "protocolMappers": [
+            {
+              "name": "time-off-audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+              "config": {"included.client.audience": "time-off", "access.token.claim": "true"}
+            }
+          ]
+        },
+        {
+          "clientId": "time-off",
+          "description": "The time-off server.",
+          "bearerOnly": true
+        }
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: login
+  namespace: kap-examples
+  labels:
+    app.kubernetes.io/name: login
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: login
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: login
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.4
+          args: ["start-dev", "--import-realm"]
+          env:
+            - name: KC_HOSTNAME
+              value: http://login.kap-examples.svc:8080
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: login
+                  key: client-secret
+            - name: USER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: login
+                  key: user-password
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
+          volumeMounts:
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+          securityContext:
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: realm
+          configMap:
+            name: login-realm
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: login
+  namespace: kap-examples
+spec:
+  selector:
+    app.kubernetes.io/name: login
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

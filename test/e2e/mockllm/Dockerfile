@@ -7,6 +7,7 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY test/e2e/mockllm/ test/e2e/mockllm/
 COPY test/e2e/loadgen/ test/e2e/loadgen/
+COPY internal/oidc/oidctest/ internal/oidc/oidctest/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -o /mockllm ./test/e2e/mockllm && \
     CGO_ENABLED=0 go build -trimpath -o /loadgen ./test/e2e/loadgen

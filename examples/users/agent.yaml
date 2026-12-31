@@ -1,0 +1,179 @@
+# An assistant that acts for the employee who asks, and the MCP server whose
+# records it reads on their behalf.
+apiVersion: kap.dev/v1alpha1
+kind: IdentityProvider
+metadata:
+  name: company-login
+  namespace: kap-examples
+spec:
+  issuer: http://login.kap-examples.svc:8080/realms/company
+  claims:
+    username: preferred_username
+    groups: groups
+  tokenExchange:
+    clientID: hr-assistant
+    clientSecretRef:
+      name: login
+      key: client-secret
+---
+apiVersion: kap.dev/v1alpha1
+kind: ToolServer
+metadata:
+  name: time-off
+  namespace: kap-examples
+spec:
+  protocol: MCP
+  url: http://time-off.kap-examples.svc:8080/mcp
+  # Each call carries a token of the employee that is valid for this server only.
+  userToken:
+    audience: time-off
+  tools:
+    - name: my_time_off
+      readOnly: true
+    - name: request_time_off
+    - name: approve_time_off
+---
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: hr-assistant
+  namespace: kap-examples
+  labels:
+    kap.dev/example: "true"
+spec:
+  mode: Service
+  owner: team-people
+  description: Answers questions about time off and requests it for employees.
+  replicas: 1
+  users:
+    identityProvider: company-login
+    audiences: ["hr-assistant"]
+    required: true
+  workload:
+    template:
+      spec:
+        containers:
+          - name: agent
+            image: ghcr.io/minhquang02/kap-example-users:main
+            args: ["agent.py"]
+            env:
+              - name: MODEL
+                value: gpt-5-mini
+            ports:
+              - name: http
+                containerPort: 8080
+            readinessProbe:
+              httpGet:
+                path: /healthz
+                port: http
+            securityContext:
+              runAsNonRoot: true
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests:
+                cpu: 50m
+                memory: 128Mi
+              limits:
+                memory: 512Mi
+  models:
+    - provider: openai
+      allow: ["gpt-5-mini"]
+  tools:
+    - server: time-off
+  limits:
+    maxSteps: 30
+    maxCost: "0.20"
+    maxDuration: 2m
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hr-assistant
+  namespace: kap-examples
+spec:
+  selector:
+    kap.dev/agent: hr-assistant
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# The assistant approves requests only for managers.
+apiVersion: kap.dev/v1alpha1
+kind: AgentPolicy
+metadata:
+  name: time-off-approvals
+  namespace: kap-examples
+spec:
+  agentSelector:
+    matchLabels:
+      kap.dev/example: "true"
+  mode: Enforce
+  rules:
+    - name: managers-approve
+      action: Deny
+      match:
+        tools: ["time-off/approve_time_off"]
+      when: '!("managers" in run.user.groups)'
+      message: Only managers may approve time off.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: time-off
+  namespace: kap-examples
+  labels:
+    app.kubernetes.io/name: time-off
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: time-off
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: time-off
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: ghcr.io/minhquang02/kap-example-users:main
+          args: ["time_off.py"]
+          env:
+            - name: ISSUER
+              value: http://login.kap-examples.svc:8080/realms/company
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: time-off
+  namespace: kap-examples
+spec:
+  selector:
+    app.kubernetes.io/name: time-off
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

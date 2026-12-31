@@ -80,6 +80,7 @@ flowchart LR
 | Human approval of sensitive tool calls: `RequireApproval` rules hold calls until a reviewer decides them from `kubectl`, the console or a webhook notification | Available |
 | MCP tool call authorization with argument-level rules | Available |
 | Agent identity tokens for tool servers: short-lived JWTs naming the agent, pod and run, verifiable with a published key set | Available |
+| Agents that act for their users: users' tokens verified by the sidecar, runs that belong to one user, tool servers and other agents called with exchanged tokens of the user (RFC 8693) that the agent never sees, guardrails on the user's groups, and records of who an agent acted for | Available |
 | Governed calls between agents over the Agent2Agent (A2A) protocol: grants and admission by both sides, verified caller identity, guardrails on messages, bounded delegation depth, and run trees across agents and namespaces | Available |
 | Egress authorization by host name, without TLS interception | Available |
 | Daily, weekly and monthly budgets per team or agent, enforced with leases | Available |

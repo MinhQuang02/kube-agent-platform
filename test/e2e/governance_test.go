@@ -95,10 +95,11 @@ func parseResults(t *testing.T, logs string) map[string]callResult {
 }
 
 // governedMocks creates the mock model provider, with model mock-1, and the
-// mock tool server in a namespace.
-func governedMocks(t *testing.T, ns string) {
+// mock tool server in a namespace, with additional environment variables of
+// the mock.
+func governedMocks(t *testing.T, ns string, env ...corev1.EnvVar) {
 	t.Helper()
-	baseURL := deployMockLLM(t, ns)
+	baseURL := deployMockLLM(t, ns, env...)
 	for _, obj := range []client.Object{
 		&corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: "mock-llm", Namespace: ns},

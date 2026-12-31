@@ -1,5 +1,7 @@
 // Command mockllm is an OpenAI-compatible model server, an MCP server at /mcp,
-// an A2A agent at /a2a and an OTLP trace receiver for end-to-end tests. The
+// an A2A agent at /a2a, an agent that calls tools at /assist, an identity
+// provider at the path of OIDC_ISSUER if that is set, and an OTLP trace receiver
+// for end-to-end tests. The
 // model server accepts only requests that carry the expected API key, so a
 // successful call through the sidecar proves that the platform injected the
 // credential. The receiver logs every span it receives as a JSON line, and
@@ -76,6 +78,12 @@ func main() {
 		_, _ = io.WriteString(w, agentCard)
 	})
 	mux.HandleFunc("POST /a2a", serveA2A)
+	mux.HandleFunc("POST /assist", serveAssistant)
+	if issuer := os.Getenv("OIDC_ISSUER"); issuer != "" {
+		if err := serveOIDC(mux, issuer); err != nil {
+			log.Fatal(err)
+		}
+	}
 	go sink(":9999")
 	srv := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
