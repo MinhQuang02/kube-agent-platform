@@ -185,7 +185,7 @@ func (r *AgentReconciler) judge(ctx context.Context, agent *kapv1alpha1.Agent, o
 	if st.CandidateRevision != current.Name || st.Rollout == nil || st.Rollout.StepStartedAt == nil {
 		st.CandidateRevision = current.Name
 		st.Rollout = &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutProgressing, Step: 1, StartedAt: &now, StepStartedAt: &now}
-		out.event(corev1.EventTypeNormal, eventRolloutStarted, "Revision %s takes over the work of revision %s in %d steps",
+		out.event(corev1.EventTypeNormal, eventRolloutStarted, "Revision %s takes over the work of revision %s, steps: %d",
 			current.Name, stable.Name, len(steps))
 	}
 	ro := st.Rollout
