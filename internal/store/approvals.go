@@ -314,6 +314,39 @@ func (s *Store) CancelApproval(ctx context.Context, namespace, id, reason string
 	return s.changed(ctx, rows, namespace, id, ErrApprovalNotPending)
 }
 
+// RunEnd reports that a run ended in a pod.
+type RunEnd struct {
+	Namespace string
+	Agent     string
+	Run       string
+	Pod       string
+	Time      time.Time
+}
+
+// CancelApprovalsOfRuns cancels the pending approvals that the pods requested
+// for the runs before they ended, and returns them. Each approval is returned
+// by one call only.
+func (s *Store) CancelApprovalsOfRuns(ctx context.Context, ended []RunEnd, reason string) ([]Approval, error) {
+	if len(ended) == 0 {
+		return nil, nil
+	}
+	n := len(ended)
+	namespaces, agents, runs, pods, times := make([]string, n), make([]string, n), make([]string, n), make([]string, n), make([]time.Time, n)
+	for i, e := range ended {
+		namespaces[i], agents[i], runs[i], pods[i], times[i] = e.Namespace, e.Agent, e.Run, e.Pod, e.Time
+	}
+	rows, err := s.pool.Query(ctx, `UPDATE kap_approvals SET state = 'Canceled', decided_at = $1, reason = $2
+		WHERE state = 'Pending' AND expires_at > $1 AND run_id <> '' AND EXISTS (
+		    SELECT FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[]) AS e (namespace, agent, run_id, pod, time)
+		    WHERE e.namespace = kap_approvals.namespace AND e.agent = kap_approvals.agent AND e.run_id = kap_approvals.run_id
+		        AND e.pod = kap_approvals.pod AND e.time >= kap_approvals.created_at)
+		RETURNING `+approvalColumns, s.now(), reason, namespaces, agents, runs, pods, times)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanApproval)
+}
+
 // changed returns the approval that an update returned, or the current
 // approval with errUnchanged if the update matched no row.
 func (s *Store) changed(ctx context.Context, rows pgx.Rows, namespace, id string, errUnchanged error) (*Approval, error) {

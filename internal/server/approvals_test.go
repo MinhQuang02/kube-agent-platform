@@ -22,6 +22,7 @@ import (
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -149,6 +150,22 @@ func (m *memApprovals) CancelApproval(_ context.Context, ns, id, reason string) 
 		now := m.now()
 		a.State, a.Reason, a.DecidedAt = recordsv1alpha1.ApprovalCanceled, reason, &now
 	}, store.ErrApprovalNotPending)
+}
+
+func (m *memApprovals) CancelApprovalsOfRuns(_ context.Context, ended []store.RunEnd, reason string) ([]store.Approval, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []store.Approval
+	for _, a := range m.all {
+		for _, e := range ended {
+			if a.State == recordsv1alpha1.ApprovalPending && a.Namespace == e.Namespace && a.Agent == e.Agent && a.Run == e.Run && a.Pod == e.Pod {
+				now := m.now()
+				a.State, a.Reason, a.DecidedAt = recordsv1alpha1.ApprovalCanceled, reason, &now
+				out = append(out, *a)
+			}
+		}
+	}
+	return out, nil
 }
 
 func (m *memApprovals) ExpireApprovals(context.Context) ([]store.Approval, error) {
@@ -469,6 +486,38 @@ func TestApprovalWaitReturnsAtTheDeadline(t *testing.T) {
 	}
 	if w, _ := e.sidecarDo(t, http.MethodGet, approval.Path+"/ap1?wait=soon", nil); w.Code != http.StatusBadRequest {
 		t.Errorf("invalid wait: status = %d", w.Code)
+	}
+}
+
+func TestApprovalsOfEndedRunsAreCanceled(t *testing.T) {
+	e := newApprovalEnv(t)
+	e.sidecarDo(t, http.MethodPost, approval.Path, closeRequest("T-1"))
+	<-e.recorder.Events
+	ap, err := e.store.GetApproval(context.Background(), "team-a", "ap1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := event.Step{Kind: event.KindToolCall, Namespace: ap.Namespace, Agent: ap.Agent, RunID: ap.Run, Pod: ap.Pod}
+	record := func() recordsv1alpha1.ApprovalState {
+		t.Helper()
+		if err := e.approvals.Record(context.Background(), []event.Step{step}); err != nil {
+			t.Fatal(err)
+		}
+		ap, err := e.store.GetApproval(context.Background(), "team-a", "ap1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ap.State
+	}
+	if state := record(); state != recordsv1alpha1.ApprovalPending {
+		t.Fatalf("state after another step of the run = %s", state)
+	}
+	step.Kind = event.KindRunEnded
+	if state := record(); state != recordsv1alpha1.ApprovalCanceled {
+		t.Fatalf("state after the run ended = %s", state)
+	}
+	if ev := <-e.recorder.Events; !strings.Contains(ev, ReasonApprovalCanceled) || !strings.Contains(ev, "the run ended") {
+		t.Errorf("event = %q", ev)
 	}
 }
 

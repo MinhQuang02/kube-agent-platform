@@ -209,6 +209,56 @@ func TestApprovalExpiry(t *testing.T) {
 	}
 }
 
+func TestCancelApprovalsOfRuns(t *testing.T) {
+	c := &clock{now: base}
+	s := testStore(t, c.Now)
+	ctx := context.Background()
+	request := func(change func(*ApprovalRequest)) string {
+		t.Helper()
+		r := approvalRequest("run-1", `{}`)
+		change(&r)
+		a, created, err := s.RequestApproval(ctx, r)
+		if err != nil || !created {
+			t.Fatalf("RequestApproval() = %v, %v", created, err)
+		}
+		return a.ID
+	}
+	ended := request(func(*ApprovalRequest) {})
+	approved := request(func(r *ApprovalRequest) { r.Tool = "close" })
+	if _, err := s.DecideApproval(ctx, "team-a", approved, true, "alice", ""); err != nil {
+		t.Fatal(err)
+	}
+	request(func(r *ApprovalRequest) { r.Run = "run-2" })
+	request(func(r *ApprovalRequest) { r.Run = "" })
+	request(func(r *ApprovalRequest) { r.Agent = "other" })
+	request(func(r *ApprovalRequest) { r.Tool, r.Pod = "cancel", "triage-1" })
+	c.Advance(time.Minute)
+	runs := []RunEnd{
+		{Namespace: "team-a", Agent: "triage", Run: "run-1", Pod: "triage-0", Time: c.Now()},
+		{Namespace: "team-b", Agent: "triage", Run: "run-2", Pod: "triage-0", Time: c.Now()},
+		{Namespace: "team-a", Agent: "triage", Run: "", Pod: "triage-0", Time: c.Now()},
+	}
+	// The agent continued the run after the end that is reported late.
+	c.Advance(time.Second)
+	request(func(r *ApprovalRequest) { r.Tool = "reopen" })
+
+	canceled, err := s.CancelApprovalsOfRuns(ctx, runs, "the run ended")
+	if err != nil || len(canceled) != 1 || canceled[0].ID != ended || canceled[0].State != recordsv1alpha1.ApprovalCanceled ||
+		canceled[0].Reason != "the run ended" || canceled[0].DecidedAt == nil {
+		t.Fatalf("CancelApprovalsOfRuns() = %+v, %v; want only the pending approval of the ended run", canceled, err)
+	}
+	if again, err := s.CancelApprovalsOfRuns(ctx, runs, "the run ended"); err != nil || len(again) != 0 {
+		t.Fatalf("second CancelApprovalsOfRuns() = %+v, %v", again, err)
+	}
+	if a, err := s.GetApproval(ctx, "team-a", approved); err != nil || a.State != recordsv1alpha1.ApprovalApproved {
+		t.Errorf("decided approval = %+v, %v", a, err)
+	}
+	// A new request of the same call asks again.
+	if _, created, err := s.RequestApproval(ctx, approvalRequest("run-1", `{}`)); err != nil || !created {
+		t.Errorf("RequestApproval() after the cancellation = %v, %v", created, err)
+	}
+}
+
 func TestListApprovals(t *testing.T) {
 	c := &clock{now: base}
 	s := testStore(t, c.Now)

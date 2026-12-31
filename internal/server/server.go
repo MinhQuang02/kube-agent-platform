@@ -143,32 +143,6 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		MaxWait:  o.MaxWait,
 		Logger:   o.Logger,
 	})
-	if o.Recorder != nil {
-		recorder := Recorders{o.Recorder, &TaskUsage{Pods: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
-			Tasks: mgr.GetClient(), Logger: o.Logger}}
-		mux.Handle(EventsPath, &EventsHandler{Auth: auth, Pods: pods, Recorder: recorder, Logger: o.Logger})
-		if o.NodeAgent.Name != "" {
-			runtime := &RuntimeEventsHandler{Auth: auth, NodeAgent: o.NodeAgent, Reader: mgr.GetClient(),
-				APIReader: mgr.GetAPIReader(), Recorder: o.Recorder, Logger: o.Logger}
-			if o.Metrics != nil {
-				runtime.RegisterMetrics(o.Metrics)
-			}
-			mux.Handle(RuntimeEventsPath, runtime)
-		}
-	}
-	violations := &ViolationsHandler{Auth: auth, Pods: pods, Client: mgr.GetClient(),
-		Recorder: mgr.GetEventRecorder(FieldManager), Quarantine: o.QuarantineOnBypass, Logger: o.Logger}
-	if o.Metrics != nil {
-		violations.RegisterMetrics(o.Metrics)
-	}
-	mux.Handle(ViolationsPath, violations)
-	mux.Handle(LeasesPath, &LeasesHandler{Auth: auth, Pods: pods, Reader: mgr.GetClient(), Ledger: o.Ledger, Logger: o.Logger})
-	if o.Issuer != "" {
-		keys := &IdentityKeys{Reader: mgr.GetAPIReader(), Namespace: o.Namespace}
-		mux.Handle(TokensPath, &TokensHandler{Auth: auth, Pods: pods, Reader: mgr.GetClient(), Keys: keys,
-			Issuer: o.Issuer, Logger: o.Logger})
-		(&IssuerHandler{Keys: keys, Issuer: o.Issuer}).Register(mux)
-	}
 	var approvals *Approvals
 	if o.Approvals != nil {
 		notifier := &ApprovalNotifier{Reader: mgr.GetClient(), Secrets: mgr.GetAPIReader(), Logger: o.Logger}
@@ -193,6 +167,35 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		})
 		mux.Handle(approval.Path, unavailable)
 		mux.Handle(approval.Path+"/", unavailable)
+	}
+	if o.Recorder != nil {
+		recorder := Recorders{o.Recorder, &TaskUsage{Pods: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
+			Tasks: mgr.GetClient(), Logger: o.Logger}}
+		if approvals != nil {
+			recorder = append(recorder, approvals)
+		}
+		mux.Handle(EventsPath, &EventsHandler{Auth: auth, Pods: pods, Recorder: recorder, Logger: o.Logger})
+		if o.NodeAgent.Name != "" {
+			runtime := &RuntimeEventsHandler{Auth: auth, NodeAgent: o.NodeAgent, Reader: mgr.GetClient(),
+				APIReader: mgr.GetAPIReader(), Recorder: o.Recorder, Logger: o.Logger}
+			if o.Metrics != nil {
+				runtime.RegisterMetrics(o.Metrics)
+			}
+			mux.Handle(RuntimeEventsPath, runtime)
+		}
+	}
+	violations := &ViolationsHandler{Auth: auth, Pods: pods, Client: mgr.GetClient(),
+		Recorder: mgr.GetEventRecorder(FieldManager), Quarantine: o.QuarantineOnBypass, Logger: o.Logger}
+	if o.Metrics != nil {
+		violations.RegisterMetrics(o.Metrics)
+	}
+	mux.Handle(ViolationsPath, violations)
+	mux.Handle(LeasesPath, &LeasesHandler{Auth: auth, Pods: pods, Reader: mgr.GetClient(), Ledger: o.Ledger, Logger: o.Logger})
+	if o.Issuer != "" {
+		keys := &IdentityKeys{Reader: mgr.GetAPIReader(), Namespace: o.Namespace}
+		mux.Handle(TokensPath, &TokensHandler{Auth: auth, Pods: pods, Reader: mgr.GetClient(), Keys: keys,
+			Issuer: o.Issuer, Logger: o.Logger})
+		(&IssuerHandler{Keys: keys, Issuer: o.Issuer}).Register(mux)
 	}
 	if o.Ledger != nil {
 		status := &BudgetStatus{Client: mgr.GetClient(), Ledger: o.Ledger, Recorder: mgr.GetEventRecorder(FieldManager), Logger: o.Logger}

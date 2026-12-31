@@ -41,7 +41,8 @@ call is denied.
 **One approval per call, shared by retries.** An approval identifies the
 agent, the run, the tool and the arguments in canonical form. When an agent
 gives up waiting, its approval stays pending, and a retry of the same call in
-the same run waits on it instead of asking reviewers again. An approval
+the same run waits on it instead of asking reviewers again. When the run ends,
+approvals that are still pending are canceled, because no call can use them. An approval
 allows exactly one execution: the sidecar marks it used before it forwards
 the call. A denial answers retries until the approval's timeout passes, so
 that an agent cannot flood reviewers by retrying. An approved call must be
