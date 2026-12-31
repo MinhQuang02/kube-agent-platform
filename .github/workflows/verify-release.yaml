@@ -74,18 +74,25 @@ jobs:
         run: |
           kubectl apply -f config/samples/quickstart.yaml
           kubectl wait --for=jsonpath='{.status.phase}'=Succeeded agenttask/hello-world --timeout=180s
-      - name: Read its run with the released plugin
+      - name: Read a recorded run with the released plugin
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download "$VERSION" --pattern 'kubectl-kap_*linux_amd64.tar.gz' --output plugin.tar.gz
           tar -xzf plugin.tar.gz kubectl-kap
-          run=$(kubectl get agenttask hello-world -o jsonpath='{.status.runID}')
+          # Unlike the quickstart task, this one makes governed requests: a connection
+          # that is allowed, and one that is denied.
+          kubectl apply -f config/samples/egress.yaml
+          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded agenttask/fetch --timeout=180s
+          run=$(kubectl get agenttask fetch -o jsonpath='{.status.runID}')
           for _ in $(seq 1 15); do
-            if ./kubectl-kap runs show "$run"; then exit 0; fi
+            if ./kubectl-kap steps --run "$run" --denied | tee steps.txt | grep -q "example.com"; then break; fi
             sleep 2
           done
-          exit 1
+          cat steps.txt
+          grep -q "example.com" steps.txt
+          ./kubectl-kap runs show "$run"
+          ./kubectl-kap audit verify fetcher
       - name: Show the state of the platform
         if: failure()
         run: |
