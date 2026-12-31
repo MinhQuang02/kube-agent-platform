@@ -118,3 +118,7 @@ Releases are cut by pushing a semantic version tag (`vX.Y.Z`). The release
 workflow publishes signed multi-architecture images and the signed Helm chart
 to GitHub Container Registry, and creates a GitHub release with generated notes,
 the `install.yaml` manifest, the chart archive and the kubectl plugin.
+
+The workflow then verifies what it published: signatures, checksums, and an
+installation of the chart on a new cluster. The `Verify release` workflow does the same
+for any version when it is started by hand.
