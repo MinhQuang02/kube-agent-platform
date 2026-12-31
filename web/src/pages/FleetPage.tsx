@@ -143,7 +143,7 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
                 <TR key={`${a.metadata.namespace}/${a.metadata.name}`} className="relative hover:bg-raised/60">
                   <TD>
                     <AgentLink namespace={a.metadata.namespace ?? ""} name={a.metadata.name} stretched />
-                    {a.description && <div className="max-w-48 truncate text-xs text-muted" title={a.description}>{a.description}</div>}
+                    {a.description && <div className="max-w-[clamp(12rem,100vw-68rem,24rem)] truncate text-xs text-muted" title={a.description}>{a.description}</div>}
                   </TD>
                   {showNamespace && <TD className="whitespace-nowrap text-muted">{a.metadata.namespace}</TD>}
                   <TD>{a.owner || <span className="text-muted">-</span>}</TD>
