@@ -73,7 +73,8 @@ agent keeps running the stable revision until its spec changes.`,
 type rolloutState struct {
 	agent     *kapv1alpha1.Agent
 	revisions []kapv1alpha1.AgentRevision
-	// current is the revision with the settings of the agent's spec.
+	// current is the revision with the settings of the agent's spec. It is nil
+	// until the controller has observed the spec.
 	current *kapv1alpha1.AgentRevision
 }
 
@@ -91,22 +92,17 @@ func (s *session) rollout(ctx context.Context, name string) (*rolloutState, erro
 	}
 	st.revisions = slices.DeleteFunc(list.Items, func(r kapv1alpha1.AgentRevision) bool { return r.Spec.Agent != name })
 	slices.SortFunc(st.revisions, func(a, b kapv1alpha1.AgentRevision) int { return int(a.Spec.Revision - b.Spec.Revision) })
-	snapshot := revision.Snapshot(&st.agent.Spec)
-	want, err := revision.Hash(&snapshot)
-	if err != nil {
-		return nil, err
-	}
-	for i := len(st.revisions) - 1; i >= 0; i-- {
-		hash, err := revision.Hash(&st.revisions[i].Spec)
-		if err != nil {
-			return nil, err
-		}
-		if hash == want {
-			st.current = &st.revisions[i]
-			break
-		}
+	if ro := st.agent.Status.Rollout; ro != nil && observed(st.agent) {
+		st.current = st.find(ro.Revision)
 	}
 	return st, nil
+}
+
+// observed reports whether the status of the agent's rollout refers to its
+// current spec.
+func observed(a *kapv1alpha1.Agent) bool {
+	c := meta.FindStatusCondition(a.Status.Conditions, kapv1alpha1.ConditionRolledOut)
+	return c != nil && c.ObservedGeneration == a.Generation
 }
 
 func (st *rolloutState) find(name string) *kapv1alpha1.AgentRevision {
@@ -134,7 +130,7 @@ func newRolloutDecision(g *globals, use, short, long string, decide func(*rollou
 				return err
 			}
 			if st.current == nil {
-				return errors.New("the controller has not created the revision of the agent's spec yet")
+				return errors.New("the controller has not observed the latest change of the agent yet")
 			}
 			annotations, done, err := decide(st)
 			if err != nil {
@@ -337,8 +333,7 @@ exit code 1 when it was rejected.`,
 // progress describes a rollout in one line, and reports whether it has ended.
 func progress(st *rolloutState) (string, bool) {
 	a := st.agent
-	c := meta.FindStatusCondition(a.Status.Conditions, kapv1alpha1.ConditionRolledOut)
-	if c == nil || c.ObservedGeneration != a.Generation || a.Status.Rollout == nil {
+	if !observed(a) || a.Status.Rollout == nil {
 		return "waiting for the controller to observe the agent", false
 	}
 	switch a.Status.Rollout.Phase {

@@ -6,6 +6,7 @@ import type {
   AgentAccess,
   AgentBudget,
   AgentPolicy,
+  AgentRevision,
   AgentSummary,
   Anomaly,
   AnomalyType,
@@ -73,11 +74,25 @@ export function useAgent(namespace: string, name: string) {
   });
 }
 
+/** Reads the revisions of an agent, the latest first. */
+export function useAgentRevisions(namespace: string, agent: string) {
+  return useQuery({
+    queryKey: ["agentrevisions", namespace, agent],
+    queryFn: async () => {
+      const list = await kubeGet<List<AgentRevision>>(`${KAP}/namespaces/${namespace}/agentrevisions`);
+      return list.items.filter((r) => r.spec.agent === agent).sort((a, b) => b.spec.revision - a.spec.revision);
+    },
+    ...live,
+  });
+}
+
 export interface RunFilter {
   namespace?: string;
   agent?: string;
   /** The subject or name of the user that the runs acted for. */
   user?: string;
+  /** The revision of the agent that executed the runs. */
+  revision?: string;
   since?: string;
   limit?: number;
 }
@@ -85,6 +100,14 @@ export interface RunFilter {
 /** Escapes a value for use in a field selector. */
 export function escapeSelectorValue(v: string): string {
   return v.replace(/[\\,=]/g, "\\$&");
+}
+
+/** Returns the field selector of a run filter. */
+export function runFieldSelector(f: RunFilter): string | undefined {
+  const fields: string[] = [];
+  if (f.user) fields.push(`user=${escapeSelectorValue(f.user)}`);
+  if (f.revision) fields.push(`revision=${escapeSelectorValue(f.revision)}`);
+  return fields.length ? fields.join(",") : undefined;
 }
 
 export function useRuns(f: RunFilter) {
@@ -97,7 +120,7 @@ export function useRuns(f: RunFilter) {
     queryFn: () =>
       kubeGet<List<Run>>(path, {
         labelSelector: f.agent && !f.namespace ? `kap.dev/agent=${f.agent}` : undefined,
-        fieldSelector: f.user ? `user=${escapeSelectorValue(f.user)}` : undefined,
+        fieldSelector: runFieldSelector(f),
         since: f.since,
         limit: f.limit ?? 200,
       }),
@@ -364,6 +387,26 @@ export function useAgentAction(namespace: string, name: string) {
   return useMutation({
     mutationFn: ({ action, reason }: { action: AgentAction; reason?: string }) =>
       kubeMergePatch<Agent>(`${KAP}/namespaces/${namespace}/agents/${name}`, agentPatch(action, reason)),
+    onSuccess: () => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "can" }),
+  });
+}
+
+export type RolloutAction = "promote" | "reject" | "retry";
+
+/** The annotations that decide a rollout. Promoting and rejecting a revision exclude each other. */
+export function rolloutPatch(action: RolloutAction, revision: string): unknown {
+  const key = (a: RolloutAction) => `rollout.kap.dev/${a}`;
+  const annotations: Record<string, string | null> = { [key(action)]: revision };
+  if (action === "promote") annotations[key("reject")] = null;
+  if (action === "reject") annotations[key("promote")] = null;
+  return { metadata: { annotations } };
+}
+
+export function useRolloutAction(namespace: string, name: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ action, revision }: { action: RolloutAction; revision: string }) =>
+      kubeMergePatch<Agent>(`${KAP}/namespaces/${namespace}/agents/${name}`, rolloutPatch(action, revision)),
     onSuccess: () => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "can" }),
   });
 }

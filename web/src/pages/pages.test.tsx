@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeBackend, renderApp, status } from "@/test/fake";
-import { agent, run, step, summary } from "@/test/fixtures";
+import { agent, revisions, rollingOut, run, step, summary } from "@/test/fixtures";
 
 const RECORDS = "/api/k8s/apis/records.kap.dev/v1alpha1";
 const KAP = "/api/k8s/apis/kap.dev/v1alpha1";
@@ -83,6 +83,24 @@ describe("fleet", () => {
     expect(within(screen.getByRole("table")).getByText("Not ready")).toBeInTheDocument();
   });
 
+  it("points to revisions that await promotion", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries`]: {
+        metadata: {},
+        items: [
+          { ...summary, rollout: "AwaitingPromotion" },
+          { ...summary, metadata: { name: "writer", namespace: "team-a" }, rollout: "Complete" },
+        ],
+      },
+    });
+    renderApp("/", "team-a");
+    expect(await screen.findByRole("link", { name: "The new revision of triage awaits promotion" })).toHaveAttribute(
+      "href",
+      "/agents/team-a/triage?tab=revisions",
+    );
+    expect(within(screen.getByRole("table")).getAllByText("Awaits promotion")).toHaveLength(1);
+  });
+
   it("shows API errors", async () => {
     fakeBackend({
       [`GET ${RECORDS}/agentsummaries`]: status(403, { message: "agentsummaries is forbidden", reason: "Forbidden" }),
@@ -110,6 +128,66 @@ describe("agent", () => {
     const patch = calls.find((c) => c.method === "PATCH");
     expect(patch?.headers.get("Content-Type")).toBe("application/merge-patch+json");
     expect(patch?.body).toEqual({ spec: { quarantine: { reason: "exfiltration attempt" } } });
+  });
+
+  it("shows a rollout with its gates and changes, and promotes the revision", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: rollingOut,
+      [`GET ${KAP}/namespaces/team-a/agentrevisions`]: { metadata: {}, items: revisions },
+      [`PATCH ${KAP}/namespaces/team-a/agents/triage`]: rollingOut,
+    });
+    renderApp("/agents/team-a/triage");
+    expect(await screen.findByText("Waiting: 34 of 50 runs of the step have ended")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "The new revision does 10% of the work" })).toBeInTheDocument();
+    const gates = await screen.findByRole("table", { name: "Gates" });
+    expect(within(gates).getByRole("row", { name: /errors Failed calls Passed 1.2% 0.9% 2.9%/ })).toBeInTheDocument();
+    expect(within(gates).getByRole("row", { name: /answers Score groundedness Pending - - - not analyzed yet/ })).toBeInTheDocument();
+    const changes = screen.getByRole("table", { name: "Changes" });
+    expect(within(changes).getByRole("row", { name: "containers[agent].image triage:1.1 triage:1.2" })).toBeInTheDocument();
+    expect(within(changes).getByRole("row", { name: /^tools not set/ })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Promote" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("triage-3");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Promote" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      metadata: { annotations: { "rollout.kap.dev/promote": "triage-3", "rollout.kap.dev/reject": null } },
+    });
+  });
+
+  it("does not offer decisions on a revision that is out of date", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: { ...rollingOut, metadata: { ...rollingOut.metadata, generation: 5 } },
+      [`GET ${KAP}/namespaces/team-a/agentrevisions`]: { metadata: {}, items: revisions },
+    });
+    renderApp("/agents/team-a/triage");
+    expect(await screen.findByRole("table", { name: "Gates" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Suspend" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Promote" })).not.toBeInTheDocument();
+  });
+
+  it("lists the revisions, compares them and shows their runs", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: rollingOut,
+      [`GET ${KAP}/namespaces/team-a/agentrevisions`]: { metadata: {}, items: revisions },
+      [`GET ${RECORDS}/namespaces/team-a/agents/triage/runs`]: { metadata: {}, items: [run] },
+    });
+    renderApp("/agents/team-a/triage?tab=revisions");
+    const history = await screen.findByRole("table", { name: "Revisions" });
+    expect(within(history).getAllByRole("link").map((l) => l.textContent)).toEqual(["triage-3", "triage-2", "triage-1"]);
+    await userEvent.click(within(history).getByRole("button", { name: "Compare triage-1 with the stable revision" }));
+    const compared = screen.getAllByRole("table", { name: "Changes" }).at(-1) as HTMLElement;
+    expect(within(compared).getByRole("row", { name: "containers[agent].image triage:1.1 triage:1.0" })).toBeInTheDocument();
+
+    await userEvent.click(within(history).getByRole("link", { name: "triage-2" }));
+    expect(await screen.findByRole("link", { name: "run-1" })).toBeInTheDocument();
+    expect(calls.find((c) => c.path.endsWith("/agents/triage/runs"))?.query.get("fieldSelector")).toBe("revision=triage-2");
+    await userEvent.click(screen.getByRole("button", { name: "Show all runs" }));
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/agents/triage/runs")).at(-1)?.query.has("fieldSelector")).toBe(false));
   });
 
   it("says why an agent is not ready", async () => {

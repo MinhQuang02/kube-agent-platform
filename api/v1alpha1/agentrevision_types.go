@@ -190,6 +190,12 @@ type RolloutStatus struct {
 	// Phase is the state of the rollout.
 	Phase RolloutPhase `json:"phase"`
 
+	// Revision is the name of the AgentRevision with the settings of the agent's
+	// spec, which the phase refers to. It is the candidate while a rollout is in
+	// progress, and the stable revision once it is complete.
+	// +optional
+	Revision string `json:"revision,omitempty"`
+
 	// Step is the number of the current step, starting at 1.
 	// +optional
 	Step int32 `json:"step,omitempty"`

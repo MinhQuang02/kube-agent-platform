@@ -233,6 +233,9 @@ func toSummary(agent *kapv1alpha1.Agent, activity map[client.ObjectKey]*store.Ag
 	if agent.Spec.Workload.Template != nil {
 		s.Workload = recordsv1alpha1.WorkloadManaged
 	}
+	if agent.Status.Rollout != nil {
+		s.Rollout = string(agent.Status.Rollout.Phase)
+	}
 	switch {
 	case agent.Spec.Quarantine != nil:
 		s.State = recordsv1alpha1.StateQuarantined

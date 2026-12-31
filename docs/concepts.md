@@ -110,7 +110,8 @@ spec. Operators decide about a revision with an annotation that names it:
 | `rollout.kap.dev/reject=<revision>` | Rejects the candidate |
 | `rollout.kap.dev/retry=<revision>` | Rolls out the settings of the rejected revision again, as a new revision |
 
-The [kubectl plugin](reference/kubectl-plugin.md#rollouts) sets these annotations:
+The [kubectl plugin](reference/kubectl-plugin.md#rollouts) and the web console set these
+annotations:
 
 ```sh
 kubectl kap rollout status support -n team-support

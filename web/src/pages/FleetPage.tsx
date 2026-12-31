@@ -1,10 +1,10 @@
-import { Activity, ArrowDown, ArrowRight, Ban, Bot, CircleAlert, Coins, PlayCircle, ShieldAlert, Sparkles, UserCheck } from "lucide-react";
+import { Activity, ArrowDown, ArrowRight, Ban, Bot, CircleAlert, Coins, PlayCircle, Rocket, ShieldAlert, Sparkles, UserCheck } from "lucide-react";
 import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useAgentSummaries, useAnomalies, useApprovals, useCan } from "@/api/queries";
 import type { AgentSummary } from "@/api/types";
 import { useNamespace } from "@/app/namespace";
-import { HealthBadge } from "@/components/badges";
+import { HealthBadge, RolloutBadge } from "@/components/badges";
 import { AgentLink } from "@/components/links";
 import { PageHeader } from "@/components/PageHeader";
 import { StatTile } from "@/components/StatTile";
@@ -81,7 +81,7 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
 
   return (
     <>
-      <Attention quarantined={quarantined} notReady={notReady} onShow={setState} />
+      <Attention agents={agents} quarantined={quarantined} notReady={notReady} onShow={setState} />
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <StatTile
           label="Agents"
@@ -158,7 +158,10 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
                     </div>
                   </TD>
                   <TD>
-                    <HealthBadge agent={a} />
+                    <div className="flex flex-col items-start gap-1">
+                      <HealthBadge agent={a} />
+                      {a.rollout && a.rollout !== "Complete" && <RolloutBadge phase={a.rollout} />}
+                    </div>
                   </TD>
                   <TD className="text-right tabular">{a.last24Hours ? count(a.last24Hours.runsEnded) : "-"}</TD>
                   <TD className="text-right tabular">
@@ -182,12 +185,14 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
   );
 }
 
-/** Links to what awaits a person: held tool calls, recent anomalies, and agents that are quarantined or not ready. */
+/** Links to what awaits a person: held tool calls, new revisions, recent anomalies, and agents that are quarantined or not ready. */
 function Attention({
+  agents,
   quarantined,
   notReady,
   onShow,
 }: {
+  agents: AgentSummary[];
   quarantined: number;
   notReady: number;
   onShow: (health: AgentHealth) => void;
@@ -196,7 +201,8 @@ function Attention({
   const can = useCan({ verb: "list", group: "records.kap.dev", resource: "approvals", namespace });
   const approvals = useApprovals(namespace, "Pending", undefined, can.data === true).data?.items.length ?? 0;
   const anomalies = useAnomalies({ namespace, since: "24h" }).data?.items.length ?? 0;
-  if (!approvals && !anomalies && !quarantined && !notReady) return null;
+  const revisions = agents.filter((a) => a.rollout === "AwaitingPromotion");
+  if (!approvals && !anomalies && !quarantined && !notReady && !revisions.length) return null;
   return (
     <section aria-label="Needs attention" className="mb-4 flex flex-wrap gap-3">
       {approvals > 0 && (
@@ -204,6 +210,15 @@ function Attention({
           {approvals === 1 ? "1 tool call awaits approval" : `${count(approvals)} tool calls await approval`}
         </AttentionLink>
       )}
+      {revisions.map((a) => (
+        <AttentionLink
+          key={`${a.metadata.namespace}/${a.metadata.name}`}
+          icon={Rocket}
+          to={`/agents/${a.metadata.namespace}/${a.metadata.name}?tab=revisions`}
+        >
+          The new revision of {a.metadata.name} awaits promotion
+        </AttentionLink>
+      ))}
       {anomalies > 0 && (
         <AttentionLink icon={Activity} to="/anomalies">
           {anomalies === 1 ? "1 anomaly" : `${count(anomalies)} anomalies`} in the last 24 hours

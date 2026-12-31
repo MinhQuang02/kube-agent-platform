@@ -53,6 +53,7 @@ func fleetAgents() []*kapv1alpha1.Agent {
 		},
 		Status: kapv1alpha1.AgentStatus{
 			Pods:       2,
+			Rollout:    &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutAwaitingPromotion},
 			Conditions: []metav1.Condition{{Type: kapv1alpha1.ConditionReady, Status: metav1.ConditionTrue}},
 		},
 	}
@@ -122,7 +123,7 @@ func TestFleetListSummaries(t *testing.T) {
 	triage := list.Items[1]
 	if triage.Kind != "AgentSummary" || triage.Owner != "team-support" || triage.Mode != "Service" ||
 		triage.Workload != recordsv1alpha1.WorkloadManaged || triage.State != recordsv1alpha1.StateActive ||
-		!triage.Ready || triage.Pods != 2 || triage.Generation != 3 || triage.Labels["tier"] != "production" {
+		!triage.Ready || triage.Pods != 2 || triage.Rollout != "AwaitingPromotion" || triage.Generation != 3 || triage.Labels["tier"] != "production" {
 		t.Errorf("triage = %+v", triage)
 	}
 	if got := len(triage.Models); got != 3 || triage.Models[0] != "openai/gpt-5-mini" || triage.Models[2] != "anthropic/*" {

@@ -227,6 +227,9 @@ func TestRolloutRejection(t *testing.T) {
 			Conditions: []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing, Status: corev1.ConditionFalse, Reason: "ProgressDeadlineExceeded"}}}
 	})
 	current := waitForRollout(t, agent, kapv1alpha1.RolloutRejected, "triage-1", "", 0)
+	if current.Status.Rollout.Revision != "triage-2" {
+		t.Errorf("rollout = %+v, want the rejected revision", current.Status.Rollout)
+	}
 	if current.Status.Rollout.Message != "only 0 of 1 pods became available in time" {
 		t.Errorf("message = %q", current.Status.Rollout.Message)
 	}

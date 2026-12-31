@@ -34,6 +34,10 @@ type AgentSummary struct {
 	State string `json:"state"`
 	// Ready reports the agent's Ready condition.
 	Ready bool `json:"ready"`
+	// Rollout is the phase of the rollout of the agent's latest revision, if
+	// the agent has revisions: Progressing, AwaitingPromotion, Replacing,
+	// Complete or Rejected.
+	Rollout string `json:"rollout,omitempty"`
 	// Pods is the number of running governed pods.
 	Pods int32 `json:"pods"`
 	// Models lists the granted models as provider/model; model is a glob

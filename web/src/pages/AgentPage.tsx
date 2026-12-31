@@ -1,4 +1,4 @@
-import { Ban, CircleAlert, Coins, PauseCircle, PlayCircle, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
+import { Ban, CircleAlert, Coins, PauseCircle, PlayCircle, ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import {
@@ -7,6 +7,7 @@ import {
   useAgentAction,
   useAgentEvents,
   useAgentPods,
+  useAgentRevisions,
   useAgentSummary,
   useAnomalies,
   useCan,
@@ -21,6 +22,8 @@ import { AnomaliesTable } from "@/components/AnomaliesTable";
 import { HealthBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PageHeader } from "@/components/PageHeader";
+import { RevisionsTab } from "@/components/RevisionsTab";
+import { RolloutCard } from "@/components/RolloutCard";
 import { RunsTable } from "@/components/RunsTable";
 import { StatTile } from "@/components/StatTile";
 import { StepFilters } from "@/components/StepFilters";
@@ -33,7 +36,7 @@ import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { age, count, dollars } from "@/lib/format";
 import { useDebounced } from "@/lib/useDebounced";
 
-const tabs = ["overview", "runs", "steps", "anomalies", "access", "pods"] as const;
+const tabs = ["overview", "revisions", "runs", "steps", "anomalies", "access", "pods"] as const;
 type Tab = (typeof tabs)[number];
 
 export function AgentPage() {
@@ -70,7 +73,21 @@ export function AgentPage() {
             label: "Overview",
             content: <QueryState query={summary}>{(s) => <Overview summary={s} agent={agent.data} />}</QueryState>,
           },
-          { value: "runs", label: "Runs", content: tab === "runs" && <AgentRuns namespace={namespace} name={name} /> },
+          ...(agent.data?.spec.rollout
+            ? [{ value: "revisions", label: "Revisions", content: tab === "revisions" && <RevisionsTab agent={agent.data} /> }]
+            : []),
+          {
+            value: "runs",
+            label: "Runs",
+            content: tab === "runs" && (
+              <AgentRuns
+                namespace={namespace}
+                name={name}
+                revision={params.get("revision") ?? undefined}
+                onShowAll={() => setParams({ tab: "runs" }, { replace: true })}
+              />
+            ),
+          },
           { value: "steps", label: "Steps", content: tab === "steps" && <AgentSteps namespace={namespace} name={name} /> },
           {
             value: "anomalies",
@@ -197,12 +214,19 @@ function NotReady({ condition }: { condition: Condition | undefined }) {
   );
 }
 
+function OpenRollout({ agent }: { agent: Agent }) {
+  const revisions = useAgentRevisions(agent.metadata.namespace ?? "", agent.metadata.name);
+  return <RolloutCard agent={agent} revisions={revisions.data} />;
+}
+
 function Overview({ summary, agent }: { summary: AgentSummary; agent: Agent | undefined }) {
   const spec = agent?.spec;
   const limits = spec?.limits;
+  const rollout = agent?.status?.rollout;
   return (
     <div className="flex flex-col gap-4">
       {!summary.ready && <NotReady condition={agent?.status?.conditions?.find((c) => c.type === "Ready")} />}
+      {agent && rollout && rollout.phase !== "Complete" && <OpenRollout agent={agent} />}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{activityTiles(summary.last24Hours, "last 24 hours")}</div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{activityTiles(summary.last7Days, "last 7 days")}</div>
       <div className="grid gap-4 lg:grid-cols-2">
@@ -216,6 +240,13 @@ function Overview({ summary, agent }: { summary: AgentSummary; agent: Agent | un
             <Field label="Owner">{summary.owner || <span className="text-muted">-</span>}</Field>
             <Field label="Ready">{summary.ready ? "Yes" : "No"}</Field>
             <Field label="Pods">{summary.pods}</Field>
+            {agent?.status?.stableRevision && (
+              <Field label="Revision">
+                <Link to="?tab=revisions" className="text-link hover:underline">
+                  {agent.status.stableRevision}
+                </Link>
+              </Field>
+            )}
             {spec?.schedule && (
               <Field label="Schedule">
                 <code>{spec.schedule.cron}</code>
@@ -356,10 +387,21 @@ export function Conditions({ conditions }: { conditions: Condition[] | undefined
   );
 }
 
-function AgentRuns({ namespace, name }: { namespace: string; name: string }) {
-  const runs = useRuns({ namespace, agent: name });
+function AgentRuns({ namespace, name, revision, onShowAll }: { namespace: string; name: string; revision?: string; onShowAll: () => void }) {
+  const runs = useRuns({ namespace, agent: name, revision });
   return (
     <Card>
+      {revision && (
+        <div className="flex flex-wrap items-center gap-x-3 border-b border-line px-4 py-2 text-sm">
+          <span>
+            Runs of revision <span className="font-medium">{revision}</span>
+          </span>
+          <Button size="sm" variant="ghost" onClick={onShowAll}>
+            <X aria-hidden />
+            Show all runs
+          </Button>
+        </div>
+      )}
       <QueryState query={runs}>{(list) => <RunsTable runs={list.items} showAgent={false} />}</QueryState>
     </Card>
   );

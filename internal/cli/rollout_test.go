@@ -27,7 +27,7 @@ func serveRollout(api *fakeAPI) {
 		},
 		Status: kapv1alpha1.AgentStatus{
 			StableRevision: "triage-3", CandidateRevision: "triage-4",
-			Rollout: &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutProgressing, Step: 2, Weight: 50, StepStartedAt: ago(12 * time.Minute),
+			Rollout: &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutProgressing, Revision: "triage-4", Step: 2, Weight: 50, StepStartedAt: ago(12 * time.Minute),
 				Message: "gate errors: the candidate has 7 of 20 runs"},
 			Conditions: []metav1.Condition{{Type: kapv1alpha1.ConditionRolledOut, Status: metav1.ConditionFalse, Reason: "Progressing", ObservedGeneration: 7}},
 		},
@@ -100,7 +100,7 @@ func TestRolloutDecisions(t *testing.T) {
 		}, []string{"retry", "triage"}, "revision triage-4 of agent team-a/triage rolled out again", `{"metadata":{"annotations":{"rollout.kap.dev/retry":"triage-4"}}}`, ""},
 		{"reject without a rollout", func() { api.agent.Status.CandidateRevision = "" }, []string{"reject", "triage"}, "", "", "no rollout in progress"},
 		{"promote the stable revision", func() { api.agent.Status.StableRevision = "triage-4" }, []string{"promote", "triage"}, "", "", "already the stable one"},
-		{"unknown revision", func() { api.revisions = api.revisions[:3] }, []string{"promote", "triage"}, "", "", "has not created the revision"},
+		{"unobserved change", func() { api.agent.Generation++ }, []string{"promote", "triage"}, "", "", "has not observed the latest change"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			serveRollout(api)
@@ -136,6 +136,7 @@ func TestRolloutUndo(t *testing.T) {
 			api.agent.Status.StableRevision, api.agent.Status.CandidateRevision = "triage-4", ""
 			api.revisions[2].Status.Phase, api.revisions[3].Status.Phase = kapv1alpha1.RevisionSuperseded, kapv1alpha1.RevisionStable
 		}, nil, "returned to revision triage-3", "triage:3", ""},
+		{"of an unobserved change", func() { api.agent.Generation++ }, nil, "returned to revision triage-3", "triage:3", ""},
 		{"to a revision", nil, []string{"--to", "triage-1"}, "returned to revision triage-1", "triage:1", ""},
 		{"to a rejected revision", nil, []string{"--to", "triage-2"}, "was rejected before", "triage:2", ""},
 		{"to the current revision", nil, []string{"--to", "triage-4"}, "", "", "already has the settings"},
@@ -173,12 +174,12 @@ func TestRolloutWait(t *testing.T) {
 		t.Errorf("exit %d: %s%s", code, out, errOut)
 	}
 	api.agent.Status.CandidateRevision = ""
-	api.agent.Status.Rollout = &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutRejected, Message: "gate errors failed"}
+	api.agent.Status.Rollout = &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutRejected, Revision: "triage-4", Message: "gate errors failed"}
 	if code, out, _ := kap("rollout", "status", "triage", "--wait"); code != 1 || !strings.Contains(out, "Rejected:   triage-4") {
 		t.Errorf("rejected: exit %d: %s", code, out)
 	}
 	api.agent.Status.StableRevision, api.agent.Status.CandidateRevision = "triage-4", ""
-	api.agent.Status.Rollout = &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutComplete}
+	api.agent.Status.Rollout = &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutComplete, Revision: "triage-4"}
 	if code, out, _ := kap("rollout", "status", "triage", "--wait"); code != 0 || !strings.Contains(out, "Complete") {
 		t.Errorf("complete: exit %d: %s", code, out)
 	}
