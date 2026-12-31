@@ -83,6 +83,13 @@ rules:
   - update
   - watch
 - apiGroups:
+  - events.k8s.io
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
   - kap.dev
   resources:
   - agentbudgets
@@ -99,6 +106,7 @@ rules:
   resources:
   - agentbudgets/status
   - agentpolicies/status
+  - agentrevisions/status
   - agents/status
   - agenttasks/status
   - identityproviders/status
@@ -108,6 +116,16 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - kap.dev
+  resources:
+  - agentrevisions
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - watch
 - apiGroups:
   - kap.dev
   resources:

@@ -260,6 +260,18 @@ func TestAgentValidation(t *testing.T) {
 			a.Spec.Mode = kapv1alpha1.AgentModeTask
 			a.Spec.Replicas = ptr.To[int32](2)
 		}},
+		{"rollout of a scheduled agent", func(a *kapv1alpha1.Agent) {
+			a.Spec.Mode = kapv1alpha1.AgentModeScheduled
+			a.Spec.Schedule = &kapv1alpha1.ScheduleSpec{Cron: "0 * * * *"}
+			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{}
+		}},
+		{"rollout of an attached agent", func(a *kapv1alpha1.Agent) {
+			a.Spec.Workload = kapv1alpha1.AgentWorkload{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"a": "b"}}}
+			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{}
+		}},
+		{"rollout step without weight", func(a *kapv1alpha1.Agent) {
+			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Steps: []kapv1alpha1.RolloutStep{{}}}
+		}},
 		{"invalid money", func(a *kapv1alpha1.Agent) {
 			a.Spec.Limits = &kapv1alpha1.RunLimits{MaxCost: ptr.To(kapv1alpha1.Money("1.2345678"))}
 		}},

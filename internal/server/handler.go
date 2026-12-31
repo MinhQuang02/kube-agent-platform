@@ -49,9 +49,9 @@ func (n *Notifier) Notify() {
 	n.ch = make(chan struct{})
 }
 
-// Builder builds the bundle of an agent.
+// Builder builds the bundle of an agent's pod that runs a revision.
 type Builder interface {
-	Build(ctx context.Context, namespace, agent string) (*config.Bundle, error)
+	Build(ctx context.Context, namespace, agent, revision string) (*config.Bundle, error)
 }
 
 // ConfigHandler serves configuration bundles to sidecars.
@@ -98,7 +98,7 @@ func (h *ConfigHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	for {
 		changed := h.Notifier.Changed()
-		bundle, err := h.Builder.Build(ctx, caller.Namespace, agent)
+		bundle, err := h.Builder.Build(ctx, caller.Namespace, agent, caller.Revision)
 		if err == nil && !slices.Contains(features, config.FeatureApprovals) {
 			denyApprovals(bundle)
 		}

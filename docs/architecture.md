@@ -61,6 +61,7 @@ The controller turns declarative resources into Kubernetes objects:
 | `Agent` (managed, `Service`) | ServiceAccount, Deployment |
 | `Agent` (managed, `Scheduled`) | ServiceAccount, CronJob |
 | `Agent` (managed, `Task`) | ServiceAccount |
+| `Agent` (managed, with a rollout) | AgentRevisions, and the candidate's Deployment of a `Service` agent |
 | `Agent` (any, quarantined) | Deny-all NetworkPolicy |
 | `AgentTask` | Job |
 
@@ -202,6 +203,12 @@ the TokenReview API, verifies that the pod still exists and runs as the expected
 service account, and serves only the bundle of the pod's agent. Credentials
 therefore reach only sidecars of agents granted the corresponding provider or
 server, and they are held only in memory.
+
+The grants and limits of an agent with a rollout come from the AgentRevision that the
+pod runs, which the server reads from the pod's `kap.dev/revision` label. Only the
+stable revision, the candidate and the revision that is being replaced are accepted;
+other pods receive the configuration of the stable revision. See
+[ADR 0023](adr/0023-agent-revisions.md).
 
 A sidecar is not ready, and denies all requests, until it has received a
 bundle. When the server becomes unreachable, it keeps enforcing the last bundle

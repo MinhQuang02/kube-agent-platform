@@ -58,6 +58,7 @@ rules:
   resources:
   - agentbudgets
   - agentpolicies
+  - agentrevisions
   - identityproviders
   - modelproviders
   - toolservers

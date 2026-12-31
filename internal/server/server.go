@@ -25,7 +25,7 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
-// +kubebuilder:rbac:groups=kap.dev,resources=agents;agentpolicies;agentbudgets;modelproviders;toolservers;identityproviders,verbs=get;list;watch
+// +kubebuilder:rbac:groups=kap.dev,resources=agents;agentrevisions;agentpolicies;agentbudgets;modelproviders;toolservers;identityproviders,verbs=get;list;watch
 // +kubebuilder:rbac:groups=kap.dev,resources=agentbudgets/status,verbs=get;patch
 // +kubebuilder:rbac:groups=kap.dev,resources=agents,verbs=patch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
@@ -117,7 +117,7 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		DeleteFunc: func(any) { notifier.Notify() },
 	}
 	for _, obj := range []client.Object{&kapv1alpha1.Agent{}, &kapv1alpha1.AgentPolicy{}, &kapv1alpha1.AgentBudget{},
-		&kapv1alpha1.ModelProvider{}, &kapv1alpha1.ToolServer{}, &kapv1alpha1.IdentityProvider{}} {
+		&kapv1alpha1.ModelProvider{}, &kapv1alpha1.ToolServer{}, &kapv1alpha1.IdentityProvider{}, &kapv1alpha1.AgentRevision{}} {
 		informer, err := mgr.GetCache().GetInformer(context.Background(), obj)
 		if err != nil {
 			return nil, fmt.Errorf("creating informer: %w", err)

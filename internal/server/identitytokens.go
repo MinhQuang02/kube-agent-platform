@@ -22,6 +22,7 @@ import (
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
 	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
+	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 )
 
 // +kubebuilder:rbac:groups="",resources=configmaps,resourceNames=kap-identity-jwks,verbs=get
@@ -203,6 +204,12 @@ func (h *TokensHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	agent := &kapv1alpha1.Agent{}
 	if err := h.Reader.Get(ctx, types.NamespacedName{Namespace: caller.Namespace, Name: agentName}, agent); err != nil {
 		http.Error(w, "the agent could not be read", http.StatusServiceUnavailable)
+		return
+	}
+	agent, err := revision.Effective(ctx, h.Reader, agent, caller.Revision)
+	if err != nil {
+		log.Error("reading the revision of a pod failed", "namespace", caller.Namespace, "agent", agentName, "error", err)
+		http.Error(w, "the revision of the agent could not be read", http.StatusServiceUnavailable)
 		return
 	}
 	var audience string

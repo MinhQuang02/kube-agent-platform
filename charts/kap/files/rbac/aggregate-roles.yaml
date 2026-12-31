@@ -10,6 +10,10 @@ rules:
   - apiGroups: ["kap.dev"]
     resources: ["agents", "agenttasks", "modelproviders", "toolservers", "identityproviders", "agentpolicies", "agentbudgets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"]
+  # Revisions are created and removed by the controller.
+  - apiGroups: ["kap.dev"]
+    resources: ["agentrevisions"]
+    verbs: ["get", "list", "watch"]
   # Recorded runs and audit chains, served by kap-server.
   - apiGroups: ["records.kap.dev"]
     resources: ["runs", "agentsummaries", "steps", "anomalies"]
@@ -44,7 +48,7 @@ rules:
     resources: ["agents", "agenttasks"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"]
   - apiGroups: ["kap.dev"]
-    resources: ["modelproviders", "toolservers", "identityproviders", "agentpolicies", "agentbudgets"]
+    resources: ["agentrevisions", "modelproviders", "toolservers", "identityproviders", "agentpolicies", "agentbudgets"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["records.kap.dev"]
     resources: ["runs", "agentsummaries", "steps", "anomalies"]
@@ -71,7 +75,7 @@ metadata:
     rbac.authorization.k8s.io/aggregate-to-view: "true"
 rules:
   - apiGroups: ["kap.dev"]
-    resources: ["agents", "agenttasks", "modelproviders", "toolservers", "identityproviders", "agentpolicies", "agentbudgets"]
+    resources: ["agents", "agentrevisions", "agenttasks", "modelproviders", "toolservers", "identityproviders", "agentpolicies", "agentbudgets"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["records.kap.dev"]
     resources: ["runs", "agentsummaries", "steps", "anomalies"]

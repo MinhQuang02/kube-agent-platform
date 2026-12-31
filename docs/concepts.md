@@ -44,6 +44,80 @@ reports the number of running governed pods. The `Ready` condition is `True` whe
 objects that the agent refers to exist, its resources are applied and, for managed
 service agents, its Deployment is available.
 
+### Revisions and rollouts
+
+By default, a change to an agent applies to all of its pods at once. With
+`spec.rollout`, a managed `Service` or `Task` agent has **revisions**, and a new one
+can take over the agent's work in steps:
+
+```yaml
+apiVersion: kap.dev/v1alpha1
+kind: Agent
+metadata:
+  name: support
+spec:
+  replicas: 4
+  rollout:
+    steps:
+      - weight: 25
+        minDuration: 30m
+      - weight: 50
+        minDuration: 2h
+    promotion: Manual
+  # ...
+```
+
+An **AgentRevision** is an immutable snapshot of the settings that determine what the
+agent does: its pod template, runtime, models, tools, callable agents, egress and
+limits. Changing any of them creates the next revision, such as `support-7`. Other
+settings, such as `replicas`, `owner` or `slos`, do not.
+
+A new revision starts as the **candidate**, next to the **stable** revision:
+
+- A `Service` agent runs the candidate in a second Deployment, `kap-candidate-<name>`.
+  `weight` is the percentage of the agent's pods, rounded up to whole pods, and the
+  stable revision gives up pods as the candidate's become available. The pods have the
+  same labels, so that Services send requests to both.
+- For a `Task` agent, `weight` is the percentage of new AgentTasks that the candidate
+  executes. `status.revision` of an AgentTask names its revision.
+
+A step ends when the candidate's pods are available and `minDuration` has passed. After
+the last one, the candidate becomes the stable revision, or waits for an operator if
+`promotion` is `Manual`. Without `steps`, a new revision replaces the stable one at once,
+and the agent only keeps its history.
+
+Pods are governed by the grants and limits of the revision that they run: a new tool is
+available to the candidate, but not to the stable revision. There are three exceptions,
+which take effect without steps:
+
+- A revision that only removes grants applies to all pods at once.
+- Returning to the settings of a revision that was stable before is a rollback.
+- AgentPolicies, budgets, `suspend`, `quarantine` and stopped runs are not part of
+  revisions. Use a `Deny` rule to withdraw access immediately while other changes are
+  rolled out.
+
+A candidate whose pods do not become available within the Deployment's progress deadline
+is **rejected**: its pods are removed, and the agent keeps running the stable revision.
+The platform does not try it again until the settings change or an operator asks for it.
+
+The agent's status names the `stableRevision` and the `candidateRevision`, and describes
+the `rollout`. The `RolledOut` condition is `True` when the agent runs the revision of its
+spec. Operators decide about a revision with an annotation that names it:
+
+| Annotation on the Agent | Effect |
+|---|---|
+| `rollout.kap.dev/promote=<revision>` | Makes the revision of the agent's spec the stable one without waiting for the remaining steps |
+| `rollout.kap.dev/reject=<revision>` | Rejects the candidate |
+| `rollout.kap.dev/retry=<revision>` | Rolls out the settings of the rejected revision again, as a new revision |
+
+```sh
+kubectl get agentrevisions -n team-support
+kubectl annotate agent support -n team-support rollout.kap.dev/promote=support-7 --overwrite
+```
+
+Each run records the revision that executed it. The agent keeps `historyLimit` (default
+10) earlier revisions. See [ADR 0023](adr/0023-agent-revisions.md).
+
 ### Fleet inventory
 
 Every agent has an **agent summary** in the `records.kap.dev` API that

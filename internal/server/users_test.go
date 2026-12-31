@@ -55,7 +55,7 @@ func TestBundleCarriesIdentityProvider(t *testing.T) {
 	b := h.Builder
 	serveUsers(t, c)
 
-	bundle, err := b.Build(ctx, "team-a", "triage")
+	bundle, err := b.Build(ctx, "team-a", "triage", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestBundleCarriesIdentityProvider(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	with, err := b.Build(ctx, "team-a", "triage")
+	with, err := b.Build(ctx, "team-a", "triage", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestBundleDescribesUsersOfPeers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	bundle, err := h.Builder.Build(ctx, "team-a", "triage")
+	bundle, err := h.Builder.Build(ctx, "team-a", "triage", "")
 	if err != nil {
 		t.Fatal(err)
 	}

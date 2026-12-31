@@ -17,6 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 )
 
 // AnnotationTerminate requests termination of a running AgentTask. Its value is
@@ -34,6 +35,7 @@ type AgentTaskReconciler struct {
 
 // +kubebuilder:rbac:groups=kap.dev,resources=agenttasks,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=kap.dev,resources=agenttasks/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=kap.dev,resources=agentrevisions,verbs=get;list;watch
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile drives an AgentTask through its lifecycle.
@@ -101,6 +103,20 @@ func (r *AgentTaskReconciler) startJob(ctx context.Context, task *kapv1alpha1.Ag
 		return nil
 	}
 
+	if hasRollout(agent) {
+		name := taskRevision(agent, task.UID)
+		if name == "" {
+			r.pending(task, kapv1alpha1.ReasonNoRevision, fmt.Sprintf("agent %q has no stable revision yet", agent.Name))
+			return nil
+		}
+		rev, err := revision.Get(ctx, r.Client, agent, name)
+		if err != nil {
+			return err
+		}
+		agent = revision.Apply(agent, rev)
+		task.Status.Revision = name
+	}
+
 	job := desiredTaskJob(agent, task)
 	if err := controllerutil.SetControllerReference(task, job, r.Scheme()); err != nil {
 		return err
@@ -121,6 +137,9 @@ func (r *AgentTaskReconciler) observeJob(ctx context.Context, task *kapv1alpha1.
 			return err
 		}
 		task.Status.RunID = runID
+	}
+	if task.Status.Revision == "" {
+		task.Status.Revision = job.Spec.Template.Labels[kapv1alpha1.LabelRevision]
 	}
 	if task.Status.StartTime == nil && job.Status.StartTime != nil {
 		task.Status.StartTime = job.Status.StartTime.DeepCopy()

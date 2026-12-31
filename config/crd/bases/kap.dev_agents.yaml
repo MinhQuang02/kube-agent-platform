@@ -27,6 +27,14 @@ spec:
     - jsonPath: .status.pods
       name: Pods
       type: integer
+    - jsonPath: .status.stableRevision
+      name: Revision
+      priority: 1
+      type: string
+    - jsonPath: .status.rollout.phase
+      name: Rollout
+      priority: 1
+      type: string
     - jsonPath: .status.conditions[?(@.type=="Ready")].status
       name: Ready
       type: string
@@ -281,6 +289,59 @@ spec:
                 format: int32
                 minimum: 0
                 type: integer
+              rollout:
+                description: |-
+                  Rollout enables revisions: every change to the pod template, runtime,
+                  grants or limits of the agent creates an AgentRevision, which can take over
+                  the agent's work in steps. Pods are governed by the grants and limits of the
+                  revision that they run.
+                properties:
+                  historyLimit:
+                    default: 10
+                    description: HistoryLimit is the number of earlier revisions that
+                      are kept.
+                    format: int32
+                    maximum: 100
+                    minimum: 0
+                    type: integer
+                  promotion:
+                    default: Automatic
+                    description: |-
+                      Promotion determines whether a revision that completed all steps becomes
+                      the stable revision by itself or waits for an operator to promote it.
+                    enum:
+                    - Automatic
+                    - Manual
+                    type: string
+                  steps:
+                    description: |-
+                      Steps are the stages in which a new revision takes over the agent's work
+                      before it becomes the stable revision. Without steps, a new revision
+                      replaces the stable one at once.
+                    items:
+                      description: RolloutStep is a stage of a rollout.
+                      properties:
+                        minDuration:
+                          description: MinDuration is the time that the step lasts
+                            at least.
+                          type: string
+                        weight:
+                          description: |-
+                            Weight is the percentage of the agent's work that the candidate performs.
+                            For Service agents it is the share of the pods, rounded up to whole pods,
+                            among which Services balance connections; for Task agents the share of new
+                            AgentTasks.
+                          format: int32
+                          maximum: 100
+                          minimum: 1
+                          type: integer
+                      required:
+                      - weight
+                      type: object
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: atomic
+                type: object
               runtime:
                 description: Runtime configures workload isolation.
                 properties:
@@ -558,9 +619,17 @@ spec:
               rule: '!has(self.a2a) || self.mode == ''Service'''
             - message: users is only supported for Service agents
               rule: '!has(self.users) || self.mode == ''Service'''
+            - message: rollout is only supported for managed Service and Task agents
+              rule: '!has(self.rollout) || (has(self.workload.template) && self.mode
+                in [''Service'', ''Task''])'
           status:
             description: AgentStatus defines the observed state of an Agent.
             properties:
+              candidateRevision:
+                description: |-
+                  CandidateRevision is the name of the AgentRevision that a rollout
+                  evaluates.
+                type: string
               conditions:
                 description: Conditions represent the latest observations of the agent's
                   state.
@@ -622,6 +691,12 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              latestRevision:
+                description: |-
+                  LatestRevision is the number of the revision that was created last. The
+                  numbers of deleted revisions are not used again.
+                format: int64
+                type: integer
               observedGeneration:
                 description: ObservedGeneration is the most recent generation observed
                   by the controller.
@@ -631,9 +706,52 @@ spec:
                 description: Pods is the number of running pods governed by the agent.
                 format: int32
                 type: integer
+              rollout:
+                description: Rollout is the state of the agent's rollout.
+                properties:
+                  message:
+                    description: |-
+                      Message describes what the rollout waits for, or why the revision was
+                      rejected.
+                    type: string
+                  phase:
+                    description: Phase is the state of the rollout.
+                    type: string
+                  replacedRevision:
+                    description: |-
+                      ReplacedRevision is the revision that was stable before, while pods of it
+                      still run. They keep its grants and limits until they end.
+                    type: string
+                  startedAt:
+                    description: StartedAt is when the rollout of the candidate started.
+                    format: date-time
+                    type: string
+                  step:
+                    description: Step is the number of the current step, starting
+                      at 1.
+                    format: int32
+                    type: integer
+                  stepStartedAt:
+                    description: StepStartedAt is when the current step started.
+                    format: date-time
+                    type: string
+                  weight:
+                    description: |-
+                      Weight is the percentage of the agent's work that the candidate should
+                      perform at present.
+                    format: int32
+                    type: integer
+                required:
+                - phase
+                type: object
               serviceAccountName:
                 description: ServiceAccountName is the identity used by managed agent
                   pods.
+                type: string
+              stableRevision:
+                description: |-
+                  StableRevision is the name of the AgentRevision that the agent runs, if the
+                  agent has a rollout.
                 type: string
               workload:
                 description: Workload references the workload object managed for the

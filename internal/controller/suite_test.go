@@ -77,7 +77,7 @@ func runWithEnvtest(m *testing.M) int {
 	}
 	c := mgr.GetClient()
 	for _, setup := range []func(ctrl.Manager) error{
-		(&AgentReconciler{Client: c}).SetupWithManager,
+		(&AgentReconciler{Client: c, APIReader: mgr.GetAPIReader(), Recorder: mgr.GetEventRecorder(FieldOwner)}).SetupWithManager,
 		(&AgentTaskReconciler{Client: c}).SetupWithManager,
 		(&ModelProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager,
 		(&ToolServerReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager,

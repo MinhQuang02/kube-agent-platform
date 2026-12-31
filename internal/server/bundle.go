@@ -20,6 +20,7 @@ import (
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
+	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 )
 
 // BundleBuilder assembles the configuration bundle of an agent from the
@@ -43,13 +44,19 @@ type cachedSecret struct {
 	fetched time.Time
 }
 
-// Build returns the bundle of an agent. It returns a NotFound error if the
-// agent does not exist.
-func (b *BundleBuilder) Build(ctx context.Context, namespace, name string) (*config.Bundle, error) {
+// Build returns the bundle of an agent's pod that runs the given revision, which
+// is empty unless the agent has a rollout. It returns a NotFound error if the agent
+// does not exist.
+func (b *BundleBuilder) Build(ctx context.Context, namespace, name, podRevision string) (*config.Bundle, error) {
 	agent := &kapv1alpha1.Agent{}
 	if err := b.Reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, agent); err != nil {
 		return nil, err
 	}
+	agent, err := revision.Effective(ctx, b.Reader, agent, podRevision)
+	if err != nil {
+		return nil, err
+	}
+	agent.Spec.Rollout = nil
 	bundle := &config.Bundle{Agent: kapv1alpha1.Agent{ObjectMeta: trimMeta(&agent.ObjectMeta), Spec: agent.Spec}}
 	for key, reason := range agent.Annotations {
 		if id, ok := strings.CutPrefix(key, kapv1alpha1.AnnotationStopRunPrefix); ok && id != "" {

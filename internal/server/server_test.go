@@ -174,7 +174,7 @@ func TestBundleBuilder(t *testing.T) {
 	b := &BundleBuilder{Reader: c, Secrets: c}
 	ctx := context.Background()
 
-	bundle, err := b.Build(ctx, "team-a", "triage")
+	bundle, err := b.Build(ctx, "team-a", "triage", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestBundleBuilder(t *testing.T) {
 		t.Errorf("version = %q", bundle.Version)
 	}
 
-	again, _ := b.Build(ctx, "team-a", "triage")
+	again, _ := b.Build(ctx, "team-a", "triage", "")
 	if again.Version != bundle.Version {
 		t.Error("version changed without a change")
 	}
@@ -206,7 +206,7 @@ func TestBundleBuilder(t *testing.T) {
 	if err := c.Update(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	changed, _ := b.Build(ctx, "team-a", "triage")
+	changed, _ := b.Build(ctx, "team-a", "triage", "")
 	if changed.Version == bundle.Version {
 		t.Error("version did not change with the agent")
 	}
@@ -218,7 +218,7 @@ func TestBundleBuilder(t *testing.T) {
 	if err := c.Update(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	stopped, _ := b.Build(ctx, "team-a", "triage")
+	stopped, _ := b.Build(ctx, "team-a", "triage", "")
 	if len(stopped.StoppedRuns) != 2 || stopped.StoppedRuns["run-1"] != "runaway refunds" || stopped.StoppedRuns["run-2"] == "" {
 		t.Errorf("stopped runs = %v", stopped.StoppedRuns)
 	}
@@ -226,7 +226,7 @@ func TestBundleBuilder(t *testing.T) {
 		t.Error("annotations were copied into the bundle")
 	}
 
-	if _, err := b.Build(ctx, "team-a", "absent"); err == nil {
+	if _, err := b.Build(ctx, "team-a", "absent", ""); err == nil {
 		t.Error("bundle built for an absent agent")
 	}
 }
@@ -236,7 +236,7 @@ func TestBundleBuilderCachesSecrets(t *testing.T) {
 	now := time.Now()
 	b := &BundleBuilder{Reader: c, Secrets: c, SecretTTL: time.Minute, now: func() time.Time { return now }}
 	ctx := context.Background()
-	if _, err := b.Build(ctx, "team-a", "triage"); err != nil {
+	if _, err := b.Build(ctx, "team-a", "triage", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -245,12 +245,12 @@ func TestBundleBuilderCachesSecrets(t *testing.T) {
 	secret.Data["openai"] = []byte("sk-2")
 	_ = c.Update(ctx, secret)
 
-	cached, _ := b.Build(ctx, "team-a", "triage")
+	cached, _ := b.Build(ctx, "team-a", "triage", "")
 	if cached.Credentials["llm/openai"] != "sk-1" {
 		t.Error("secret was read again within its cache period")
 	}
 	now = now.Add(2 * time.Minute)
-	rotated, _ := b.Build(ctx, "team-a", "triage")
+	rotated, _ := b.Build(ctx, "team-a", "triage", "")
 	if rotated.Credentials["llm/openai"] != "sk-2" || rotated.Version == cached.Version {
 		t.Errorf("rotated credential not picked up: %v", rotated.Credentials)
 	}
@@ -492,7 +492,7 @@ func TestBundleListsAdmittingAgents(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	bundle, err := (&BundleBuilder{Reader: c, Secrets: c}).Build(ctx, "team-a", "triage")
+	bundle, err := (&BundleBuilder{Reader: c, Secrets: c}).Build(ctx, "team-a", "triage", "")
 	if err != nil {
 		t.Fatal(err)
 	}

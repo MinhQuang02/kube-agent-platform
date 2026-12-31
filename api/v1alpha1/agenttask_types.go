@@ -36,6 +36,7 @@ const (
 	ReasonJobFailed       = "JobFailed"
 	ReasonRunTerminated   = "RunTerminated"
 	ReasonInvalidTemplate = "InvalidTemplate"
+	ReasonNoRevision      = "NoRevision"
 )
 
 // EnvTaskInput is the environment variable that carries AgentTaskSpec.Input.
@@ -92,6 +93,11 @@ type AgentTaskStatus struct {
 	// RunID identifies the run that executes the task in the flight recorder.
 	// +optional
 	RunID string `json:"runID,omitempty"`
+
+	// Revision is the name of the AgentRevision that executes the task, if the
+	// agent has a rollout.
+	// +optional
+	Revision string `json:"revision,omitempty"`
 
 	// JobName is the name of the Job that executes the task.
 	// +optional

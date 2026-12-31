@@ -170,7 +170,7 @@ func run(o options) error {
 		name  string
 		setup func(ctrl.Manager) error
 	}{
-		{"Agent", (&controller.AgentReconciler{Client: c, RuleLabels: ruleLabels}).SetupWithManager},
+		{"Agent", (&controller.AgentReconciler{Client: c, APIReader: mgr.GetAPIReader(), RuleLabels: ruleLabels, Recorder: mgr.GetEventRecorder(controller.FieldOwner)}).SetupWithManager},
 		{"AgentTask", (&controller.AgentTaskReconciler{Client: c}).SetupWithManager},
 		{"ModelProvider", (&controller.ModelProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},
 		{"ToolServer", (&controller.ToolServerReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},
