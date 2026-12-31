@@ -165,7 +165,7 @@ func TestRolloutUndo(t *testing.T) {
 
 func TestRolloutWait(t *testing.T) {
 	old := rolloutPollInterval
-	rolloutPollInterval = 10 * time.Millisecond
+	rolloutPollInterval = time.Millisecond
 	t.Cleanup(func() { rolloutPollInterval = old })
 	api, kap := setup(t)
 	serveRollout(api)

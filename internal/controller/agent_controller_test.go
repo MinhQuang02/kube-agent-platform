@@ -71,6 +71,22 @@ func waitForAgentCondition(t *testing.T, agent *kapv1alpha1.Agent, condType stri
 	return current
 }
 
+// waitForAgentMessage waits for the message of a condition, which can change while the
+// status and the reason stay the same.
+func waitForAgentMessage(t *testing.T, agent *kapv1alpha1.Agent, condType, want string) {
+	t.Helper()
+	eventually(t, fmt.Sprintf("the message of agent condition %s", condType), func() error {
+		current := &kapv1alpha1.Agent{}
+		if err := k8sClient.Get(context.Background(), client.ObjectKeyFromObject(agent), current); err != nil {
+			return err
+		}
+		if c := meta.FindStatusCondition(current.Status.Conditions, condType); c == nil || c.Message != want {
+			return fmt.Errorf("condition = %+v, want the message %q", c, want)
+		}
+		return nil
+	})
+}
+
 // setAvailable reports the Deployment of an agent as available or not, in place of
 // the Deployment controller, which the test environment does not run.
 func setAvailable(t *testing.T, agent *kapv1alpha1.Agent, status corev1.ConditionStatus) {
@@ -132,14 +148,11 @@ func TestAgentServiceLifecycle(t *testing.T) {
 	}
 
 	// The agent is ready while its Deployment is available.
-	current := waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionFalse, kapv1alpha1.ReasonWaitingForPods)
-	if c := meta.FindStatusCondition(current.Status.Conditions, kapv1alpha1.ConditionReady); c.Message != "0 of 2 pods of the Deployment are available" {
-		t.Errorf("message = %q", c.Message)
-	}
+	waitForAgentMessage(t, agent, kapv1alpha1.ConditionReady, "0 of 2 pods of the Deployment are available")
 	setAvailable(t, agent, corev1.ConditionTrue)
 	waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionTrue, kapv1alpha1.ReasonReconciled)
 	setAvailable(t, agent, corev1.ConditionFalse)
-	current = waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionFalse, kapv1alpha1.ReasonWaitingForPods)
+	current := waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionFalse, kapv1alpha1.ReasonWaitingForPods)
 	if current.Status.Workload == nil || current.Status.Workload.Kind != "Deployment" {
 		t.Errorf("status.workload = %v", current.Status.Workload)
 	}

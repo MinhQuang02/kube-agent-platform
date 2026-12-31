@@ -115,6 +115,9 @@ func (g *globals) connect() (*session, error) {
 		return nil, err
 	}
 	cfg.UserAgent = "kubectl-kap/" + version.Version
+	// The API server limits its clients itself. The limiter of the client fails requests
+	// that it would delay beyond the deadline of a command, with an error of its own.
+	cfg.QPS = -1
 
 	recordsCfg := rest.CopyConfig(cfg)
 	recordsCfg.APIPath = "/apis"
