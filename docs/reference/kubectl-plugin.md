@@ -118,6 +118,17 @@ Total: 4 runs, 23 steps, 1 denial, 30192 tokens, $0.10421
 Runs of other namespaces are found only with permission to list runs in all
 namespaces. `-o json` and `-o yaml` print the runs as a `RunList`.
 
+### `kubectl kap runs score RUN_ID NAME=VALUE...`
+
+Records [evaluation scores](../concepts.md#evaluation-scores) of a run, between 0 and
+1. `--comment` adds an explanation to them.
+
+```text
+$ kubectl kap runs score run-7f3a9c2e1b4d6a80 helpfulness=0.8 accuracy=1
+run run-7f3a9c2e1b4d6a80 scored 0.8 for helpfulness
+run run-7f3a9c2e1b4d6a80 scored 1 for accuracy
+```
+
 ### `kubectl kap runs stop RUN_ID`
 
 Stops a run by annotating its agent with `stop.kap.dev/<run ID>`. The sidecars
@@ -264,6 +275,7 @@ kubectl kap audit verify -f triage-audit.json --keys audit-keys.pem
 | `runs` | `list` on `runs.records.kap.dev` in the namespace, or cluster-wide with `-A` |
 | `runs show`, `runs stop` without `--agent` | `get` on `runs.records.kap.dev` |
 | `runs show` | `get` on `agents/runs` in `records.kap.dev` for the agent |
+| `runs score` | `create` on `runs/scores` in `records.kap.dev` |
 | `steps` | `list` on `steps.records.kap.dev` in the namespace, or cluster-wide with `-A`; with `--agent` alone, `get` on `agents/steps` for the agent |
 | `runs stop`, `suspend`, `resume`, `quarantine`, `release` | `patch` on `agents.kap.dev` |
 | `anomalies` | `list` on `anomalies.records.kap.dev` in the namespace, or cluster-wide with `-A` |
@@ -272,4 +284,4 @@ kubectl kap audit verify -f triage-audit.json --keys audit-keys.pem
 | `audit export`, `audit verify` | `get` on `agents/audit` in `records.kap.dev`; `get` on the `kap-audit-public-keys` ConfigMap without `--keys` |
 
 The built-in `view` role grants reading runs and steps, `edit` and `admin` also grant the
-agent commands and audit exports.
+agent commands, scoring runs and audit exports.

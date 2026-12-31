@@ -175,6 +175,7 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		o.Recorder = server.Recorders{recorder, metrics}
 		o.Anomalies = st
 		o.Runs = st
+		o.Scores = st
 		o.Steps = st
 		o.Ledger = st
 		o.Audit = st

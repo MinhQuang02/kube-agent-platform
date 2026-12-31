@@ -43,6 +43,8 @@ type Run struct {
 	// users and the request that started the run carried a user's token.
 	User    *event.User `json:"user,omitempty"`
 	Summary RunSummary  `json:"summary"`
+	// Scores are the evaluation scores of the run, ordered by name.
+	Scores []RunScore `json:"scores,omitempty"`
 
 	// Steps are the recorded steps in the order they happened. They are
 	// included only when a run is read through its agent.

@@ -27,6 +27,7 @@ configured with ordinary RBAC rules on the resources of the
 | List the runs of all namespaces | `list` on `runs`, cluster-wide | a ClusterRoleBinding |
 | Read a run by its ID, without steps | `get` on `runs` | `view`, `edit`, `admin` |
 | List the runs of an agent, read a run with its steps | `get` on `agents/runs` for the agent | `view`, `edit`, `admin` |
+| Score a run | `create` on `runs/scores` in the namespace | `edit`, `admin`, `kap-run-evaluator` |
 | List the steps of a namespace | `list` on `steps` in the namespace | `view`, `edit`, `admin` |
 | List the steps of all namespaces | `list` on `steps`, cluster-wide | a ClusterRoleBinding |
 | List the steps of an agent | `get` on `agents/steps` for the agent | `view`, `edit`, `admin` |
@@ -161,6 +162,21 @@ from the verified token of the user:
 
 `name` is present if the IdentityProvider names a claim for it. The groups of the user
 are not recorded. Everyone who may read runs sees which users an agent served.
+
+A run that was [evaluated](../concepts.md#evaluation-scores) has `scores`, ordered by
+name:
+
+```json
+"scores": [
+  {
+    "name": "helpfulness",
+    "value": 0.8,
+    "comment": "Answered the question, missed the attachment",
+    "scorer": "system:serviceaccount:evals:judge",
+    "time": "2026-12-19T10:02:11Z"
+  }
+]
+```
 
 ### Step
 
@@ -477,6 +493,31 @@ Returns a `Run`. Through its agent, the run includes its steps in the order
 they happened; the `limit` query parameter caps their number (1 to 1000,
 default 1000). By run ID alone, as `kubectl get runs.records.kap.dev <run ID>`
 requests it, the run has no steps.
+
+### Score a run
+
+```text
+POST /namespaces/{namespace}/runs/{run}/scores
+```
+
+Records a score of a run. The body is a `RunScore`:
+
+| Field | Description |
+|---|---|
+| `name` | What the score measures: a DNS label, such as `helpfulness`. A score with the name of an existing one replaces it. A run has at most 32 scores. |
+| `value` | From 0, the worst, to 1, the best. |
+| `comment` | An optional explanation of up to 1024 bytes. |
+
+```sh
+kubectl create --raw /apis/records.kap.dev/v1alpha1/namespaces/team-a/runs/run-7f3a9c2e1b4d6a80/scores -f - <<'JSON'
+{"apiVersion": "records.kap.dev/v1alpha1", "kind": "RunScore",
+ "name": "helpfulness", "value": 0.8, "comment": "Answered the question"}
+JSON
+```
+
+The response is `201 Created` with the recorded score, in which the server sets
+`scorer` to the authenticated user and `time`. The service accounts of an agent's pods
+cannot score the runs of the agent.
 
 ### List steps
 

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -100,7 +101,7 @@ func TestRecordAggregatesRuns(t *testing.T) {
 		t.Errorf("times = %v %v %v", got.StartedAt, got.LastStepAt, got.EndedAt)
 	}
 	got.StartedAt, got.LastStepAt, got.EndedAt = time.Time{}, time.Time{}, nil
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("run = %+v\nwant  %+v", got, want)
 	}
 

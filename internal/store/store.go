@@ -92,6 +92,8 @@ type Run struct {
 	// the tool calls whose result reports an error.
 	Errors     int64 `json:"errors"`
 	ToolErrors int64 `json:"toolErrors"`
+	// Scores are the evaluation scores of the run by name.
+	Scores map[string]Score `json:"scores,omitempty"`
 }
 
 // UserQuery selects the runs of a user. Empty fields match all values.
@@ -500,13 +502,13 @@ const (
 
 const runColumns = `namespace, agent, run_id, mode, started_at, last_step_at, ended_at,
     steps, model_calls, tool_calls, agent_calls, egress, denials, input_tokens, output_tokens, cost_micros, runtime_events, origin, run_user,
-    revision, errors, tool_errors`
+    revision, errors, tool_errors, scores`
 
 func scanRun(row pgx.CollectableRow) (Run, error) {
 	var r Run
 	err := row.Scan(&r.Namespace, &r.Agent, &r.ID, &r.Mode, &r.StartedAt, &r.LastStepAt, &r.EndedAt,
 		&r.Steps, &r.ModelCalls, &r.ToolCalls, &r.AgentCalls, &r.Egress, &r.Denials, &r.InputTokens, &r.OutputTokens, &r.CostMicros,
-		&r.RuntimeEvents, &r.Origin, &r.User, &r.Revision, &r.Errors, &r.ToolErrors)
+		&r.RuntimeEvents, &r.Origin, &r.User, &r.Revision, &r.Errors, &r.ToolErrors, &r.Scores)
 	return r, err
 }
 
