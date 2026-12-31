@@ -221,11 +221,20 @@ func (s *Store) Checkpoint(ctx context.Context, sign Signer) (int, error) {
 // pruneAudit removes the audit records of steps older than cutoff that
 // precede, in their chain, every newer record, so that each chain keeps a
 // complete suffix, and the checkpoints of removed records.
+//
+// If all records of a chain are older than cutoff, those from the latest
+// checkpoint that is not older remain until it expires too. A checkpoint
+// without records is what a chain with deleted records looks like.
 func pruneAudit(ctx context.Context, tx pgx.Tx, cutoff time.Time) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM kap_audit_records r
 		USING (
-		    SELECT namespace, agent, coalesce(min(seq) FILTER (WHERE step_time >= $1), max(seq) + 1) AS keep_from
-		    FROM kap_audit_records GROUP BY namespace, agent
+		    SELECT c.namespace, c.agent, coalesce(
+		        min(c.seq) FILTER (WHERE c.step_time >= $1),
+		        (SELECT max(p.seq) FROM kap_audit_checkpoints p
+		            WHERE p.namespace = c.namespace AND p.agent = c.agent AND p.time >= $1),
+		        max(c.seq) + 1
+		    ) AS keep_from
+		    FROM kap_audit_records c GROUP BY c.namespace, c.agent
 		) k
 		WHERE r.namespace = k.namespace AND r.agent = k.agent AND r.seq < k.keep_from`, cutoff); err != nil {
 		return err
