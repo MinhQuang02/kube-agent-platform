@@ -2,6 +2,7 @@ import {
   Bot,
   Ban,
   CheckCircle2,
+  CircleAlert,
   Eye,
   FileText,
   Flag,
@@ -16,7 +17,8 @@ import {
   XCircle,
 } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
-import type { AgentState, Step, StepKind } from "@/api/types";
+import type { AgentSummary, Step, StepKind } from "@/api/types";
+import { agentHealth, type AgentHealth } from "@/lib/health";
 import { stepOutcome } from "@/lib/steps";
 import { cn } from "@/lib/utils";
 
@@ -29,17 +31,18 @@ function Pill({ icon: Icon, tone, children }: { icon: ComponentType<{ className?
   );
 }
 
-const stateStyle: Record<AgentState, { icon: ComponentType<{ className?: string }>; tone: string }> = {
-  Active: { icon: CheckCircle2, tone: "text-good" },
-  Suspended: { icon: PauseCircle, tone: "text-warning" },
-  Quarantined: { icon: ShieldAlert, tone: "text-critical" },
+const healthStyle: Record<AgentHealth, { icon: ComponentType<{ className?: string }>; tone: string; label: string }> = {
+  Active: { icon: CheckCircle2, tone: "text-good", label: "Active" },
+  NotReady: { icon: CircleAlert, tone: "text-warning", label: "Not ready" },
+  Suspended: { icon: PauseCircle, tone: "text-warning", label: "Suspended" },
+  Quarantined: { icon: ShieldAlert, tone: "text-critical", label: "Quarantined" },
 };
 
-export function StateBadge({ state }: { state: AgentState }) {
-  const s = stateStyle[state] ?? stateStyle.Active;
+export function HealthBadge({ agent }: { agent: AgentSummary }) {
+  const s = healthStyle[agentHealth(agent)] ?? healthStyle.Active;
   return (
     <Pill icon={s.icon} tone={s.tone}>
-      {state}
+      {s.label}
     </Pill>
   );
 }

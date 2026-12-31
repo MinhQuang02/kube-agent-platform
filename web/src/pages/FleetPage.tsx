@@ -1,10 +1,10 @@
-import { Activity, ArrowDown, ArrowRight, Ban, Bot, Coins, PlayCircle, ShieldAlert, Sparkles, UserCheck } from "lucide-react";
+import { Activity, ArrowDown, ArrowRight, Ban, Bot, CircleAlert, Coins, PlayCircle, ShieldAlert, Sparkles, UserCheck } from "lucide-react";
 import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useAgentSummaries, useAnomalies, useApprovals, useCan } from "@/api/queries";
-import type { AgentState, AgentSummary } from "@/api/types";
+import type { AgentSummary } from "@/api/types";
 import { useNamespace } from "@/app/namespace";
-import { StateBadge } from "@/components/badges";
+import { HealthBadge } from "@/components/badges";
 import { AgentLink } from "@/components/links";
 import { PageHeader } from "@/components/PageHeader";
 import { StatTile } from "@/components/StatTile";
@@ -13,6 +13,7 @@ import { Card } from "@/components/ui/card";
 import { Empty, QueryState } from "@/components/ui/state";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { age, count, dollars } from "@/lib/format";
+import { agentHealth, type AgentHealth } from "@/lib/health";
 
 const period = "last 24 hours";
 
@@ -43,20 +44,18 @@ export function FleetPage() {
 
 function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespace: boolean }) {
   const [search, setSearch] = useState("");
-  const [state, setState] = useState<AgentState | "">("");
+  const [state, setState] = useState<AgentHealth | "">("");
   const [sort, setSort] = useState<SortKey>("name");
 
   const totals = useMemo(() => {
-    const t = { runs: 0, denials: 0, cost: 0, tokens: 0, active: 0, suspended: 0, quarantined: 0 };
+    const t = { runs: 0, denials: 0, cost: 0, tokens: 0, health: { Active: 0, NotReady: 0, Suspended: 0, Quarantined: 0 } };
     for (const a of agents) {
       const d = a.last24Hours;
       t.runs += d?.runsEnded ?? 0;
       t.denials += d?.denials ?? 0;
       t.cost += d?.costMicros ?? 0;
       t.tokens += (d?.inputTokens ?? 0) + (d?.outputTokens ?? 0);
-      if (a.state === "Suspended") t.suspended++;
-      else if (a.state === "Quarantined") t.quarantined++;
-      else t.active++;
+      t.health[agentHealth(a)]++;
     }
     return t;
   }, [agents]);
@@ -64,7 +63,7 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return agents
-      .filter((a) => !state || a.state === state)
+      .filter((a) => !state || agentHealth(a) === state)
       .filter(
         (a) =>
           !q ||
@@ -76,17 +75,20 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
   }, [agents, search, state, sort]);
 
   const recorded = agents.some((a) => a.last24Hours);
+  const { Active: active, NotReady: notReady, Suspended: suspended, Quarantined: quarantined } = totals.health;
+  const states = [`${active} active`, `${suspended} suspended`, `${quarantined} quarantined`];
+  if (notReady) states.splice(1, 0, `${notReady} not ready`);
 
   return (
     <>
-      <Attention quarantined={totals.quarantined} onShowQuarantined={() => setState("Quarantined")} />
+      <Attention quarantined={quarantined} notReady={notReady} onShow={setState} />
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <StatTile
           label="Agents"
           icon={Bot}
           className="col-span-2 md:col-span-1"
           value={count(agents.length)}
-          detail={`${totals.active} active · ${totals.suspended} suspended · ${totals.quarantined} quarantined`}
+          detail={states.map((s) => s.replaceAll(" ", "\u00a0")).join(" · ")}
         />
         <StatTile label="Runs" detail={period} icon={PlayCircle} value={recorded ? count(totals.runs) : "-"} />
         <StatTile label="Denied requests" detail={period} icon={Ban} tone={totals.denials > 0 ? "critical" : undefined} value={recorded ? count(totals.denials) : "-"} />
@@ -109,9 +111,10 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
             onChange={setState}
             options={[
               { value: "", label: "All", count: agents.length },
-              { value: "Active", label: "Active", count: totals.active },
-              { value: "Suspended", label: "Suspended", count: totals.suspended },
-              { value: "Quarantined", label: "Quarantined", count: totals.quarantined },
+              { value: "Active", label: "Active", count: active },
+              ...(notReady || state === "NotReady" ? [{ value: "NotReady" as const, label: "Not ready", count: notReady }] : []),
+              { value: "Suspended", label: "Suspended", count: suspended },
+              { value: "Quarantined", label: "Quarantined", count: quarantined },
             ]}
           />
         </Toolbar>
@@ -155,7 +158,7 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
                     </div>
                   </TD>
                   <TD>
-                    <StateBadge state={a.state} />
+                    <HealthBadge agent={a} />
                   </TD>
                   <TD className="text-right tabular">{a.last24Hours ? count(a.last24Hours.runsEnded) : "-"}</TD>
                   <TD className="text-right tabular">
@@ -179,13 +182,21 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
   );
 }
 
-/** Links to what awaits a person: held tool calls, recent anomalies and quarantined agents. */
-function Attention({ quarantined, onShowQuarantined }: { quarantined: number; onShowQuarantined: () => void }) {
+/** Links to what awaits a person: held tool calls, recent anomalies, and agents that are quarantined or not ready. */
+function Attention({
+  quarantined,
+  notReady,
+  onShow,
+}: {
+  quarantined: number;
+  notReady: number;
+  onShow: (health: AgentHealth) => void;
+}) {
   const { namespace } = useNamespace();
   const can = useCan({ verb: "list", group: "records.kap.dev", resource: "approvals", namespace });
   const approvals = useApprovals(namespace, "Pending", undefined, can.data === true).data?.items.length ?? 0;
   const anomalies = useAnomalies({ namespace, since: "24h" }).data?.items.length ?? 0;
-  if (!approvals && !anomalies && !quarantined) return null;
+  if (!approvals && !anomalies && !quarantined && !notReady) return null;
   return (
     <section aria-label="Needs attention" className="mb-4 flex flex-wrap gap-3">
       {approvals > 0 && (
@@ -199,9 +210,16 @@ function Attention({ quarantined, onShowQuarantined }: { quarantined: number; on
         </AttentionLink>
       )}
       {quarantined > 0 && (
-        <button type="button" onClick={onShowQuarantined} className={attentionStyle}>
+        <button type="button" onClick={() => onShow("Quarantined")} className={attentionStyle}>
           <ShieldAlert className="size-4 shrink-0 text-critical" aria-hidden />
           {quarantined === 1 ? "1 agent is quarantined" : `${count(quarantined)} agents are quarantined`}
+          <ArrowRight className="size-4 shrink-0 text-muted" aria-hidden />
+        </button>
+      )}
+      {notReady > 0 && (
+        <button type="button" onClick={() => onShow("NotReady")} className={attentionStyle}>
+          <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden />
+          {notReady === 1 ? "1 agent is not ready" : `${count(notReady)} agents are not ready`}
           <ArrowRight className="size-4 shrink-0 text-muted" aria-hidden />
         </button>
       )}

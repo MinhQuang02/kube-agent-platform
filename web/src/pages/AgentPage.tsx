@@ -1,6 +1,6 @@
-import { Ban, Coins, PauseCircle, PlayCircle, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
+import { Ban, CircleAlert, Coins, PauseCircle, PlayCircle, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import {
   useAccess,
   useAgent,
@@ -18,7 +18,7 @@ import {
 import type { Activity, Agent, AgentSummary, Condition } from "@/api/types";
 import { AccessDetails } from "@/components/AccessDetails";
 import { AnomaliesTable } from "@/components/AnomaliesTable";
-import { StateBadge } from "@/components/badges";
+import { HealthBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { RunsTable } from "@/components/RunsTable";
@@ -50,7 +50,7 @@ export function AgentPage() {
         title={
           <span className="inline-flex flex-wrap items-center gap-3">
             {name}
-            {summary.data && <StateBadge state={summary.data.state} />}
+            {summary.data && <HealthBadge agent={summary.data} />}
           </span>
         }
         description={
@@ -179,11 +179,30 @@ function activityTiles(a: Activity | undefined, period: string) {
   );
 }
 
+/** Says why an agent is not ready, and where to look further. */
+function NotReady({ condition }: { condition: Condition | undefined }) {
+  return (
+    <div role="status" className="flex items-start gap-2.5 rounded-xl border border-line bg-surface px-4 py-3 text-sm shadow-card">
+      <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+      <div className="min-w-0">
+        <p className="font-medium">This agent is not ready.</p>
+        {condition?.status === "False" && <p className="break-words text-muted">{condition.message || condition.reason}</p>}
+        {condition?.reason === "WaitingForPods" && (
+          <Link to="?tab=pods" className="text-link hover:underline">
+            Show its pods and events
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Overview({ summary, agent }: { summary: AgentSummary; agent: Agent | undefined }) {
   const spec = agent?.spec;
   const limits = spec?.limits;
   return (
     <div className="flex flex-col gap-4">
+      {!summary.ready && <NotReady condition={agent?.status?.conditions?.find((c) => c.type === "Ready")} />}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{activityTiles(summary.last24Hours, "last 24 hours")}</div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{activityTiles(summary.last7Days, "last 7 days")}</div>
       <div className="grid gap-4 lg:grid-cols-2">
