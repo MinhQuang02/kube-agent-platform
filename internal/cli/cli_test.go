@@ -170,9 +170,11 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			TypeMeta:   metav1.TypeMeta{Kind: "AuditChain", APIVersion: "records.kap.dev/v1alpha1"},
 			ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a"},
 		}
-		if q.Get("from") == "" {
+		switch {
+		case len(f.chain) == 0:
+		case q.Get("from") == "":
 			page.Records, page.Checkpoints, page.Next = f.chain[:2], f.cps, 3
-		} else {
+		default:
 			page.Records = f.chain[2:]
 		}
 		writeTestJSON(w, http.StatusOK, page)
@@ -377,6 +379,18 @@ func TestAuditCommands(t *testing.T) {
 	var report audit.Report
 	if code != 1 || json.Unmarshal([]byte(out), &report) != nil || report.OK() {
 		t.Errorf("tampered export: exit %d:\n%s", code, out)
+	}
+
+	// Records after the latest checkpoint are counted, and an empty chain is
+	// not reported as verified.
+	api.cps = nil
+	if code, out, errOut := kap("audit", "verify", "triage"); code != 0 || !strings.Contains(out, "3 of the latest records") {
+		t.Errorf("without checkpoints: exit %d:\n%s%s", code, out, errOut)
+	}
+	api.chain = nil
+	if code, out, errOut := kap("audit", "verify", "triage"); code != 0 ||
+		!strings.Contains(out, "team-a/triage: nothing to verify") || strings.Contains(out, "verified") {
+		t.Errorf("empty chain: exit %d:\n%s%s", code, out, errOut)
 	}
 
 	if code, _, errOut := kap("audit", "verify"); code != 1 || !strings.Contains(errOut, "name an agent or an export") {
