@@ -460,7 +460,8 @@ func agentFromSelector(s string) (string, error) {
 }
 
 // selectRuns applies a field selector of runs, which selects the runs that calls
-// of other agents started by their parent or root run, and the runs of a user.
+// of other agents started by their parent or root run, the runs of a user and
+// those of a revision.
 func selectRuns(query *store.RunQuery, selector string) error {
 	sel, err := fields.ParseSelector(selector)
 	if err != nil {
@@ -476,12 +477,13 @@ func selectRuns(query *store.RunQuery, selector string) error {
 		"user":                    &query.User.Any,
 		"user.issuer":             &query.User.Issuer,
 		"user.subject":            &query.User.Subject,
+		"revision":                &query.Revision,
 	}
 	for _, req := range sel.Requirements() {
 		target, ok := targets[req.Field]
 		switch {
 		case !ok:
-			return fmt.Errorf("field selector %q is not supported; use user, user.issuer, user.subject, or origin.root or origin.parent with .namespace, .agent or .run", req.Field)
+			return fmt.Errorf("field selector %q is not supported; use revision, user, user.issuer, user.subject, or origin.root or origin.parent with .namespace, .agent or .run", req.Field)
 		case req.Operator != selection.Equals && req.Operator != selection.DoubleEquals:
 			return fmt.Errorf("field selector %q: only = and == are supported", req.Field)
 		case req.Value == "":
@@ -505,6 +507,7 @@ func toRun(r *store.Run) recordsv1alpha1.Run {
 		},
 		Agent:      r.Agent,
 		Mode:       r.Mode,
+		Revision:   r.Revision,
 		StartedAt:  r.StartedAt,
 		LastStepAt: r.LastStepAt,
 		EndedAt:    r.EndedAt,
@@ -517,6 +520,8 @@ func toRun(r *store.Run) recordsv1alpha1.Run {
 			AgentCalls:        r.AgentCalls,
 			EgressConnections: r.Egress,
 			Denials:           r.Denials,
+			Errors:            r.Errors,
+			ToolErrors:        r.ToolErrors,
 			InputTokens:       r.InputTokens,
 			OutputTokens:      r.OutputTokens,
 			CostMicros:        r.CostMicros,
@@ -556,6 +561,7 @@ func runTable(version string, runs []recordsv1alpha1.Run, cont string, now time.
 			{Name: "Age", Type: "string", Description: "Time since the run started."},
 			{Name: "Caller", Type: "string", Priority: 1, Description: "The agent whose call started the run."},
 			{Name: "User", Type: "string", Priority: 1, Description: "The user that the run acted for."},
+			{Name: "Revision", Type: "string", Priority: 1, Description: "The revision of the agent that executed the run."},
 		},
 		Rows: []metav1.TableRow{},
 	}
@@ -582,11 +588,19 @@ func runTable(version string, runs []recordsv1alpha1.Run, cont string, now time.
 				duration.HumanDuration(now.Sub(run.StartedAt)),
 				caller,
 				userCell(run.User),
+				orDash(run.Revision),
 			},
 			Object: runtime.RawExtension{Raw: meta},
 		})
 	}
 	return t
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
 }
 
 // userCell returns the name of a user, or the subject if the user has none.

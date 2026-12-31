@@ -56,6 +56,7 @@ type listRunsOptions struct {
 	allNamespaces bool
 	agent         string
 	user          string
+	revision      string
 	since         string
 	limit         int
 	output        string
@@ -67,6 +68,7 @@ func (o *listRunsOptions) addFlags(cmd *cobra.Command) {
 	f.BoolVarP(&o.allNamespaces, "all-namespaces", "A", false, "List the runs of all namespaces.")
 	f.StringVar(&o.agent, "agent", "", "List only the runs of this agent.")
 	f.StringVar(&o.user, "user", "", "List only the runs that acted for the user with this subject or name.")
+	f.StringVar(&o.revision, "revision", "", "List only the runs of this revision of an agent.")
 	f.StringVar(&o.since, "since", "", "List only runs started within this duration, such as 1h, or since this RFC 3339 time.")
 	f.IntVar(&o.limit, "limit", 50, "Maximum number of runs to list; 0 lists all.")
 	f.StringVarP(&o.output, "output", "o", "", "Output format: json or yaml. Prints a table by default.")
@@ -88,8 +90,15 @@ func (o *listRunsOptions) run(ctx context.Context) error {
 	if o.agent != "" {
 		query.Set("labelSelector", recordsv1alpha1.AgentLabel+"="+o.agent)
 	}
+	var selectors []string
 	if o.user != "" {
-		query.Set("fieldSelector", "user="+fields.EscapeValue(o.user))
+		selectors = append(selectors, "user="+fields.EscapeValue(o.user))
+	}
+	if o.revision != "" {
+		selectors = append(selectors, "revision="+fields.EscapeValue(o.revision))
+	}
+	if len(selectors) > 0 {
+		query.Set("fieldSelector", strings.Join(selectors, ","))
 	}
 	if o.since != "" {
 		query.Set("since", o.since)
@@ -262,6 +271,9 @@ func printRun(out io.Writer, r *recordsv1alpha1.Run, now time.Time) {
 	}
 	fmt.Fprintf(w, "Run:\t%s\n", r.Name)
 	fmt.Fprintf(w, "Agent:\t%s/%s%s\n", r.Namespace, r.Agent, mode)
+	if r.Revision != "" {
+		fmt.Fprintf(w, "Revision:\t%s\n", oneLine(r.Revision))
+	}
 	if o := r.Origin; o != nil {
 		fmt.Fprintf(w, "Called by:\t%s/%s, run %s\n", o.Parent.Namespace, o.Parent.Agent, o.Parent.Run)
 		if o.Root != o.Parent {
@@ -284,6 +296,9 @@ func printRun(out io.Writer, r *recordsv1alpha1.Run, now time.Time) {
 		fmt.Fprintf(w, "Runtime events:\t%d\n", s.RuntimeEvents)
 	}
 	fmt.Fprintf(w, "Denials:\t%d\n", s.Denials)
+	if s.Errors > 0 || s.ToolErrors > 0 {
+		fmt.Fprintf(w, "Errors:\t%s, %s\n", plural(s.Errors, "failed call"), plural(s.ToolErrors, "tool result")+" with an error")
+	}
 	fmt.Fprintf(w, "Tokens:\t%d input, %d output\n", s.InputTokens, s.OutputTokens)
 	fmt.Fprintf(w, "Cost:\t%s\n", dollars(s.CostMicros))
 	_ = w.Flush()

@@ -293,7 +293,7 @@ func TestConvertAgentCall(t *testing.T) {
 	callee := event.Step{ID: "end", Kind: event.KindRunEnded, Time: t0.Add(time.Second), Namespace: "team-b", Agent: "researcher",
 		Mode: kapv1alpha1.AgentModeService, RunID: "r1", TraceParent: event.StepContext(parent, "", caller.ID).String(),
 		Origin: &event.Origin{Parent: parent, Root: parent, Depth: 1}, User: &event.User{Issuer: "https://login", Subject: "u-1", Name: "alice"},
-		Decision: event.Decision{Allowed: true}}
+		Revision: "researcher-2", Decision: event.Decision{Allowed: true}}
 	failed := caller
 	failed.ID, failed.TaskState = "failed", "failed"
 	spans := newConverter().convert([]event.Step{caller, callee, failed})
@@ -308,6 +308,9 @@ func TestConvertAgentCall(t *testing.T) {
 	}
 	if run.Parent().SpanID() != call.SpanContext().SpanID() || run.SpanContext().TraceID() != call.SpanContext().TraceID() {
 		t.Error("the run of the called agent is not a child of the call")
+	}
+	if got := attrs(run)["kap.agent.revision"].AsString(); got != "researcher-2" {
+		t.Errorf("revision = %q", got)
 	}
 	if a := attrs(run); a["user.id"].AsString() != "u-1" || a["user.name"].AsString() != "alice" {
 		t.Errorf("user attributes = %v", a)

@@ -62,6 +62,8 @@ The run spans of runs that a call of another agent started carry
 `kap.run.depth`, `kap.run.parent.id`, `kap.run.parent.agent`, `kap.run.root.id`
 and `kap.run.root.agent`.
 
+The run spans of runs of a revision of the agent carry its name as `kap.agent.revision`.
+
 The run spans of runs that [acted for a user](../concepts.md#acting-for-users) carry
 the user's subject as `user.id` and, if it is known, the name as `user.name`. If the
 tracing backend must not store personal data, remove these attributes in the

@@ -38,6 +38,8 @@ func runtimePod(name, agent, node, uid string, containers ...string) *corev1.Pod
 }
 
 func runtimeObjects() []client.Object {
+	builder := runtimePod("builder-x", "builder", "node-1", "pod-uid-1", "agent", "kap-sidecar")
+	builder.Labels[kapv1alpha1.LabelRevision] = "builder-3"
 	return []client.Object{
 		&kapv1alpha1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "builder", Namespace: "team-a"},
@@ -48,7 +50,7 @@ func runtimeObjects() []client.Object {
 			ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a"},
 			Spec:       kapv1alpha1.AgentSpec{Mode: kapv1alpha1.AgentModeService},
 		},
-		runtimePod("builder-x", "builder", "node-1", "pod-uid-1", "agent", "kap-sidecar"),
+		builder,
 		runtimePod("triage-y", "triage", "node-1", "pod-uid-2", "triage"),
 		runtimePod("elsewhere", "builder", "node-2", "pod-uid-3", "agent"),
 		runtimePod("plain", "", "node-1", "pod-uid-4", "app"),
@@ -141,6 +143,9 @@ func TestRuntimeEventsAreAttributedToAgentsAndRuns(t *testing.T) {
 	exec := rec.steps[0]
 	if exec.Agent != "builder" || exec.Namespace != "team-a" || exec.Pod != "builder-x" || exec.Mode != kapv1alpha1.AgentModeTask {
 		t.Errorf("exec attributed to %s/%s pod %s mode %s", exec.Namespace, exec.Agent, exec.Pod, exec.Mode)
+	}
+	if exec.Revision != "builder-3" || rec.steps[1].Revision != "" {
+		t.Errorf("revisions = %q and %q, want those of the pods", exec.Revision, rec.steps[1].Revision)
 	}
 	if exec.RunID != "pod-uid-1" {
 		t.Errorf("task run = %q, want the pod UID", exec.RunID)

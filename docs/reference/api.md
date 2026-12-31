@@ -83,6 +83,8 @@ carries the agent in the `kap.dev/agent` label.
     "agentCalls": 0,
     "egressConnections": 0,
     "denials": 1,
+    "errors": 0,
+    "toolErrors": 0,
     "inputTokens": 1840,
     "outputTokens": 212,
     "costMicros": 6310
@@ -117,7 +119,9 @@ carries the agent in the `kap.dev/agent` label.
 }
 ```
 
-`costMicros` is in millionths of a US dollar. `endedAt` is set once the run
+`costMicros` is in millionths of a US dollar. `errors` counts the allowed model, tool
+and agent calls that failed, because the upstream answered with a server error or not
+at all, and `toolErrors` the tool calls whose result reports an error. `endedAt` is set once the run
 reported its end. `steps` is included only when the run is read through its
 agent; steps have the fields of the sidecar's step events, see the
 [sidecar reference](sidecar.md). On clusters that record
@@ -125,6 +129,9 @@ agent; steps have the fields of the sidecar's step events, see the
 also include the process executions, network connections and file accesses
 observed in the run's pod, and `summary.runtimeEvents` counts them; `steps`
 and the other counts cover governed requests only.
+
+A run that a pod of a revision of the agent executed has a `revision`, taken from the
+`kap.dev/revision` label of the pod.
 
 A run that a [call of another agent](../concepts.md#delegation-between-agents)
 started has an `origin`, taken from the verified token of the call:
@@ -445,7 +452,7 @@ or a Table when the `Accept` header asks for one, as `kubectl get` does.
 | Query parameter | Description |
 |---|---|
 | `labelSelector` | `kap.dev/agent=<agent>` selects the runs of one agent; no other selector is supported. |
-| `fieldSelector` | Selects runs that calls of other agents started: any of `origin.root.namespace`, `origin.root.agent` and `origin.root.run` for the chains that start at a run, and `origin.parent.namespace`, `origin.parent.agent` and `origin.parent.run` for the runs started directly by a run; `user` for the runs that acted for the user with this subject or name, and `user.subject` and `user.issuer` to match them exactly. Selectors use `=` or `==`. |
+| `fieldSelector` | Selects runs that calls of other agents started: any of `origin.root.namespace`, `origin.root.agent` and `origin.root.run` for the chains that start at a run, and `origin.parent.namespace`, `origin.parent.agent` and `origin.parent.run` for the runs started directly by a run; `user` for the runs that acted for the user with this subject or name, and `user.subject` and `user.issuer` to match them exactly; `revision` for the runs of a revision of the agent. Selectors use `=` or `==`. |
 | `since` | Excludes runs that started earlier: an RFC 3339 time or a duration such as `1h`. |
 | `limit` | Maximum number of runs, capped at 1000. Defaults to 1000. |
 | `continue` | Continues a list from the `metadata.continue` value of the previous page. |

@@ -90,7 +90,10 @@ type Step struct {
 	Agent     string                `json:"agent"`
 	Mode      kapv1alpha1.AgentMode `json:"mode,omitempty"`
 	Pod       string                `json:"pod,omitempty"`
-	RunID     string                `json:"runID"`
+	// Revision is the revision of the agent that the pod runs, if the agent
+	// has revisions.
+	Revision string `json:"revision,omitempty"`
+	RunID    string `json:"runID"`
 	// TraceParent is the W3C trace context of the inbound request that
 	// started the run, so that the run's spans join the caller's trace.
 	TraceParent string `json:"traceParent,omitempty"`

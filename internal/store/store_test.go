@@ -406,6 +406,53 @@ func TestRunsOfAgentCalls(t *testing.T) {
 	}
 }
 
+func TestRunsOfRevisions(t *testing.T) {
+	s := testStore(t, func() time.Time { return base.Add(time.Minute) })
+	ctx := context.Background()
+	step := func(id, run, revision string, kind event.Kind, change func(*event.Step)) event.Step {
+		st := event.Step{ID: id, Time: base, Kind: kind, Namespace: "team-a", Agent: "triage", RunID: run, Revision: revision,
+			Decision: event.Decision{Allowed: true}, StatusCode: 200}
+		if change != nil {
+			change(&st)
+		}
+		return st
+	}
+	if err := s.Record(ctx, []event.Step{
+		step("1", "run-1", "triage-1", event.KindModelCall, nil),
+		step("2", "run-1", "triage-1", event.KindModelCall, func(st *event.Step) { st.StatusCode = 503 }),
+		step("3", "run-1", "triage-1", event.KindToolCall, func(st *event.Step) { st.StatusCode, st.Error = 0, "connection refused" }),
+		step("4", "run-1", "triage-1", event.KindToolCall, func(st *event.Step) { st.ToolResultErr = true }),
+		// Rejected requests are denials, and rejections by the upstream are
+		// answers.
+		step("5", "run-1", "triage-1", event.KindToolCall, func(st *event.Step) { st.Decision.Allowed, st.StatusCode = false, 503 }),
+		step("6", "run-1", "triage-1", event.KindModelCall, func(st *event.Step) { st.StatusCode = 429 }),
+		step("7", "run-2", "triage-2", event.KindModelCall, nil),
+		step("8", "run-3", "", event.KindModelCall, nil),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Later steps of a run add to its counts and do not change its revision.
+	if err := s.Record(ctx, []event.Step{
+		step("9", "run-1", "", event.KindModelCall, func(st *event.Step) { st.StatusCode = 500 }),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.ListRuns(ctx, RunQuery{Namespace: "team-a", Agent: "triage", Revision: "triage-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Runs) != 1 {
+		t.Fatalf("got runs %s, want run-1", runIDs(page.Runs))
+	}
+	r := page.Runs[0]
+	if r.ID != "run-1" || r.Revision != "triage-1" || r.Errors != 3 || r.ToolErrors != 1 || r.Denials != 1 {
+		t.Errorf("got run %+v, want revision triage-1 with 3 errors, 1 tool error and 1 denial", r)
+	}
+	if page, err = s.ListRuns(ctx, RunQuery{Namespace: "team-a"}); err != nil || len(page.Runs) != 3 {
+		t.Errorf("got %d runs without a revision filter, error %v; want 3", len(page.Runs), err)
+	}
+}
+
 func TestRunsOfUsers(t *testing.T) {
 	s := testStore(t, func() time.Time { return base })
 	ctx := context.Background()

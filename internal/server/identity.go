@@ -28,7 +28,7 @@ type PodVerifier struct {
 }
 
 // AgentOf verifies that the caller is a running pod governed by an agent and
-// returns the agent's name.
+// returns the agent's name. It sets the caller's revision.
 func (v *PodVerifier) AgentOf(ctx context.Context, c *Caller) (string, error) {
 	key := types.NamespacedName{Namespace: c.Namespace, Name: c.PodName}
 	pod := &corev1.Pod{}
@@ -54,14 +54,13 @@ func (v *PodVerifier) AgentOf(ctx context.Context, c *Caller) (string, error) {
 	// with another identity cannot act as the agent by copying its label.
 	agent := &kapv1alpha1.Agent{}
 	if err := v.Reader.Get(ctx, types.NamespacedName{Namespace: c.Namespace, Name: name}, agent); err != nil {
-		if apierrors.IsNotFound(err) {
-			return name, nil
+		if !apierrors.IsNotFound(err) {
+			return "", err
 		}
-		return "", err
-	}
-	if agent.Spec.Workload.Template != nil && pod.Spec.ServiceAccountName != controller.ServiceAccountName(agent) {
+	} else if agent.Spec.Workload.Template != nil && pod.Spec.ServiceAccountName != controller.ServiceAccountName(agent) {
 		return "", fmt.Errorf("pod %s does not run as the service account of agent %s", c.PodName, name)
 	}
+	c.Revision = pod.Labels[kapv1alpha1.LabelRevision]
 	return name, nil
 }
 
@@ -83,6 +82,9 @@ func identify(w http.ResponseWriter, r *http.Request, auth Authenticator, pods *
 		http.Error(w, err.Error(), status)
 		return nil, "", false
 	}
+	// Authenticators may return the same caller for several requests.
+	verified := *caller
+	caller = &verified
 	agent, err := pods.AgentOf(ctx, caller)
 	if err != nil {
 		log.Info("rejected sidecar request", "path", r.URL.Path, "namespace", caller.Namespace, "pod", caller.PodName, "error", err)

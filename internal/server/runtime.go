@@ -297,6 +297,7 @@ func runtimeStep(ev *event.RuntimeEvent, e *podEntry) event.Step {
 		Agent:     agent.Name,
 		Mode:      agent.Spec.Mode,
 		Pod:       e.pod.Name,
+		Revision:  e.pod.Labels[kapv1alpha1.LabelRevision],
 		Decision:  event.Decision{Allowed: true},
 		Path:      ev.Path,
 		Operation: ev.Operation,

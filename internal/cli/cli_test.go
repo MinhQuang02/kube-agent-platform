@@ -616,6 +616,25 @@ func TestPrintDelegatedRun(t *testing.T) {
 	}
 }
 
+func TestRunsOfRevisions(t *testing.T) {
+	api, kap := setup(t)
+	if code, _, errOut := kap("runs", "--agent", "triage", "--revision", "triage-2", "--user", "alice"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if q := api.queries[0]; !strings.Contains(q, "fieldSelector="+url.QueryEscape("user=alice,revision=triage-2")) {
+		t.Errorf("query = %s", q)
+	}
+	run := run1()
+	run.Revision, run.Summary.Errors, run.Summary.ToolErrors = "triage-2", 2, 1
+	var out strings.Builder
+	printRun(&out, &run, started)
+	for _, want := range []string{"Revision:", "triage-2", "2 failed calls, 1 tool result with an error"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
 func TestRunsOfUsers(t *testing.T) {
 	api, kap := setup(t)
 	if code, _, errOut := kap("runs", "--user", "alice,ops=1"); code != 0 {

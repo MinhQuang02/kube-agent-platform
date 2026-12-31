@@ -27,6 +27,9 @@ const (
 	// LabelAgentTask identifies the AgentTask that a pod or Job executes.
 	LabelAgentTask = "kap.dev/agent-task"
 
+	// LabelRevision identifies the revision of the Agent that a pod runs.
+	LabelRevision = "kap.dev/revision"
+
 	// LabelInjection enables sidecar injection for a namespace when set to "enabled".
 	LabelInjection = "kap.dev/injection"
 
