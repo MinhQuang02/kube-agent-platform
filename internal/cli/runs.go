@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/duration"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -37,7 +39,10 @@ the namespace, or cluster-wide with --all-namespaces.`,
   kubectl kap runs --since 1h
 
   # Runs of one agent in all namespaces
-  kubectl kap runs -A --agent triage`,
+  kubectl kap runs -A --agent triage
+
+  # What agents did for a user today
+  kubectl kap runs -A --user alice@example.com --since 24h`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return list.run(cmd.Context()) },
 	}
@@ -50,6 +55,7 @@ type listRunsOptions struct {
 	*globals
 	allNamespaces bool
 	agent         string
+	user          string
 	since         string
 	limit         int
 	output        string
@@ -60,6 +66,7 @@ func (o *listRunsOptions) addFlags(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.BoolVarP(&o.allNamespaces, "all-namespaces", "A", false, "List the runs of all namespaces.")
 	f.StringVar(&o.agent, "agent", "", "List only the runs of this agent.")
+	f.StringVar(&o.user, "user", "", "List only the runs that acted for the user with this subject or name.")
 	f.StringVar(&o.since, "since", "", "List only runs started within this duration, such as 1h, or since this RFC 3339 time.")
 	f.IntVar(&o.limit, "limit", 50, "Maximum number of runs to list; 0 lists all.")
 	f.StringVarP(&o.output, "output", "o", "", "Output format: json or yaml. Prints a table by default.")
@@ -80,6 +87,9 @@ func (o *listRunsOptions) run(ctx context.Context) error {
 	query := url.Values{}
 	if o.agent != "" {
 		query.Set("labelSelector", recordsv1alpha1.AgentLabel+"="+o.agent)
+	}
+	if o.user != "" {
+		query.Set("fieldSelector", "user="+fields.EscapeValue(o.user))
 	}
 	if o.since != "" {
 		query.Set("since", o.since)
@@ -128,6 +138,10 @@ func printRunTable(out io.Writer, runs []recordsv1alpha1.Run, withNamespace bool
 	if withNamespace {
 		header = "NAMESPACE\t" + header
 	}
+	withUser := slices.ContainsFunc(runs, func(r recordsv1alpha1.Run) bool { return r.User != nil })
+	if withUser {
+		header += "\tUSER"
+	}
 	fmt.Fprintln(w, header)
 	for i := range runs {
 		r := &runs[i]
@@ -137,6 +151,13 @@ func printRunTable(out io.Writer, runs []recordsv1alpha1.Run, withNamespace bool
 			shortDuration(end.Sub(r.StartedAt)), duration.HumanDuration(now.Sub(r.StartedAt)))
 		if withNamespace {
 			row = r.Namespace + "\t" + row
+		}
+		if withUser {
+			user := "-"
+			if r.User != nil {
+				user = truncateText(oneLine(r.User.DisplayName()), maxUserWidth)
+			}
+			row += "\t" + user
 		}
 		fmt.Fprintln(w, row)
 	}
@@ -247,6 +268,9 @@ func printRun(out io.Writer, r *recordsv1alpha1.Run, now time.Time) {
 			fmt.Fprintf(w, "Root:\t%s/%s, run %s, %d calls up\n", o.Root.Namespace, o.Root.Agent, o.Root.Run, o.Depth)
 		}
 	}
+	if r.User != nil {
+		fmt.Fprintf(w, "User:\t%s\n", describeUser(r.User))
+	}
 	fmt.Fprintf(w, "Status:\t%s\n", status)
 	fmt.Fprintf(w, "Started:\t%s (%s ago)\n", r.StartedAt.UTC().Format(time.RFC3339), duration.HumanDuration(now.Sub(r.StartedAt)))
 	fmt.Fprintf(w, "Duration:\t%s\n", formatOffset(end.Sub(r.StartedAt)))
@@ -279,6 +303,15 @@ func printRun(out io.Writer, r *recordsv1alpha1.Run, now time.Time) {
 	}
 }
 
+// describeUser names a user and the provider that authenticated it.
+func describeUser(u *event.User) string {
+	d := u.Subject
+	if u.Name != "" {
+		d = u.Name + " (" + u.Subject + ")"
+	}
+	return oneLine(d + ", " + u.Issuer)
+}
+
 func formatOffset(d time.Duration) string {
 	if d < 0 {
 		d = 0
@@ -295,6 +328,9 @@ func stepTarget(st *event.Step) string {
 	}
 	return "-"
 }
+
+// maxUserWidth keeps long names of users from widening the table.
+const maxUserWidth = 48
 
 // maxTargetWidth keeps long command lines from widening the timeline.
 const maxTargetWidth = 80

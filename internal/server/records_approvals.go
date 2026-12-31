@@ -247,6 +247,7 @@ func toApproval(ap *store.Approval) recordsv1alpha1.Approval {
 		Spec: recordsv1alpha1.ApprovalSpec{
 			Agent:            ap.Agent,
 			Run:              ap.Run,
+			User:             ap.User,
 			Pod:              ap.Pod,
 			ToolServer:       ap.ToolServer,
 			Tool:             ap.Tool,
@@ -290,6 +291,7 @@ func approvalTable(version string, items []recordsv1alpha1.Approval, cont string
 			{Name: "Age", Type: "string", Description: "Time since the call was held."},
 			{Name: "Run", Type: "string", Priority: 1, Description: "The run of the tool call."},
 			{Name: "Reason", Type: "string", Priority: 1, Description: "The reason of the decision."},
+			{Name: "User", Type: "string", Priority: 1, Description: "The user that the run acts for."},
 		},
 		Rows: []metav1.TableRow{},
 	}
@@ -313,7 +315,7 @@ func approvalTable(version string, items []recordsv1alpha1.Approval, cont string
 		})
 		t.Rows = append(t.Rows, metav1.TableRow{
 			Cells: []any{ap.Name, ap.Spec.Agent, ap.Spec.ToolServer + "/" + ap.Spec.Tool, state, reviewer, expires,
-				duration.HumanDuration(now.Sub(ap.CreationTimestamp.Time)), ap.Spec.Run, ap.Status.Reason},
+				duration.HumanDuration(now.Sub(ap.CreationTimestamp.Time)), ap.Spec.Run, ap.Status.Reason, userCell(ap.Spec.User)},
 			Object: runtime.RawExtension{Raw: meta},
 		})
 	}

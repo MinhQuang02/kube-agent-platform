@@ -6,6 +6,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
 // ApprovalState is the state of an approval request.
@@ -37,6 +38,8 @@ type ApprovalSpec struct {
 	Agent string `json:"agent"`
 	// Run is the run of the tool call; empty for a request outside any run.
 	Run string `json:"run,omitempty"`
+	// User is the user that the run acts for, if it has one.
+	User *event.User `json:"user,omitempty"`
 	// Pod is the pod that issued the tool call.
 	Pod        string `json:"pod,omitempty"`
 	ToolServer string `json:"toolServer"`

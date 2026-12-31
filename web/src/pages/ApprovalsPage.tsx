@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { AgentLink, RunLink } from "@/components/links";
 import { ToolArguments } from "@/components/ToolArguments";
 import { Toolbar } from "@/components/Toolbar";
+import { UserName } from "@/components/UserName";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
@@ -84,6 +85,12 @@ function ApprovalItem({ approval: a, showNamespace }: { approval: Approval; show
             <span title={dateTime(a.metadata.creationTimestamp)}>Requested {age(a.metadata.creationTimestamp)} ago</span> by{" "}
             <AgentLink namespace={ns} name={a.spec.agent} />
             {showNamespace && <> in {ns}</>}
+            {a.spec.user && (
+              <>
+                {" "}
+                on behalf of <UserName user={a.spec.user} />
+              </>
+            )}
             {a.spec.run && (
               <>
                 , run <RunLink namespace={ns} agent={a.spec.agent} run={a.spec.run} />

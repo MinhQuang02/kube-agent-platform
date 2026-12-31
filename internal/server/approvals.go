@@ -58,6 +58,8 @@ const (
 	// carries the arguments of the tool call.
 	maxApprovalRequest = 8 << 20
 	maxApprovalRules   = 64
+	// maxApprovalUser bounds the issuer, subject and name of the user.
+	maxApprovalUser = 8 << 10
 	// maxApprovalWait caps how long a sidecar's read of an approval waits
 	// for a decision.
 	maxApprovalWait = 30 * time.Second
@@ -400,6 +402,10 @@ func (h *approvalsHandler) request(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid approval request: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	if u := body.User; u != nil && (u.Subject == "" || len(u.Issuer)+len(u.Subject)+len(u.Name) > maxApprovalUser) {
+		http.Error(w, "the user of the approval request is invalid", http.StatusBadRequest)
+		return
+	}
 	if body.ToolServer == "" || body.Tool == "" || len(body.Rules) == 0 || len(body.Rules) > maxApprovalRules {
 		http.Error(w, fmt.Sprintf("an approval request names a tool server, a tool and 1 to %d rules", maxApprovalRules), http.StatusBadRequest)
 		return
@@ -420,7 +426,7 @@ func (h *approvalsHandler) request(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ap, created, err := h.approvals.Store.RequestApproval(ctx, store.ApprovalRequest{
-		Namespace: caller.Namespace, Agent: agentName, Run: body.Run, Pod: caller.PodName, ServiceAccount: caller.ServiceAccount,
+		Namespace: caller.Namespace, Agent: agentName, Run: body.Run, User: body.User, Pod: caller.PodName, ServiceAccount: caller.ServiceAccount,
 		ToolServer: body.ToolServer, Tool: body.Tool, Arguments: body.Arguments, Rules: rules, Timeout: timeout,
 	})
 	if err != nil {

@@ -143,7 +143,7 @@ func (p *Proxy) awaitApproval(r *http.Request, s *config.Snapshot, ref runRef, r
 	start := p.now()
 	req := approval.Request{ToolServer: step.Server, Tool: step.Tool, Arguments: held.call.RawArguments, Rules: d.Approval}
 	if !ref.ephemeral {
-		req.Run = ref.id
+		req.Run, req.User = ref.id, eventUser(p.inbound.user(ref.id))
 	}
 	st, err := p.approvals.Request(ctx, req)
 	if err != nil {

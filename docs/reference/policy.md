@@ -225,7 +225,8 @@ A notification is a JSON object:
 
 - `type` is `ApprovalRequested`, `ApprovalApproved`, `ApprovalDenied`,
   `ApprovalExpired` or `ApprovalCanceled`, and `approval` is the
-  [Approval](api.md#approval) at the time of the event.
+  [Approval](api.md#approval) at the time of the event, including the user that the
+  run acts for.
 - `text` describes the event in the field that chat incoming webhooks display,
   so the URL of a Slack or Mattermost incoming webhook can be used directly.
 - The `X-Kap-Webhook-Id` header carries `id`, which is the same for every

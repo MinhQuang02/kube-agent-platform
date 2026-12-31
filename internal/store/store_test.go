@@ -405,3 +405,60 @@ func TestRunsOfAgentCalls(t *testing.T) {
 		t.Errorf("activity = %+v, %v", activity, err)
 	}
 }
+
+func TestRunsOfUsers(t *testing.T) {
+	s := testStore(t, func() time.Time { return base })
+	ctx := context.Background()
+	alice := &event.User{Issuer: "https://login", Subject: "u-1", Name: "alice@example.com"}
+	contractor := &event.User{Issuer: "https://partners", Subject: "u-1", Name: "alice@partner.example"}
+	step := func(id, run string, kind event.Kind, user *event.User, at time.Duration) event.Step {
+		return event.Step{ID: id, Time: base.Add(at), Kind: kind, Namespace: "team-a", Agent: "support", RunID: run,
+			User: user, Decision: event.Decision{Allowed: true}}
+	}
+	for _, batch := range [][]event.Step{
+		{step("a", "r1", event.KindToolCall, alice, 0), step("b", "r2", event.KindToolCall, contractor, time.Second), step("c", "r3", event.KindToolCall, nil, 2*time.Second)},
+		// Runtime events do not carry the user.
+		{step("d", "r1", event.KindRunEnded, alice, 3*time.Second), step("e", "r2", event.KindProcessExec, nil, 3*time.Second)},
+	} {
+		if err := s.Record(ctx, batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for run, want := range map[string]*event.User{"r1": alice, "r2": contractor, "r3": nil} {
+		r, err := s.GetRun(ctx, "team-a", "support", run)
+		if err != nil || (r.User == nil) != (want == nil) || (want != nil && *r.User != *want) {
+			t.Errorf("run %s = %+v, %v", run, r, err)
+		}
+	}
+	for _, tt := range []struct {
+		q    UserQuery
+		want string
+	}{
+		{UserQuery{}, "[r3 r2 r1]"},
+		{UserQuery{Any: "u-1"}, "[r2 r1]"},
+		{UserQuery{Any: "alice@example.com"}, "[r1]"},
+		{UserQuery{Subject: "u-1", Issuer: "https://partners"}, "[r2]"},
+		{UserQuery{Subject: "alice@example.com"}, "[]"},
+	} {
+		page, err := s.ListRuns(ctx, RunQuery{User: tt.q})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := runIDs(page.Runs); got != tt.want {
+			t.Errorf("runs of %+v = %q, want %q", tt.q, got, tt.want)
+		}
+	}
+
+	req := approvalRequest("r1", `{"amount":1}`)
+	req.User = alice
+	a, _, err := s.RequestApproval(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err = s.GetApproval(ctx, a.Namespace, a.ID); err != nil || a.User == nil || *a.User != *alice {
+		t.Errorf("approval = %+v, %v", a, err)
+	}
+	if a, _, err = s.RequestApproval(ctx, approvalRequest("r3", `{"amount":1}`)); err != nil || a.User != nil {
+		t.Errorf("approval of a run without a user = %+v, %v", a, err)
+	}
+}

@@ -141,6 +141,20 @@ started has an `origin`, taken from the verified token of the call:
 of calls and `depth` the number of calls in the chain. Readers of the run see
 these names even if they cannot read the runs themselves.
 
+A run that [acted for a user](../concepts.md#acting-for-users) has a `user`, taken
+from the verified token of the user:
+
+```json
+"user": {
+  "issuer": "https://login.example.com/realms/corp",
+  "subject": "8d1f0c52-6f0e-4c55-9a0e-2f7b1c9d3e64",
+  "name": "alice@example.com"
+}
+```
+
+`name` is present if the IdentityProvider names a claim for it. The groups of the user
+are not recorded. Everyone who may read runs sees which users an agent served.
+
 ### Step
 
 A `Step` is one recorded step of an agent: a model call, tool call, call to
@@ -366,6 +380,7 @@ status:
 
 | Field | Description |
 |---|---|
+| `spec.user` | The `issuer`, `subject` and `name` of the user that the [run](#run) acts for, if it has one. |
 | `spec.arguments` | The tool call's arguments, recorded regardless of the agent's payload capture mode. Arguments larger than 64 KiB are omitted and `spec.argumentsOmitted` is `true`. |
 | `spec.rules` | The `RequireApproval` rules that matched, with their messages and reviewer restrictions. |
 | `spec.timeout` | The shortest timeout of the rules. |
@@ -430,7 +445,7 @@ or a Table when the `Accept` header asks for one, as `kubectl get` does.
 | Query parameter | Description |
 |---|---|
 | `labelSelector` | `kap.dev/agent=<agent>` selects the runs of one agent; no other selector is supported. |
-| `fieldSelector` | Selects runs that calls of other agents started: any of `origin.root.namespace`, `origin.root.agent` and `origin.root.run` for the chains that start at a run, and `origin.parent.namespace`, `origin.parent.agent` and `origin.parent.run` for the runs started directly by a run, with `=` or `==`. |
+| `fieldSelector` | Selects runs that calls of other agents started: any of `origin.root.namespace`, `origin.root.agent` and `origin.root.run` for the chains that start at a run, and `origin.parent.namespace`, `origin.parent.agent` and `origin.parent.run` for the runs started directly by a run; `user` for the runs that acted for the user with this subject or name, and `user.subject` and `user.issuer` to match them exactly. Selectors use `=` or `==`. |
 | `since` | Excludes runs that started earlier: an RFC 3339 time or a duration such as `1h`. |
 | `limit` | Maximum number of runs, capped at 1000. Defaults to 1000. |
 | `continue` | Continues a list from the `metadata.continue` value of the previous page. |

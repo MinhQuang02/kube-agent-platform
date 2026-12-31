@@ -12,6 +12,7 @@ import { AgentLink, RunLink } from "@/components/links";
 import { PageHeader } from "@/components/PageHeader";
 import { runStatus } from "@/components/RunsTable";
 import { StatTile } from "@/components/StatTile";
+import { UserName } from "@/components/UserName";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/input";
@@ -37,6 +38,12 @@ export function RunPage() {
         description={
           <>
             Run of <AgentLink namespace={namespace} name={agent} />
+            {run.data?.user && (
+              <>
+                {" "}
+                on behalf of <UserName user={run.data.user} />
+              </>
+            )}
           </>
         }
         actions={run.data && !run.data.endedAt && <StopRun namespace={namespace} agent={agent} run={runID} />}

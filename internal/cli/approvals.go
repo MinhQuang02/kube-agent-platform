@@ -207,6 +207,9 @@ func printApproval(out io.Writer, ap *recordsv1alpha1.Approval, now time.Time) {
 	if ap.Spec.Run != "" {
 		fmt.Fprintf(w, "Run:\t%s\n", ap.Spec.Run)
 	}
+	if ap.Spec.User != nil {
+		fmt.Fprintf(w, "User:\t%s\n", describeUser(ap.Spec.User))
+	}
 	fmt.Fprintf(w, "Tool:\t%s\n", oneLine(ap.Spec.ToolServer+"/"+ap.Spec.Tool))
 	fmt.Fprintf(w, "State:\t%s\n", approvalState(ap))
 	fmt.Fprintf(w, "Requested:\t%s (%s ago)\n", ap.CreationTimestamp.UTC().Format(time.RFC3339),

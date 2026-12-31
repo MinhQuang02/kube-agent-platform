@@ -35,8 +35,11 @@ type Run struct {
 	// Origin identifies the call of another agent that started the run, if one
 	// did: the run that made the call, the run at the start of the chain of
 	// calls and the number of calls in it.
-	Origin  *event.Origin `json:"origin,omitempty"`
-	Summary RunSummary    `json:"summary"`
+	Origin *event.Origin `json:"origin,omitempty"`
+	// User is the user that the run acted for, if the agent authenticates its
+	// users and the request that started the run carried a user's token.
+	User    *event.User `json:"user,omitempty"`
+	Summary RunSummary  `json:"summary"`
 
 	// Steps are the recorded steps in the order they happened. They are
 	// included only when a run is read through its agent.

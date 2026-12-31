@@ -75,7 +75,7 @@ func (m *memApprovals) RequestApproval(_ context.Context, req store.ApprovalRequ
 	}
 	m.seq++
 	now := m.now()
-	a := &store.Approval{Namespace: req.Namespace, ID: fmt.Sprintf("ap%d", m.seq), Agent: req.Agent, Run: req.Run, Pod: req.Pod,
+	a := &store.Approval{Namespace: req.Namespace, ID: fmt.Sprintf("ap%d", m.seq), Agent: req.Agent, Run: req.Run, User: req.User, Pod: req.Pod,
 		ServiceAccount: req.ServiceAccount, ToolServer: req.ToolServer, Tool: req.Tool, Arguments: req.Arguments,
 		Rules: req.Rules, Timeout: req.Timeout, State: recordsv1alpha1.ApprovalPending, CreatedAt: now, ExpiresAt: now.Add(req.Timeout)}
 	m.all = append(m.all, a)
@@ -382,6 +382,28 @@ func TestApprovalRequestAndJoin(t *testing.T) {
 	}
 	if len(e.recorder.Events) != 0 {
 		t.Errorf("retry recorded an event: %q", <-e.recorder.Events)
+	}
+}
+
+func TestApprovalsNameTheUser(t *testing.T) {
+	e := newApprovalEnv(t)
+	req := closeRequest("T-1")
+	req.User = &event.User{Issuer: "https://login", Subject: "u-1", Name: "alice@example.com"}
+	if w, _ := e.sidecarDo(t, http.MethodPost, approval.Path, req); w.Code != http.StatusOK {
+		t.Fatalf("request = %d %s", w.Code, w.Body)
+	}
+	a, err := e.store.GetApproval(context.Background(), "team-a", "ap1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obj := toApproval(a); obj.Spec.User == nil || *obj.Spec.User != *req.User {
+		t.Errorf("user = %+v", obj.Spec.User)
+	}
+	for name, user := range map[string]*event.User{"no subject": {Issuer: "https://login"}, "long name": {Subject: "u-1", Name: strings.Repeat("a", maxApprovalUser)}} {
+		req.User = user
+		if w, _ := e.sidecarDo(t, http.MethodPost, approval.Path, req); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d", name, w.Code)
+		}
 	}
 }
 

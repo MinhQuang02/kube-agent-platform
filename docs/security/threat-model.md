@@ -150,7 +150,11 @@ flowchart LR
   they hold, up to 64 KiB, regardless of the agent's payload capture mode, and
   users who may list approvals can read them. Grant `approvals` to users who
   may see the data agents pass to the tools that require approval.
-- **Notification receivers.** Notifications carry the agent, tool, rules and
+- **Users in records.** Runs, steps, approvals and traces of agents with
+  `spec.users` name the user they acted for, so everyone who may read them learns who
+  used an agent and what for. Restrict access to them, and choose a claim for
+  `spec.claims.username` of the IdentityProvider, or none, accordingly.
+- **Notification receivers.** Notifications carry the agent, user, tool, rules and
   decision of an approval, and its arguments for webhooks that include them,
   to systems outside the cluster. Webhooks can reach services in private
   address ranges, including services of the cluster; restrict the server's

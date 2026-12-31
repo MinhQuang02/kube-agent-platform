@@ -51,6 +51,7 @@ Lists recorded runs, most recently started first.
 |---|---|
 | `-A`, `--all-namespaces` | List the runs of all namespaces. |
 | `--agent` | List only the runs of one agent. |
+| `--user` | List only the runs that [acted for the user](../concepts.md#acting-for-users) with this subject or name. |
 | `--since` | List only runs started within a duration, such as `1h`, or since an RFC 3339 time. |
 | `--limit` | Maximum number of runs, 50 by default; `0` lists all. |
 | `-o`, `--output` | `json` or `yaml` instead of a table. |
@@ -90,6 +91,9 @@ On clusters that record [runtime events](runtime-events.md), the timeline of a
 task or scheduled run also shows the `ProcessExec`, `NetworkConnect` and
 `FileAccess` events of its pod with the decision `observed`, and the summary
 counts them as runtime events.
+
+The list has a `USER` column if one of its runs acted for a user, and `User` names the
+user of a run, with the subject and the issuer that authenticated the user.
 
 For a run that a call of another agent started, `Called by` names the run that
 made the call and `Root` the run at the start of the chain.
@@ -199,7 +203,7 @@ NAME               AGENT               TOOL              STATE     REVIEWER   EX
 
 ### `kubectl kap approvals show APPROVAL`
 
-Shows a held tool call with its run, its arguments, the rules that hold it with
+Shows a held tool call with its run and the user the run acts for, its arguments, the rules that hold it with
 their messages and reviewers, and the decision.
 
 ### `kubectl kap approve APPROVAL` and `kubectl kap deny APPROVAL`

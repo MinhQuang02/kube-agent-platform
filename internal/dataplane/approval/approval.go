@@ -7,6 +7,7 @@ import (
 	"time"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
@@ -22,7 +23,9 @@ const Path = "/v1/sidecar/approvals"
 // already has an approval in effect returns that approval.
 type Request struct {
 	// Run is the run of the call; empty for a request outside any run.
-	Run        string          `json:"run,omitempty"`
+	Run string `json:"run,omitempty"`
+	// User is the user that the run acts for, if it has one.
+	User       *event.User     `json:"user,omitempty"`
 	ToolServer string          `json:"toolServer"`
 	Tool       string          `json:"tool"`
 	Arguments  json.RawMessage `json:"arguments,omitempty"`

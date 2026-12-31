@@ -62,6 +62,7 @@ export interface Agent {
     models?: { provider: string; allow?: string[] }[];
     tools?: { server: string; allow?: string[] }[];
     agents?: { agent: string; namespace?: string }[];
+    users?: { identityProvider: string; audiences: string[]; required?: boolean };
     a2a?: { url: string; callers?: { namespace?: string; agent?: string }[]; agentsOnly?: boolean };
     egress?: { allowedHosts?: string[] };
     limits?: {
@@ -182,7 +183,7 @@ export interface RuleMatch {
 
 export interface Decision {
   allowed: boolean;
-  source?: "Capability" | "Policy" | "Limit" | "AgentState" | "Budget" | "Approval";
+  source?: "Capability" | "Policy" | "Limit" | "AgentState" | "Budget" | "Approval" | "User";
   reason?: string;
   policy?: string;
   rule?: string;
@@ -261,6 +262,7 @@ export interface Approval {
   spec: {
     agent: string;
     run?: string;
+    user?: RunUser;
     pod?: string;
     toolServer: string;
     tool: string;
@@ -318,6 +320,13 @@ export interface RunOrigin {
   depth: number;
 }
 
+/** The user that a run acted for, as the identity provider described it. */
+export interface RunUser {
+  issuer: string;
+  subject: string;
+  name?: string;
+}
+
 export interface Run {
   metadata: ObjectMeta;
   agent: string;
@@ -326,6 +335,7 @@ export interface Run {
   lastStepAt: string;
   endedAt?: string;
   origin?: RunOrigin;
+  user?: RunUser;
   summary: RunSummary;
   steps?: Step[];
 }

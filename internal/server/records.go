@@ -287,7 +287,7 @@ func (a *RecordsAPI) listRuns(w http.ResponseWriter, r *http.Request) {
 			query.Agent = selected
 		}
 	}
-	if err := selectOrigin(&query, q.Get("fieldSelector")); err != nil {
+	if err := selectRuns(&query, q.Get("fieldSelector")); err != nil {
 		writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, err.Error())
 		return
 	}
@@ -459,9 +459,9 @@ func agentFromSelector(s string) (string, error) {
 	return agent, nil
 }
 
-// selectOrigin applies a field selector of runs, which selects the runs that
-// calls of other agents started by their parent or root run.
-func selectOrigin(query *store.RunQuery, selector string) error {
+// selectRuns applies a field selector of runs, which selects the runs that calls
+// of other agents started by their parent or root run, and the runs of a user.
+func selectRuns(query *store.RunQuery, selector string) error {
 	sel, err := fields.ParseSelector(selector)
 	if err != nil {
 		return fmt.Errorf("invalid field selector: %w", err)
@@ -473,12 +473,15 @@ func selectOrigin(query *store.RunQuery, selector string) error {
 		"origin.parent.namespace": &query.Parent.Namespace,
 		"origin.parent.agent":     &query.Parent.Agent,
 		"origin.parent.run":       &query.Parent.Run,
+		"user":                    &query.User.Any,
+		"user.issuer":             &query.User.Issuer,
+		"user.subject":            &query.User.Subject,
 	}
 	for _, req := range sel.Requirements() {
 		target, ok := targets[req.Field]
 		switch {
 		case !ok:
-			return fmt.Errorf("field selector %q is not supported; use origin.root or origin.parent with .namespace, .agent or .run", req.Field)
+			return fmt.Errorf("field selector %q is not supported; use user, user.issuer, user.subject, or origin.root or origin.parent with .namespace, .agent or .run", req.Field)
 		case req.Operator != selection.Equals && req.Operator != selection.DoubleEquals:
 			return fmt.Errorf("field selector %q: only = and == are supported", req.Field)
 		case req.Value == "":
@@ -506,6 +509,7 @@ func toRun(r *store.Run) recordsv1alpha1.Run {
 		LastStepAt: r.LastStepAt,
 		EndedAt:    r.EndedAt,
 		Origin:     r.Origin,
+		User:       r.User,
 		Summary: recordsv1alpha1.RunSummary{
 			Steps:             r.Steps,
 			ModelCalls:        r.ModelCalls,
@@ -551,6 +555,7 @@ func runTable(version string, runs []recordsv1alpha1.Run, cont string, now time.
 			{Name: "Duration", Type: "string", Description: "Time from the first to the last step."},
 			{Name: "Age", Type: "string", Description: "Time since the run started."},
 			{Name: "Caller", Type: "string", Priority: 1, Description: "The agent whose call started the run."},
+			{Name: "User", Type: "string", Priority: 1, Description: "The user that the run acted for."},
 		},
 		Rows: []metav1.TableRow{},
 	}
@@ -576,11 +581,20 @@ func runTable(version string, runs []recordsv1alpha1.Run, cont string, now time.
 				duration.HumanDuration(max(end.Sub(run.StartedAt), 0)),
 				duration.HumanDuration(now.Sub(run.StartedAt)),
 				caller,
+				userCell(run.User),
 			},
 			Object: runtime.RawExtension{Raw: meta},
 		})
 	}
 	return t
+}
+
+// userCell returns the name of a user, or the subject if the user has none.
+func userCell(u *event.User) string {
+	if u == nil {
+		return "-"
+	}
+	return u.DisplayName()
 }
 
 func writeTable(w http.ResponseWriter, t *metav1.Table) {

@@ -3,6 +3,7 @@ import { age, count, dollars, shortDuration } from "@/lib/format";
 import { AgentCell, RunLink } from "./links";
 import { Empty } from "./ui/state";
 import { TBody, TD, TH, THead, TR, Table } from "./ui/table";
+import { UserName } from "./UserName";
 
 export function runStatus(run: Run): { label: "Running" | "Ended"; end: string } {
   return run.endedAt ? { label: "Ended", end: run.endedAt } : { label: "Running", end: run.lastStepAt };
@@ -33,7 +34,7 @@ export function RunsTable({ runs, showAgent = true, showNamespace = false }: { r
             <TR key={`${ns}/${r.metadata.name}`} className="hover:bg-raised/60">
               <TD>
                 <RunLink namespace={ns} agent={r.agent} run={r.metadata.name} />
-                <div className="text-xs text-muted">
+                <div className="max-w-72 truncate text-xs text-muted">
                   {status.label === "Running" ? (
                     <span className="inline-flex items-center gap-1.5 text-ink">
                       <span className="size-2 animate-pulse rounded-full bg-accent" aria-hidden />
@@ -41,6 +42,12 @@ export function RunsTable({ runs, showAgent = true, showNamespace = false }: { r
                     </span>
                   ) : (
                     "Ended"
+                  )}
+                  {r.user && (
+                    <>
+                      {" for "}
+                      <UserName user={r.user} />
+                    </>
                   )}
                 </div>
               </TD>

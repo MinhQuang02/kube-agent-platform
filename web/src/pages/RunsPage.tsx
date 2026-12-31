@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { useRuns } from "@/api/queries";
 import { useNamespace } from "@/app/namespace";
 import { PageHeader } from "@/components/PageHeader";
@@ -13,9 +14,12 @@ import { useDebounced } from "@/lib/useDebounced";
 export function RunsPage() {
   const { namespace } = useNamespace();
   const [agent, setAgent] = useState("");
+  const [params, setParams] = useSearchParams();
+  const user = params.get("user") ?? "";
   const [since, setSince] = useState("24h");
   const debouncedAgent = useDebounced(agent.trim());
-  const runs = useRuns({ namespace, agent: debouncedAgent || undefined, since: since || undefined });
+  const debouncedUser = useDebounced(user.trim());
+  const runs = useRuns({ namespace, agent: debouncedAgent || undefined, user: debouncedUser || undefined, since: since || undefined });
   return (
     <>
       <PageHeader
@@ -25,6 +29,14 @@ export function RunsPage() {
       <Card>
         <Toolbar>
           <SearchInput value={agent} onChange={(e) => setAgent(e.target.value)} placeholder="Agent" aria-label="Agent" className="w-56" />
+          <SearchInput
+            value={user}
+            onChange={(e) => setParams(e.target.value ? { user: e.target.value } : {}, { replace: true })}
+            placeholder="User name or ID"
+            aria-label="User"
+            title="Matches the whole name or subject of the user"
+            className="w-56"
+          />
           <Select value={since} onChange={(e) => setSince(e.target.value)} aria-label="Time range">
             {sinceOptions.map((o) => (
               <option key={o.value} value={o.value}>
