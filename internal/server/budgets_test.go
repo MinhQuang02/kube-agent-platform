@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -189,10 +190,10 @@ type fakeRecorder struct {
 	events []recordedEvent
 }
 
-func (f *fakeRecorder) Eventf(_ runtime.Object, _ runtime.Object, kind, reason, _ string, note string, _ ...any) {
+func (f *fakeRecorder) Eventf(_ runtime.Object, _ runtime.Object, kind, reason, _ string, note string, args ...any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.events = append(f.events, recordedEvent{kind, reason, note})
+	f.events = append(f.events, recordedEvent{kind, reason, fmt.Sprintf(note, args...)})
 }
 
 var _ events.EventRecorder = &fakeRecorder{}

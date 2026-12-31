@@ -418,6 +418,6 @@ func (b *BudgetStatus) alert(ctx context.Context, ab *kapv1alpha1.AgentBudget, p
 			note += "; model calls are blocked until the period ends"
 		}
 	}
-	b.Recorder.Eventf(ab, nil, kind, reason, "Alert", note)
+	b.Recorder.Eventf(ab, nil, kind, reason, "Alert", "%s", note)
 	return nil
 }
