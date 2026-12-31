@@ -70,6 +70,7 @@ rules:
   - kap.dev
   resources:
   - agentbudgets/status
+  - agentrevisions/status
   verbs:
   - get
   - patch

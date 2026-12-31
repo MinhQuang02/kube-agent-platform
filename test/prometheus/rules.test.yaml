@@ -61,3 +61,22 @@ tests:
             value: 1
           - labels: '{alertname="KapSidecarBypassDetected"}'
             value: 1
+
+  - name: rejected rollouts
+    interval: 1m
+    input_series:
+      - series: 'kap_agent_rollout{namespace="shop", agent="billing", phase="Progressing", pod="kap-server-0"}'
+        values: '1x9 stale'
+      - series: 'kap_agent_rollout{namespace="shop", agent="billing", phase="Rejected", pod="kap-server-0"}'
+        values: '_x9 1x20'
+      - series: 'kap_agent_rollout{namespace="shop", agent="billing", phase="Rejected", pod="kap-server-1"}'
+        values: '_x9 1x20'
+    promql_expr_test:
+      - expr: ALERTS{alertname="KapAgentRolloutRejected"}
+        eval_time: 5m
+        exp_samples: []
+      - expr: ALERTS{alertname="KapAgentRolloutRejected"}
+        eval_time: 15m
+        exp_samples:
+          - labels: ALERTS{alertname="KapAgentRolloutRejected", alertstate="firing", namespace="shop", agent="billing", severity="warning"}
+            value: 1

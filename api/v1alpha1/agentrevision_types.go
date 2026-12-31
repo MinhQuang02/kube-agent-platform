@@ -43,6 +43,7 @@ const (
 // A revision consists of the settings that determine what the agent does: its pod
 // template, runtime, grants and limits. Changing any of them creates a new
 // revision.
+// +kubebuilder:validation:XValidation:rule="!has(self.gates) || size(self.gates) == 0 || (has(self.steps) && size(self.steps) > 0)",message="gates require steps"
 type RolloutSpec struct {
 	// Steps are the stages in which a new revision takes over the agent's work
 	// before it becomes the stable revision. Without steps, a new revision
@@ -51,6 +52,14 @@ type RolloutSpec struct {
 	// +kubebuilder:validation:MaxItems=16
 	// +optional
 	Steps []RolloutStep `json:"steps,omitempty"`
+
+	// Gates are conditions on the runs of the candidate. A step only ends when all
+	// gates pass, and the candidate is rejected as soon as one fails.
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=16
+	// +optional
+	Gates []RolloutGate `json:"gates,omitempty"`
 
 	// Promotion determines whether a revision that completed all steps becomes
 	// the stable revision by itself or waits for an operator to promote it.
@@ -79,6 +88,82 @@ type RolloutStep struct {
 	// MinDuration is the time that the step lasts at least.
 	// +optional
 	MinDuration *metav1.Duration `json:"minDuration,omitempty"`
+
+	// MinRuns is the number of runs of the candidate that must end during the
+	// step.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=1000
+	// +optional
+	MinRuns *int32 `json:"minRuns,omitempty"`
+}
+
+// RolloutMeasure is a property of the runs of a revision.
+// +kubebuilder:validation:Enum=ErrorRate;ToolErrorRate;DenialRate;CostPerRun;TokensPerRun;StepsPerRun;DurationPerRun;Score
+type RolloutMeasure string
+
+const (
+	// MeasureErrorRate is the percentage of model, tool and agent calls that
+	// failed.
+	MeasureErrorRate RolloutMeasure = "ErrorRate"
+	// MeasureToolErrorRate is the percentage of tool calls whose result reports an
+	// error.
+	MeasureToolErrorRate RolloutMeasure = "ToolErrorRate"
+	// MeasureDenialRate is the percentage of requests that were denied.
+	MeasureDenialRate RolloutMeasure = "DenialRate"
+	// MeasureCostPerRun is the mean model cost of a run in US dollars.
+	MeasureCostPerRun RolloutMeasure = "CostPerRun"
+	// MeasureTokensPerRun is the mean number of input and output tokens of a run.
+	MeasureTokensPerRun RolloutMeasure = "TokensPerRun"
+	// MeasureStepsPerRun is the mean number of governed requests of a run.
+	MeasureStepsPerRun RolloutMeasure = "StepsPerRun"
+	// MeasureDurationPerRun is the mean duration of a run in seconds.
+	MeasureDurationPerRun RolloutMeasure = "DurationPerRun"
+	// MeasureScore is the mean of an evaluation score. Unlike the other measures,
+	// higher values are better.
+	MeasureScore RolloutMeasure = "Score"
+)
+
+// RolloutGate is a condition on the runs of a candidate that ended since its
+// rollout started.
+// +kubebuilder:validation:XValidation:rule="has(self.threshold) || has(self.maxRegression)",message="a gate needs a threshold or maxRegression"
+// +kubebuilder:validation:XValidation:rule="(self.measure == 'Score') == has(self.score)",message="score is required for, and only valid with, the measure Score"
+// +kubebuilder:validation:XValidation:rule="self.measure != 'Score' || !has(self.threshold) || double(self.threshold) <= 1.0",message="the threshold of a score must not exceed 1"
+type RolloutGate struct {
+	// Name identifies the gate within the rollout.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
+	Name string `json:"name"`
+
+	// Measure is the property of the runs that the gate checks.
+	Measure RolloutMeasure `json:"measure"`
+
+	// Score is the name of the evaluation score that the measure Score averages.
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	Score string `json:"score,omitempty"`
+
+	// Threshold is the worst value that passes: the highest one, or the lowest one
+	// for scores. It is a decimal number in the unit of the measure.
+	// +kubebuilder:validation:Pattern=`^[0-9]{1,12}(\.[0-9]{1,6})?$`
+	// +optional
+	Threshold string `json:"threshold,omitempty"`
+
+	// MaxRegression is how much worse than the stable revision the candidate may
+	// be: in percentage points for rates, and in percent of the stable revision's
+	// value for other measures. The stable revision is measured by the runs that
+	// ended since one day before the rollout started.
+	// +kubebuilder:validation:Pattern=`^[0-9]{1,6}(\.[0-9]{1,6})?$`
+	// +optional
+	MaxRegression string `json:"maxRegression,omitempty"`
+
+	// MinRuns is the number of runs that the gate needs to decide, of the candidate
+	// and, for maxRegression, of the stable revision. For scores, only runs with
+	// the score count. It defaults to the minRuns of the first step, or 1.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=1000
+	// +optional
+	MinRuns *int32 `json:"minRuns,omitempty"`
 }
 
 // RolloutPhase is the state of an agent's rollout.
@@ -212,6 +297,73 @@ type AgentRevisionStatus struct {
 	RejectedAt *metav1.Time `json:"rejectedAt,omitempty"`
 
 	// Message explains why the revision was rejected.
+	// +optional
+	Message string `json:"message,omitempty"`
+
+	// Analysis compares the runs of a candidate with those of the stable revision.
+	// +optional
+	Analysis *RevisionAnalysis `json:"analysis,omitempty"`
+}
+
+// GateResult is the outcome of a gate.
+// +kubebuilder:validation:Enum=Pending;Passed;Failed
+type GateResult string
+
+const (
+	// GatePending means that there are too few runs to decide.
+	GatePending GateResult = "Pending"
+	// GatePassed means that the candidate meets the condition.
+	GatePassed GateResult = "Passed"
+	// GateFailed means that the candidate does not meet the condition.
+	GateFailed GateResult = "Failed"
+)
+
+// RevisionAnalysis is the analysis of a candidate's runs.
+type RevisionAnalysis struct {
+	// ObservedAt is when the runs were analyzed.
+	ObservedAt metav1.Time `json:"observedAt"`
+
+	// Step is the step of the rollout during which they were analyzed.
+	Step int32 `json:"step"`
+
+	// Runs is the number of runs of the candidate that ended since the rollout
+	// started, and StepRuns of those that ended since the step started.
+	Runs     int64 `json:"runs"`
+	StepRuns int64 `json:"stepRuns"`
+
+	// StableRuns is the number of runs of the stable revision that the candidate is
+	// compared with.
+	StableRuns int64 `json:"stableRuns"`
+
+	// Gates are the outcomes of the rollout's gates.
+	// +listType=map
+	// +listMapKey=name
+	// +optional
+	Gates []GateStatus `json:"gates,omitempty"`
+}
+
+// GateStatus is the outcome of a gate for a candidate.
+type GateStatus struct {
+	// Name is the name of the gate.
+	Name string `json:"name"`
+
+	// Result is the outcome.
+	Result GateResult `json:"result"`
+
+	// Value is the measured value of the candidate.
+	// +optional
+	Value string `json:"value,omitempty"`
+
+	// StableValue is the measured value of the stable revision, if the gate
+	// compares them.
+	// +optional
+	StableValue string `json:"stableValue,omitempty"`
+
+	// Limit is the worst value that passes.
+	// +optional
+	Limit string `json:"limit,omitempty"`
+
+	// Message describes the outcome.
 	// +optional
 	Message string `json:"message,omitempty"`
 }

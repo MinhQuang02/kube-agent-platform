@@ -296,6 +296,80 @@ spec:
                   the agent's work in steps. Pods are governed by the grants and limits of the
                   revision that they run.
                 properties:
+                  gates:
+                    description: |-
+                      Gates are conditions on the runs of the candidate. A step only ends when all
+                      gates pass, and the candidate is rejected as soon as one fails.
+                    items:
+                      description: |-
+                        RolloutGate is a condition on the runs of a candidate that ended since its
+                        rollout started.
+                      properties:
+                        maxRegression:
+                          description: |-
+                            MaxRegression is how much worse than the stable revision the candidate may
+                            be: in percentage points for rates, and in percent of the stable revision's
+                            value for other measures. The stable revision is measured by the runs that
+                            ended since one day before the rollout started.
+                          pattern: ^[0-9]{1,6}(\.[0-9]{1,6})?$
+                          type: string
+                        measure:
+                          description: Measure is the property of the runs that the
+                            gate checks.
+                          enum:
+                          - ErrorRate
+                          - ToolErrorRate
+                          - DenialRate
+                          - CostPerRun
+                          - TokensPerRun
+                          - StepsPerRun
+                          - DurationPerRun
+                          - Score
+                          type: string
+                        minRuns:
+                          description: |-
+                            MinRuns is the number of runs that the gate needs to decide, of the candidate
+                            and, for maxRegression, of the stable revision. For scores, only runs with
+                            the score count. It defaults to the minRuns of the first step, or 1.
+                          format: int32
+                          maximum: 1000
+                          minimum: 1
+                          type: integer
+                        name:
+                          description: Name identifies the gate within the rollout.
+                          maxLength: 63
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                        score:
+                          description: Score is the name of the evaluation score that
+                            the measure Score averages.
+                          maxLength: 63
+                          pattern: ^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$
+                          type: string
+                        threshold:
+                          description: |-
+                            Threshold is the worst value that passes: the highest one, or the lowest one
+                            for scores. It is a decimal number in the unit of the measure.
+                          pattern: ^[0-9]{1,12}(\.[0-9]{1,6})?$
+                          type: string
+                      required:
+                      - measure
+                      - name
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a gate needs a threshold or maxRegression
+                        rule: has(self.threshold) || has(self.maxRegression)
+                      - message: score is required for, and only valid with, the measure
+                          Score
+                        rule: (self.measure == 'Score') == has(self.score)
+                      - message: the threshold of a score must not exceed 1
+                        rule: self.measure != 'Score' || !has(self.threshold) || double(self.threshold)
+                          <= 1.0
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
                   historyLimit:
                     default: 10
                     description: HistoryLimit is the number of earlier revisions that
@@ -325,6 +399,14 @@ spec:
                           description: MinDuration is the time that the step lasts
                             at least.
                           type: string
+                        minRuns:
+                          description: |-
+                            MinRuns is the number of runs of the candidate that must end during the
+                            step.
+                          format: int32
+                          maximum: 1000
+                          minimum: 1
+                          type: integer
                         weight:
                           description: |-
                             Weight is the percentage of the agent's work that the candidate performs.
@@ -342,6 +424,10 @@ spec:
                     type: array
                     x-kubernetes-list-type: atomic
                 type: object
+                x-kubernetes-validations:
+                - message: gates require steps
+                  rule: '!has(self.gates) || size(self.gates) == 0 || (has(self.steps)
+                    && size(self.steps) > 0)'
               runtime:
                 description: Runtime configures workload isolation.
                 properties:

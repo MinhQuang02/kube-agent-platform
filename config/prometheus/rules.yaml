@@ -126,6 +126,15 @@ spec:
               {{ $value | humanize }} notifications of approvals to webhooks failed or were dropped in the last
               15 minutes, so reviewers may not learn of held tool calls. The server's log names the policy, rule
               and webhook of each failure.
+        - alert: KapAgentRolloutRejected
+          expr: max by (namespace, agent) (kap_agent_rollout{phase="Rejected"}) == 1
+          labels:
+            severity: warning
+          annotations:
+            summary: "The new revision of agent {{ $labels.namespace }}/{{ $labels.agent }} was rejected"
+            description: >-
+              The agent keeps running its stable revision, although its spec describes the rejected one. The message
+              in the agent's status.rollout names the reason. Correct the spec, or retry the revision.
         - alert: KapServerDown
           expr: absent(up{job="kap-server-metrics"} == 1)
           for: 5m

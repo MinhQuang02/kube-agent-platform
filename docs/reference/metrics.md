@@ -90,6 +90,17 @@ When the server is connected to a database, it reports the
 A score that replaces another is counted again. Each score is counted by the replica
 that recorded it, so aggregate with `sum`.
 
+## Rollout metrics
+
+For agents with a [rollout](../concepts.md#revisions-and-rollouts):
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `kap_agent_rollout` | Gauge | `namespace`, `agent`, `phase` | 1 for the current phase of the agent's rollout: `Progressing`, `AwaitingPromotion`, `Replacing`, `Complete` or `Rejected`. |
+| `kap_agent_rollout_gate` | Gauge | `namespace`, `agent`, `gate` | Outcome of each gate of a rollout in progress: 1 if the candidate passes it, 0 if it fails it, -1 while it is undecided. |
+
+Every replica of the server reports the same values, so aggregate with `max`.
+
 ## Anomaly metrics
 
 When the server is connected to a database and
@@ -189,6 +200,7 @@ kubectl apply -k config/prometheus
 | `KapAgentAnomaly` | An anomaly of an agent was detected within the last 15 minutes. |
 | `KapApprovalsExpiring` | An approval request of an agent expired without a decision within the last hour. |
 | `KapApprovalNotificationsFailing` | A notification of an approval to a webhook failed or was dropped within the last 15 minutes. |
+| `KapAgentRolloutRejected` | The revision of an agent's spec was rejected, and the agent runs an earlier one. |
 | `KapServerDown` | No server instance has been scraped successfully for five minutes. |
 
 Adjust the thresholds to your agents by copying the rule file, or declare

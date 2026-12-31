@@ -234,6 +234,78 @@ spec:
           status:
             description: AgentRevisionStatus is the observed state of a revision.
             properties:
+              analysis:
+                description: Analysis compares the runs of a candidate with those
+                  of the stable revision.
+                properties:
+                  gates:
+                    description: Gates are the outcomes of the rollout's gates.
+                    items:
+                      description: GateStatus is the outcome of a gate for a candidate.
+                      properties:
+                        limit:
+                          description: Limit is the worst value that passes.
+                          type: string
+                        message:
+                          description: Message describes the outcome.
+                          type: string
+                        name:
+                          description: Name is the name of the gate.
+                          type: string
+                        result:
+                          description: Result is the outcome.
+                          enum:
+                          - Pending
+                          - Passed
+                          - Failed
+                          type: string
+                        stableValue:
+                          description: |-
+                            StableValue is the measured value of the stable revision, if the gate
+                            compares them.
+                          type: string
+                        value:
+                          description: Value is the measured value of the candidate.
+                          type: string
+                      required:
+                      - name
+                      - result
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  observedAt:
+                    description: ObservedAt is when the runs were analyzed.
+                    format: date-time
+                    type: string
+                  runs:
+                    description: |-
+                      Runs is the number of runs of the candidate that ended since the rollout
+                      started, and StepRuns of those that ended since the step started.
+                    format: int64
+                    type: integer
+                  stableRuns:
+                    description: |-
+                      StableRuns is the number of runs of the stable revision that the candidate is
+                      compared with.
+                    format: int64
+                    type: integer
+                  step:
+                    description: Step is the step of the rollout during which they
+                      were analyzed.
+                    format: int32
+                    type: integer
+                  stepRuns:
+                    format: int64
+                    type: integer
+                required:
+                - observedAt
+                - runs
+                - stableRuns
+                - step
+                - stepRuns
+                type: object
               message:
                 description: Message explains why the revision was rejected.
                 type: string

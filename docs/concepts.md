@@ -81,8 +81,8 @@ A new revision starts as the **candidate**, next to the **stable** revision:
 - For a `Task` agent, `weight` is the percentage of new AgentTasks that the candidate
   executes. `status.revision` of an AgentTask names its revision.
 
-A step ends when the candidate's pods are available and `minDuration` has passed. After
-the last one, the candidate becomes the stable revision, or waits for an operator if
+A step ends when the candidate's pods are available, `minDuration` has passed and the
+[gates](#gates) pass. After the last one, the candidate becomes the stable revision, or waits for an operator if
 `promotion` is `Manual`. Without `steps`, a new revision replaces the stable one at once,
 and the agent only keeps its history.
 
@@ -96,8 +96,8 @@ which take effect without steps:
   revisions. Use a `Deny` rule to withdraw access immediately while other changes are
   rolled out.
 
-A candidate whose pods do not become available within the Deployment's progress deadline
-is **rejected**: its pods are removed, and the agent keeps running the stable revision.
+A candidate that fails a gate, or whose pods do not become available within the
+Deployment's progress deadline, is **rejected**: its pods are removed, and the agent keeps running the stable revision.
 The platform does not try it again until the settings change or an operator asks for it.
 
 The agent's status names the `stableRevision` and the `candidateRevision`, and describes
@@ -117,6 +117,67 @@ kubectl annotate agent support -n team-support rollout.kap.dev/promote=support-7
 
 Each run records the revision that executed it. The agent keeps `historyLimit` (default
 10) earlier revisions. See [ADR 0023](adr/0023-agent-revisions.md).
+
+#### Gates
+
+Gates decide by the candidate's runs whether a rollout continues:
+
+```yaml
+spec:
+  rollout:
+    steps:
+      - weight: 10
+        minRuns: 50
+      - weight: 50
+        minRuns: 200
+    gates:
+      - name: errors
+        measure: ErrorRate
+        threshold: "5"
+        maxRegression: "2"
+      - name: cost
+        measure: CostPerRun
+        maxRegression: "20"
+      - name: answers
+        measure: Score
+        score: groundedness
+        threshold: "0.8"
+        minRuns: 20
+```
+
+A step ends when `minRuns` runs of the candidate have ended during the step and all gates
+pass. As soon as a gate fails, the candidate is rejected, also in a later step or while it
+waits for promotion.
+
+| `measure` | Value | Unit of `threshold` | Unit of `maxRegression` |
+|---|---|---|---|
+| `ErrorRate` | Model, tool and agent calls that failed | Percent | Percentage points |
+| `ToolErrorRate` | Tool calls whose result reports an error | Percent | Percentage points |
+| `DenialRate` | Governed requests that were denied | Percent | Percentage points |
+| `CostPerRun` | Mean model cost of a run | US dollars | Percent |
+| `TokensPerRun` | Mean input and output tokens of a run | Tokens | Percent |
+| `StepsPerRun` | Mean number of governed requests of a run | Requests | Percent |
+| `DurationPerRun` | Mean duration of a run | Seconds | Percent |
+| `Score` | Mean of the [evaluation score](#evaluation-scores) named by `score` | 0 to 1 | Percent |
+
+`threshold` is the worst value that passes: the highest one, or the lowest one for scores.
+`maxRegression` is how much worse than the stable revision the candidate may be. If both
+are set, the stricter one applies.
+
+Gates consider the runs of the candidate that ended since its rollout started. The stable
+revision is measured by its runs since one day before. A gate is undecided until the
+candidate, and for `maxRegression` also the stable revision, has the `minRuns` of the gate,
+which defaults to that of the first step. The rollout waits for undecided gates; an
+operator can promote the candidate without them.
+
+The status of the candidate's AgentRevision shows the measured values:
+
+```sh
+kubectl get agentrevision support-7 -n team-support -o yaml
+```
+
+Gates and `minRuns` require that the server records runs in a database. See
+[ADR 0024](adr/0024-rollout-gates.md).
 
 ### Fleet inventory
 

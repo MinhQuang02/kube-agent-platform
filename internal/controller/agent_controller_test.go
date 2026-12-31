@@ -272,6 +272,21 @@ func TestAgentValidation(t *testing.T) {
 		{"rollout step without weight", func(a *kapv1alpha1.Agent) {
 			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Steps: []kapv1alpha1.RolloutStep{{}}}
 		}},
+		{"gate without a condition", func(a *kapv1alpha1.Agent) {
+			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Steps: []kapv1alpha1.RolloutStep{{Weight: 10}}, Gates: []kapv1alpha1.RolloutGate{{Name: "a", Measure: kapv1alpha1.MeasureErrorRate}}}
+		}},
+		{"score gate without a score", func(a *kapv1alpha1.Agent) {
+			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Steps: []kapv1alpha1.RolloutStep{{Weight: 10}}, Gates: []kapv1alpha1.RolloutGate{{Name: "a", Measure: kapv1alpha1.MeasureScore, Threshold: "0.8"}}}
+		}},
+		{"score of another measure", func(a *kapv1alpha1.Agent) {
+			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Steps: []kapv1alpha1.RolloutStep{{Weight: 10}}, Gates: []kapv1alpha1.RolloutGate{{Name: "a", Measure: kapv1alpha1.MeasureErrorRate, Score: "helpful", Threshold: "1"}}}
+		}},
+		{"score threshold above 1", func(a *kapv1alpha1.Agent) {
+			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Steps: []kapv1alpha1.RolloutStep{{Weight: 10}}, Gates: []kapv1alpha1.RolloutGate{{Name: "a", Measure: kapv1alpha1.MeasureScore, Score: "helpful", Threshold: "80"}}}
+		}},
+		{"gates without steps", func(a *kapv1alpha1.Agent) {
+			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Gates: []kapv1alpha1.RolloutGate{{Name: "a", Measure: kapv1alpha1.MeasureErrorRate, Threshold: "1"}}}
+		}},
 		{"invalid money", func(a *kapv1alpha1.Agent) {
 			a.Spec.Limits = &kapv1alpha1.RunLimits{MaxCost: ptr.To(kapv1alpha1.Money("1.2345678"))}
 		}},
