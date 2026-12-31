@@ -16,6 +16,8 @@ jobs:
       packages: write
       id-token: write
     strategy:
+      # A failed push must not interrupt those of the other images.
+      fail-fast: false
       matrix:
         include:
           - component: controller
