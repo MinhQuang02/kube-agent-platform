@@ -37,7 +37,7 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 	cmd.SetArgs(args)
 	if err := cmd.ExecuteContext(ctx); err != nil {
 		if !errors.Is(err, errSilent) {
-			fmt.Fprintln(stderr, "Error:", err)
+			fmt.Fprintln(textWriter{stderr}, "Error:", err)
 		}
 		return 1
 	}
@@ -63,7 +63,7 @@ type session struct {
 
 // NewCommand returns the root command of the plugin.
 func NewCommand(stdout, stderr io.Writer) *cobra.Command {
-	g := &globals{out: stdout}
+	g := &globals{out: textWriter{stdout}}
 	root := &cobra.Command{
 		Use:   "kubectl-kap",
 		Short: "Operate agents governed by the Kube Agent Platform",
@@ -167,6 +167,7 @@ func (s *session) get(ctx context.Context, path string, query url.Values, v any)
 
 // printObject prints v in the output format, json or yaml.
 func printObject(w io.Writer, format string, v any) error {
+	w = machineWriter(w)
 	switch format {
 	case "json":
 		enc := json.NewEncoder(w)

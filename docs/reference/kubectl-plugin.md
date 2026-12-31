@@ -32,6 +32,15 @@ go install github.com/MinhQuang02/kube-agent-platform/cmd/kubectl-kap@latest
 | `-n`, `--namespace` | The namespace of the agents. Defaults to the context's namespace. |
 | `--platform-namespace` | The namespace in which the platform is installed, `kap-system` by default. |
 
+## Output
+
+Records contain text that agents choose, such as command lines, model names and
+tool arguments. Tables and descriptions show control characters, bidirectional
+overrides and other characters that a terminal would not display as escape
+sequences, such as `\u001b`, so that recorded text can neither control the
+terminal nor imitate other output. `-o json` and `-o yaml` print the values as
+recorded.
+
 ## Runs
 
 ### `kubectl kap runs`
