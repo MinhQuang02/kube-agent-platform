@@ -93,7 +93,7 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Logo, wordmark and illustrations
 - [x] Navigation by task, a summary of what needs attention, and layouts for small screens
 - [x] Light and dark themes that meet the WCAG AA contrast ratios
-- [ ] Release v0.5.0
+- [x] Release v0.5.0
 
 ## Later
 

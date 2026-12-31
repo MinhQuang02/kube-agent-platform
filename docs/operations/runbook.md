@@ -186,6 +186,9 @@ the agent dashboard.
    offer the endpoints of `spec.agents`, and do not enforce
    `spec.a2a.agentsOnly`. Do not rely on `agentsOnly` before the pods of the
    agent are recreated.
+   Sidecars older than v0.5.0 forget the totals of a run after 15 minutes
+   without a new request, and limit the runs that an agent names in the pod of a
+   task separately. Recreate long-running pods if you rely on `spec.limits`.
 
 ## Keys and certificates
 
