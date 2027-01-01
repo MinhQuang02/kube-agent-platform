@@ -130,3 +130,14 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Agents in Kata Containers, covered by the end-to-end tests
 - [x] End-to-end tests
 - [x] Release v0.9.0
+
+## Milestone 15: Production readiness
+
+- [x] Load test of the control plane with simulated sidecars, and sizing advice
+- [x] Recording of the steps of many sidecars in shared transactions
+- [x] Configuration changes evaluated only for the agents that they affect
+- [x] Failure test: controller, servers, database and their nodes are lost under load
+- [x] Recovery within seconds from lost nodes, without lost or duplicated records
+- [x] Metrics and alerts of the server's own work
+- [ ] `v1beta1` of both API groups, with `v1alpha1` served for compatibility
+- [ ] Release v0.10.0
