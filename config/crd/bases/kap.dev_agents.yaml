@@ -887,6 +887,11 @@ spec:
                 required:
                 - phase
                 type: object
+              selector:
+                description: |-
+                  Selector is the label selector of the pods of a managed Service agent, which
+                  autoscalers read through the scale subresource.
+                type: string
               serviceAccountName:
                 description: ServiceAccountName is the identity used by managed agent
                   pods.
@@ -944,4 +949,8 @@ spec:
     served: true
     storage: true
     subresources:
+      scale:
+        labelSelectorPath: .status.selector
+        specReplicasPath: .spec.replicas
+        statusReplicasPath: .status.pods
       status: {}

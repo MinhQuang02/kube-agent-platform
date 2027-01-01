@@ -25,6 +25,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { RevisionsTab } from "@/components/RevisionsTab";
 import { RolloutCard } from "@/components/RolloutCard";
 import { RunsTable } from "@/components/RunsTable";
+import { ScaleAgent, scalable } from "@/components/ScaleAgent";
 import { StatTile } from "@/components/StatTile";
 import { StepFilters } from "@/components/StepFilters";
 import { StepsTable } from "@/components/StepsTable";
@@ -153,6 +154,7 @@ function AgentActions({ agent }: { agent: Agent }) {
   ];
   return (
     <>
+      {scalable(agent) && <ScaleAgent agent={agent} />}
       {available.map((a) => {
         const t = actionText[a];
         return (

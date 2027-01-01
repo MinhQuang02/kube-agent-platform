@@ -45,6 +45,47 @@ reports the number of running governed pods. The `Ready` condition is `True` whe
 objects that the agent refers to exist, its resources are applied and, for managed
 service agents, its Deployment is available.
 
+### Scaling
+
+`spec.replicas` is the number of pods of a managed Service agent. Agents have the `scale`
+subresource, so the usual tools change it:
+
+```sh
+kubectl scale agents.kap.dev/triage --replicas=5 -n team-a
+```
+
+A HorizontalPodAutoscaler can do so by load. Agents mostly wait for models and tools, so
+their CPU usage says little. With a limit on the [runs per pod](#runs-per-pod), the share of
+the capacity in use does:
+
+```yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: triage
+  namespace: team-a
+spec:
+  scaleTargetRef:
+    apiVersion: kap.dev/v1alpha1
+    kind: Agent
+    name: triage
+  minReplicas: 2
+  maxReplicas: 20
+  metrics:
+    - type: Pods
+      pods:
+        metric:
+          name: kap_sidecar_runs_in_progress
+        target:
+          type: AverageValue
+          averageValue: 700m     # of maxRunsPerPod: 1
+```
+
+The [metric](reference/metrics.md#sidecar-metrics) reaches the autoscaler through an adapter
+for the custom metrics API, such as the Prometheus Adapter. Set `spec.replicas` when you
+create the agent, since the autoscaler starts from it, and let your GitOps tool ignore later
+changes of the field. Attached agents are scaled through their own workload.
+
 ### Revisions and rollouts
 
 By default, a change to an agent applies to all of its pods at once. With
