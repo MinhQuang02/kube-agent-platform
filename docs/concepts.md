@@ -86,6 +86,19 @@ for the custom metrics API, such as the Prometheus Adapter. Set `spec.replicas` 
 create the agent, since the autoscaler starts from it, and let your GitOps tool ignore later
 changes of the field. Attached agents are scaled through their own workload.
 
+Scaling down and rollouts remove pods while clients send requests. For a moment after a
+pod begins to terminate, the cluster still routes new requests to it, which fail if the
+agent stops at once. Let its container wait before it stops:
+
+```yaml
+lifecycle:
+  preStop:
+    sleep: {seconds: 5}
+```
+
+Requests in progress then have the rest of `terminationGracePeriodSeconds` to finish. The
+sidecar keeps serving the agent until its container has stopped.
+
 ### Revisions and rollouts
 
 By default, a change to an agent applies to all of its pods at once. With

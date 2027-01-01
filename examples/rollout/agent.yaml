@@ -33,6 +33,11 @@ spec:
               httpGet:
                 path: /healthz
                 port: http
+            # Serve the requests that still arrive while a rollout replaces the pod.
+            lifecycle:
+              preStop:
+                sleep:
+                  seconds: 5
             securityContext:
               runAsNonRoot: true
               allowPrivilegeEscalation: false
