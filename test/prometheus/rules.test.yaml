@@ -99,3 +99,23 @@ tests:
         exp_samples:
           - labels: ALERTS{alertname="KapAgentAtCapacity", alertstate="firing", namespace="shop", agent="billing", severity="warning"}
             value: 1
+
+  - name: lost steps
+    interval: 1m
+    input_series:
+      - series: 'kap_sidecar_lost_steps_total{namespace="shop", agent="billing", pod="billing-0"}'
+        values: '0x20 40x40'
+      - series: 'kap_sidecar_lost_steps_total{namespace="shop", agent="support", pod="support-0"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: ALERTS{alertname="KapStepsLost", alertstate="firing"}
+        eval_time: 15m
+        exp_samples: []
+      - expr: ALERTS{alertname="KapStepsLost", alertstate="firing"}
+        eval_time: 25m
+        exp_samples:
+          - labels: ALERTS{alertname="KapStepsLost", alertstate="firing", namespace="shop", agent="billing", severity="warning"}
+            value: 1
+      - expr: ALERTS{alertname="KapStepsLost", alertstate="firing"}
+        eval_time: 45m
+        exp_samples: []

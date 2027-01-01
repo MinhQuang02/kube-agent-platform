@@ -19,11 +19,7 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
-const (
-	maxAgentCard = 1 << 20
-	// maxReportedID bounds the IDs that other agents report and steps record.
-	maxReportedID = 256
-)
+const maxAgentCard = 1 << 20
 
 // serveAgent governs a request to the A2A server of another agent.
 //
@@ -131,7 +127,7 @@ func (p *Proxy) serveAgentCall(w http.ResponseWriter, r *http.Request, s *config
 	access event.Decision, start time.Time) {
 	step := p.newStep(s, event.KindAgentCall, start)
 	step.Peer, step.Method, step.Stream = x.peer.Ref.String(), x.req.Method, x.req.Stream
-	step.TaskID, step.ContextID = reportedID(x.req.TaskID), reportedID(x.req.ContextID)
+	step.TaskID, step.ContextID = event.BoundID(x.req.TaskID), event.BoundID(x.req.ContextID)
 	ref := p.resolveRun(r.Header, s)
 	step.RunID, x.run, x.step = ref.id, ref.id, step
 	if ref.ephemeral {
@@ -204,10 +200,10 @@ func (p *Proxy) serveAgentCall(w http.ResponseWriter, r *http.Request, s *config
 		return
 	}
 	if out.TaskID != "" {
-		step.TaskID, step.TaskState = reportedID(out.TaskID), reportedID(out.State)
+		step.TaskID, step.TaskState = event.BoundID(out.TaskID), event.BoundID(out.State)
 	}
 	if out.ContextID != "" {
-		step.ContextID = reportedID(out.ContextID)
+		step.ContextID = event.BoundID(out.ContextID)
 	}
 	if len(out.Error) > 0 {
 		step.Error = rpcErrorCode(out.Error)
@@ -225,13 +221,6 @@ func rpcErrorCode(raw json.RawMessage) string {
 	}
 	_ = json.Unmarshal(raw, &e)
 	return fmt.Sprintf("the agent answered with JSON-RPC error %d", e.Code)
-}
-
-func reportedID(id string) string {
-	if len(id) > maxReportedID {
-		return strings.ToValidUTF8(id[:maxReportedID], "")
-	}
-	return id
 }
 
 // errAgentCard reports an agent card that cannot be relayed.
@@ -278,7 +267,7 @@ func (p *Proxy) forwardAgent(w http.ResponseWriter, r *http.Request, x *agentExc
 			peerRun := resp.Header.Get(HeaderRunID)
 			resp.Header.Del(HeaderRunID)
 			if x.step != nil {
-				x.step.StatusCode, x.step.PeerRun = resp.StatusCode, reportedID(peerRun)
+				x.step.StatusCode, x.step.PeerRun = resp.StatusCode, event.BoundID(peerRun)
 			}
 			if resp.StatusCode != http.StatusOK {
 				return nil

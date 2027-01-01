@@ -31,6 +31,24 @@ func scrape(t *testing.T, s *Sidecar) map[string]*dto.MetricFamily {
 	return families
 }
 
+func TestStepBufferMetrics(t *testing.T) {
+	sink := newTestSink(t, httptest.NewTLSServer(http.NotFoundHandler()), ServerSinkOptions{BufferSize: 2})
+	s, err := New(Options{Source: &FileSource{}, Sink: sink, StepBuffer: sink})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range []string{"r1", "r2", "r3"} {
+		sink.Emit(step(run))
+	}
+	f := scrape(t, s)
+	if got := f["kap_sidecar_buffered_steps"].GetMetric()[0].GetGauge().GetValue(); got != 2 {
+		t.Errorf("buffered steps = %v, want 2", got)
+	}
+	if got := f["kap_sidecar_lost_steps_total"].GetMetric()[0].GetCounter().GetValue(); got != 1 {
+		t.Errorf("lost steps = %v, want 1", got)
+	}
+}
+
 func TestMetrics(t *testing.T) {
 	s, err := New(Options{Source: &FileSource{}})
 	if err != nil {

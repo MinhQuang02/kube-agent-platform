@@ -274,7 +274,10 @@ the authenticated channel it uses for configuration. The server sets the
 namespace, agent and pod of every event from the caller's verified identity, so
 a compromised pod cannot report events on behalf of another agent. Sidecars
 buffer events in memory while the server is unreachable and drop the oldest
-when the buffer is full; event delivery never delays the agent's requests.
+when the buffer is full; event delivery never delays the agent's requests. What an
+agent puts into a request cannot keep steps out of the records: text is limited to what
+the database can store, and an event that it still rejects is recorded in a reduced
+form.
 
 The server derives Prometheus metrics from the events, which the platform's
 alerting rules and Grafana dashboards of the fleet, each agent and the

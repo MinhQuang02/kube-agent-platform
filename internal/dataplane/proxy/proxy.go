@@ -276,10 +276,10 @@ func podIsRun(s *config.Snapshot) bool {
 // and otherwise to a run of its own.
 func (p *Proxy) resolveRun(h http.Header, s *config.Snapshot) runRef {
 	if id := h.Get(HeaderRunID); id != "" {
-		return runRef{id: id, named: true}
+		return runRef{id: event.BoundID(id), named: true}
 	}
 	if id := baggageValue(h.Values("Baggage"), BaggageRunID); id != "" {
-		return runRef{id: id, named: true}
+		return runRef{id: event.BoundID(id), named: true}
 	}
 	if p.activeRun != nil {
 		if id := p.activeRun(); id != "" {

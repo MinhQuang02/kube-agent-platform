@@ -187,6 +187,31 @@ func TestInboundExplicitRun(t *testing.T) {
 	}
 }
 
+// A run has the same ID for the agent, in the limits and in the records.
+func TestLongRunIDsAreShortened(t *testing.T) {
+	llm := fakeLLM(t)
+	p, rec := newTestProxy(t, testBundle(llm.URL, "http://mcp.invalid"))
+	seen := make(chan http.Header, 1)
+	target, _ := url.Parse(agentServer(t, p, seen).URL)
+	long := strings.Repeat("x", 5000)
+	serve(p.Inbound(target), http.MethodPost, "/", "", http.Header{HeaderRunID: {long}})
+	id := (<-seen).Get(HeaderRunID)
+	if id != event.BoundID(long) || len(id) > 256 {
+		t.Errorf("run ID = %q", id)
+	}
+	if s := rec.last(t); s.RunID != id {
+		t.Errorf("the call is recorded in run %q, want %q", s.RunID, id)
+	}
+	// The agent may pass on the ID that it received, or the original one.
+	for _, sent := range []string{id, long} {
+		serve(p.Handler(), http.MethodPost, "/llm/openai/chat/completions", `{"model":"gpt-5-mini","messages":[]}`,
+			http.Header{"Content-Type": {"application/json"}, HeaderRunID: {sent}})
+		if s := rec.last(t); s.RunID != id {
+			t.Errorf("a call with the run ID %.10q is recorded in run %q, want %q", sent, s.RunID, id)
+		}
+	}
+}
+
 // The limits of a task apply to its whole pod: neither an idle period nor runs
 // that the agent names itself grant another allowance.
 func TestTaskLimitsCoverThePod(t *testing.T) {

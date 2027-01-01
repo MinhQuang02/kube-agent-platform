@@ -72,6 +72,15 @@ spec:
             description: >-
               The pods work on as many runs as spec.concurrency allows and have rejected requests for ten minutes.
               Raise the agent's replicas, or the runs per pod if the agent passes the run on to its calls.
+        - alert: KapStepsLost
+          expr: sum by (namespace, agent) (increase(kap_sidecar_lost_steps_total[10m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "Steps of agent {{ $labels.namespace }}/{{ $labels.agent }} are missing from the records"
+            description: >-
+              {{ $value | humanize }} steps were not recorded: the buffer of a sidecar was full, usually because the
+              server could not be reached for a long time, or the server rejected the steps.
         - alert: KapBudgetNearlyExhausted
           expr: |
             max by (namespace, budget, subject, dimension) (kap_budget_usage)

@@ -54,12 +54,14 @@ included in `kap_step_duration_seconds`.
 ## Sidecar metrics
 
 Each sidecar reports on its own pod. The PodMonitor of the platform adds the `namespace`,
-`pod` and `agent` labels. Except for the version, the metrics exist for Service agents
-only; see [runs per pod](../concepts.md#runs-per-pod).
+`pod` and `agent` labels. The metrics of runs and requests exist for Service agents only;
+see [runs per pod](../concepts.md#runs-per-pod).
 
 | Metric | Type | Labels | Description |
 |---|---|---|---|
 | `kap_sidecar_build_info` | Gauge | `version` | Always 1. Shows pods that still run the sidecar of an earlier version after an upgrade. |
+| `kap_sidecar_buffered_steps` | Gauge | | Steps that wait for their delivery to the server. |
+| `kap_sidecar_lost_steps_total` | Counter | | Steps that are missing from the records, because the buffer was full or the server rejected them. |
 | `kap_sidecar_runs_in_progress` | Gauge | | Runs that the pod works on. |
 | `kap_sidecar_max_runs` | Gauge | | Runs that the pod may work on at a time. Absent without `spec.concurrency`. |
 | `kap_sidecar_waiting_requests` | Gauge | | Requests that wait for the pod to finish a run. |
@@ -230,6 +232,7 @@ kubectl apply -k config/prometheus
 | `KapAgentModelLatencyHigh` | The 95th percentile model call duration exceeds one minute for 15 minutes. |
 | `KapAgentRunLimitsExceeded` | More than five requests of an agent are denied by run limits within 15 minutes. |
 | `KapAgentAtCapacity` | The pods of an agent have rejected requests for ten minutes because they work on as many runs as they may. |
+| `KapStepsLost` | Steps of an agent could not be recorded within the last ten minutes. |
 | `KapBudgetNearlyExhausted` | A budget's usage exceeds 90% of its limit in the current period. |
 | `KapSidecarBypassDetected` | A sidecar reported traffic around it within the last ten minutes. |
 | `KapAgentAnomaly` | An anomaly of an agent was detected within the last 15 minutes. |

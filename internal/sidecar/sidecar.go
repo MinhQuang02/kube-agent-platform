@@ -57,6 +57,12 @@ type Options struct {
 	Logger *slog.Logger
 	// Sink receives step events. Defaults to logging them.
 	Sink event.Sink
+	// StepBuffer describes the steps that wait for their delivery to the server, if
+	// Sink sends them there.
+	StepBuffer interface {
+		Buffered() int
+		Dropped() uint64
+	}
 	// Budgets enforces AgentBudgets with leases from the server. Without it,
 	// model calls of agents with enforced budgets are denied.
 	Budgets *budget.Manager

@@ -10,7 +10,7 @@ commands assume the platform runs in `kap-system`.
 | Component | Replicas | While it is unavailable |
 |---|---|---|
 | Controller | 1 by default; replicas elect a leader and all serve the webhooks | Governed pods are not created, because injection and validation fail closed. Running agents are unaffected. Agents, tasks and quarantines are not reconciled. |
-| Server | 2 by default, with a PodDisruptionBudget | Running sidecars keep enforcing their last configuration and buffer up to 10,000 step events each. New governed pods do not become ready, because their sidecar waits for a first configuration. Enforced budgets block model calls once the sidecars' leases run out. Configuration changes, run stops and quarantine lockdowns of the data plane are not delivered. |
+| Server | 2 by default, with a PodDisruptionBudget | Running sidecars keep enforcing their last configuration and buffer up to 10,000 step events, or 32 MiB, each. New governed pods do not become ready, because their sidecar waits for a first configuration. Enforced budgets block model calls once the sidecars' leases run out. Configuration changes, run stops and quarantine lockdowns of the data plane are not delivered. |
 | PostgreSQL | external | The server keeps distributing configurations. Runs and steps are not recorded; sidecars retry and buffer events. Enforced budgets block model calls once leases run out. The records API and the console's run pages fail. |
 | Console | 1 | Only the console is affected. |
 | Node agent | 1 per node | Runtime events of the node are not recorded. |
@@ -87,6 +87,17 @@ No server instance is scraped successfully. See the failure modes above.
    named by `server.database.existingSecret`.
 3. Server pods stay in `ContainerCreating` until the controller issues the
    `kap-tls` Secret; check the controller.
+
+### KapStepsLost
+
+Steps of an agent are missing from its runs and its audit chain. The agent was still
+governed, and its sidecar logged every step.
+
+1. Check that the server and its database are available and were so in the last minutes.
+   A sidecar buffers 10,000 steps, or 32 MiB, and then drops the oldest. Before that, it
+   stops to buffer the payloads that `payloadCapture: Full` records.
+2. `kubectl -n NAMESPACE logs POD -c kap-sidecar` contains the steps, and the reason if the
+   server rejected some.
 
 ### KapBudgetNearlyExhausted
 

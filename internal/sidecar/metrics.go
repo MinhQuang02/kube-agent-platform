@@ -17,6 +17,11 @@ import (
 func (s *Sidecar) writeMetrics(w io.Writer) {
 	metric(w, "kap_sidecar_build_info", "gauge", "Version of the sidecar.",
 		sample{labels: "{version=" + strconv.Quote(version.Version) + "}", value: 1})
+	if b := s.opts.StepBuffer; b != nil {
+		metric(w, "kap_sidecar_buffered_steps", "gauge", "Steps that wait for their delivery to the server.", sample{value: float64(b.Buffered())})
+		metric(w, "kap_sidecar_lost_steps_total", "counter", "Steps that are missing from the records: the buffer was full, or the server rejected them.",
+			sample{value: float64(b.Dropped())})
+	}
 	snap := s.proxy.Config()
 	if snap == nil || snap.Agent.Mode != kapv1alpha1.AgentModeService {
 		return

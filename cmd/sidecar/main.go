@@ -113,6 +113,7 @@ func run() error {
 				return err
 			}
 			o.Sink = event.Sinks{event.LogSink{Logger: log}, sink}
+			o.StepBuffer = sink
 		}
 		if reporter, err = sidecar.NewViolationReporter(serverURL, ca, tokenFile, log); err != nil {
 			return err
