@@ -35,6 +35,8 @@ func Snapshot(spec *kapv1alpha1.AgentSpec) kapv1alpha1.AgentRevisionSpec {
 		Agents:   s.Agents,
 		Egress:   s.Egress,
 		Limits:   s.Limits,
+
+		Concurrency: s.Concurrency,
 	}
 }
 
@@ -82,6 +84,7 @@ func Apply(agent *kapv1alpha1.Agent, rev *kapv1alpha1.AgentRevision) *kapv1alpha
 	out.Spec.Agents = s.Agents
 	out.Spec.Egress = s.Egress
 	out.Spec.Limits = s.Limits
+	out.Spec.Concurrency = s.Concurrency
 	return out
 }
 

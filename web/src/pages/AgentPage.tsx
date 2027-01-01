@@ -316,6 +316,11 @@ function Overview({ summary, agent }: { summary: AgentSummary; agent: Agent | un
             <Field label="Duration">{limits?.maxDuration ?? "-"}</Field>
             <Field label="Delegation depth">{limits?.maxDelegationDepth ?? "-"}</Field>
             <Field label="Identical tool calls">{limits?.loopDetection?.maxIdenticalToolCalls ?? "-"}</Field>
+            {spec?.mode === "Service" && (
+              <Field label="Runs per pod">
+                {spec.concurrency ? `${spec.concurrency.maxRunsPerPod}, further requests wait up to ${spec.concurrency.maxWait ?? "30s"}` : "-"}
+              </Field>
+            )}
           </dl>
         </Card>
         <Card>

@@ -167,6 +167,8 @@ type Snapshot struct {
 	// A2A describes how other agents may call the agent. It is nil if they may
 	// not.
 	A2A *kapv1alpha1.A2ASpec
+	// Concurrency bounds the runs that the pod works on at a time, or is nil.
+	Concurrency *kapv1alpha1.ConcurrencySpec
 	// Users describes how the agent's users are authenticated. It is nil if they
 	// are not.
 	Users          *Users
@@ -202,6 +204,7 @@ func Build(compiler *policy.Compiler, b *Bundle) (*Snapshot, error) {
 		ToolServers:    map[string]*ToolServer{},
 		Peers:          map[string]*Peer{},
 		A2A:            agent.Spec.A2A,
+		Concurrency:    agent.Spec.Concurrency,
 		PayloadCapture: kapv1alpha1.PayloadCaptureMetadata,
 		Suspended:      agent.Spec.Suspend,
 		Quarantined:    agent.Spec.Quarantine != nil,

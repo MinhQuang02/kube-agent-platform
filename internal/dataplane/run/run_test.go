@@ -3,6 +3,7 @@ package run
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -350,6 +351,70 @@ func TestRootRunBoundsAllRuns(t *testing.T) {
 	if err := tr.AdmitModelCall(tr.Run("j")); err != nil {
 		t.Error(err)
 	}
+}
+
+func TestServedRunBoundsAllRuns(t *testing.T) {
+	serving := ""
+	tr, _ := newTracker(Limits{MaxSteps: 2, MaxTokens: 100})
+	tr.SetServing(func() string { return serving })
+	for _, id := range []string{"a", "b", "c"} {
+		if err := tr.AdmitModelCall(tr.Run(id)); err != nil {
+			t.Fatalf("a run outside of requests: %v", err)
+		}
+	}
+
+	serving = "served"
+	late := tr.Run("late")
+	if err := tr.AdmitModelCall(late); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.AdmitModelCall(tr.Run("served")); err != nil {
+		t.Fatal(err)
+	}
+	wantLimit(t, tr.AdmitModelCall(tr.Run("d")), LimitSteps)
+	if s := tr.Snapshot(tr.Run("d")); s.Steps != 2 {
+		t.Errorf("Snapshot() = %+v, want the totals of the served run", s)
+	}
+
+	// Usage counts toward the run during which the call was admitted.
+	served := tr.Run("served")
+	serving = "next"
+	tr.RecordUsage(late, 100, 0)
+	if u := tr.Usage(served); u.Tokens != 100 {
+		t.Errorf("usage of the served run = %+v", u)
+	}
+	if u := tr.Usage(tr.Run("next")); u.Tokens != 0 || u.Steps != 0 {
+		t.Errorf("usage of the next run = %+v", u)
+	}
+
+	tr.Stop("next", "test")
+	if tr.StopReason(tr.Run("e")) == "" {
+		t.Error("requests continue after the served run was stopped")
+	}
+	// The pod's own run takes precedence.
+	tr.SetRoot("pod")
+	if err := tr.AdmitModelCall(tr.Run("e")); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestServedRunChangesDuringAdmission admits requests of two runs while each
+// becomes the run that the other is part of.
+func TestServedRunChangesDuringAdmission(t *testing.T) {
+	var turn atomic.Int64
+	tr, _ := newTracker(Limits{})
+	tr.SetServing(func() string { return []string{"a", "b"}[turn.Add(1)%2] })
+	var wg sync.WaitGroup
+	for _, id := range []string{"a", "b", "a", "b"} {
+		wg.Go(func() {
+			for range 2000 {
+				if err := tr.AdmitModelCall(tr.Run(id)); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestRestartRoot(t *testing.T) {

@@ -283,6 +283,8 @@ of the `kap-identity-jwks` ConfigMap; publish it again after each rotation.
 | The agent's answers come from another model than it requests | A budget's [model fallback](../concepts.md#model-fallback) is active; `kubectl kap runs show` names the budget. |
 | An egress connection is refused | The host is not in `spec.egress.allowedHosts`, or a guardrail denies it. |
 | Every model or tool call is a run of its own | Requests reach the agent without passing the sidecar's inbound listener, for example through `kubectl port-forward`. |
+| Model calls of overlapping requests are runs of their own | The agent does not pass the run on. Propagate `X-Kap-Run-Id` or `baggage`, or limit the [runs per pod](../concepts.md#runs-per-pod) to one. |
+| Requests to an agent fail with `503` and the error code `kap_busy` | Its pods work on as many runs as `spec.concurrency` allows. Raise `replicas` or `maxWait`, or let clients retry. |
 | A task stays `Pending` with the reason `SandboxClaimed` | No sandbox is bound to it yet, or its pod does not start: `kubectl -n NAMESPACE describe sandboxclaim TASK`. |
 | A task in a warm pool ends without doing anything | The agent reads `KAP_TASK_INPUT`, which is not set in sandboxes. It must read its task from `KAP_TASK_URL`. |
 | A run stays `Running` | Runs named by the caller end after `--run-idle-timeout` (15 minutes) without requests. |

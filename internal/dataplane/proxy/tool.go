@@ -416,6 +416,8 @@ const (
 	codeLimitExceeded = "kap_run_limit_exceeded"
 	codeBadRequest    = "kap_bad_request"
 	codeUpstream      = "kap_upstream_error"
+	// codeBusy reports that the pod works on as many runs as it may.
+	codeBusy = "kap_busy"
 	// codeIdentityUnavailable reports that an identity could not be verified, or
 	// that no token could be obtained for a server that requires one.
 	codeIdentityUnavailable = "kap_identity_unavailable"

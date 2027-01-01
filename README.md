@@ -77,6 +77,7 @@ flowchart LR
 | Capability grants for models, tools and egress hosts, and CEL guardrail policies, enforced by an injected sidecar | Available |
 | Keyless model access with token and cost accounting (OpenAI and Anthropic APIs) | Available |
 | Per-run limits on steps, tool calls, tokens, cost and duration, and loop detection | Available |
+| Limit on the runs that a pod works on at a time, which attributes every action of an agent to one run without changes to the agent | Available |
 | Run kill switch for individual runs | Available |
 | Progressive delivery: each change of an agent is a revision that takes over in steps, next to the stable one and with its own grants; gates on failures, denials, cost, duration and evaluation scores of its runs reject it if it is worse | Available |
 | Human approval of sensitive tool calls: `RequireApproval` rules hold calls until a reviewer decides them from `kubectl`, the console or a webhook notification | Available |
