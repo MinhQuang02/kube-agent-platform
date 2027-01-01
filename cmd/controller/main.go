@@ -20,6 +20,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
@@ -66,6 +67,7 @@ type options struct {
 	sidecarLogLevel  string
 	certSyncInterval time.Duration
 	ruleLabels       string
+	concurrency      int
 }
 
 func main() {
@@ -98,6 +100,8 @@ func main() {
 	flag.DurationVar(&o.certSyncInterval, "certificate-sync-interval", time.Hour, "How often certificates are checked and distributed.")
 	flag.StringVar(&o.ruleLabels, "prometheus-rule-labels", "",
 		"Comma-separated key=value labels added to the PrometheusRules generated for SLOs, to match the rule selector of Prometheus.")
+	flag.IntVar(&o.concurrency, "max-concurrent-reconciles", 10,
+		"How many resources of each kind are reconciled at the same time.")
 	zapOpts := zap.Options{}
 	zapOpts.BindFlags(flag.CommandLine)
 	flag.Parse()
@@ -112,6 +116,9 @@ func main() {
 }
 
 func run(o options) error {
+	if o.concurrency < 1 {
+		return fmt.Errorf("--max-concurrent-reconciles must be at least 1, not %d", o.concurrency)
+	}
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kapv1alpha1.AddToScheme(scheme))
@@ -138,6 +145,7 @@ func run(o options) error {
 		HealthProbeBindAddress: o.probeAddr,
 		LeaderElection:         o.enableLeaderElection,
 		LeaderElectionID:       "controller.kap.dev",
+		Controller:             config.Controller{MaxConcurrentReconciles: o.concurrency},
 		WebhookServer: ctrlwebhook.NewServer(ctrlwebhook.Options{
 			Port:    o.webhookPort,
 			CertDir: o.webhookCertDir,
