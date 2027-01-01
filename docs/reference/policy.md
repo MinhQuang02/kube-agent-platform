@@ -219,7 +219,7 @@ A notification is a JSON object:
   "type": "ApprovalRequested",
   "time": "2026-12-26T09:14:05Z",
   "text": "Tool call deploy/rollout of agent release-bot in namespace shop of run 7d2e requires approval 3f9c2a7b1e0d4c5a: Production deployments need the approval of a release manager. It expires at 2026-12-26T10:14:05Z. Decide with kubectl kap approve 3f9c2a7b1e0d4c5a -n shop, or kubectl kap deny 3f9c2a7b1e0d4c5a -n shop.",
-  "approval": { "apiVersion": "records.kap.dev/v1alpha1", "kind": "Approval", "...": "..." }
+  "approval": { "apiVersion": "records.kap.dev/v1beta1", "kind": "Approval", "...": "..." }
 }
 ```
 

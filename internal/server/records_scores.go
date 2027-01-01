@@ -20,7 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/controller"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
@@ -56,7 +56,7 @@ func (s *Scores) RegisterMetrics(reg prometheus.Registerer) {
 }
 
 func (a *RecordsAPI) registerScores(mux *http.ServeMux) {
-	mux.HandleFunc("POST "+RecordsPrefix+"/namespaces/{namespace}/runs/{run}/"+subresourceScores, a.scoreRun)
+	handleRecords(mux, "POST", "/namespaces/{namespace}/runs/{run}/"+subresourceScores, a.scoreRun)
 }
 
 func (a *RecordsAPI) scoreRun(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +67,7 @@ func (a *RecordsAPI) scoreRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		recordsv1alpha1.RunScore
+		recordsv1beta1.RunScore
 		// Value distinguishes a missing value from the worst score.
 		Value *float64 `json:"value"`
 	}
@@ -104,7 +104,7 @@ func (a *RecordsAPI) scoreRun(w http.ResponseWriter, r *http.Request) {
 	}
 	if self {
 		writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden,
-			fmt.Sprintf("runs.%s %q is forbidden: the agent's service account cannot score its own runs", recordsv1alpha1.GroupVersion.Group, id))
+			fmt.Sprintf("runs.%s %q is forbidden: the agent's service account cannot score its own runs", recordsv1beta1.GroupVersion.Group, id))
 		return
 	}
 	scored, err := a.Scores.Store.ScoreRun(ctx, ns, run.Agent, id, body.Name,
@@ -118,8 +118,8 @@ func (a *RecordsAPI) scoreRun(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, s := range toScores(scored.Scores) {
 		if s.Name == body.Name {
-			s.TypeMeta = metav1.TypeMeta{Kind: "RunScore", APIVersion: recordsv1alpha1.GroupVersion.String()}
-			writeJSON(w, http.StatusCreated, s)
+			s.TypeMeta = metav1.TypeMeta{Kind: "RunScore", APIVersion: recordsv1beta1.GroupVersion.String()}
+			writeRecord(w, r, http.StatusCreated, s)
 			return
 		}
 	}
@@ -128,7 +128,7 @@ func (a *RecordsAPI) scoreRun(w http.ResponseWriter, r *http.Request) {
 func (a *RecordsAPI) scoreFailed(w http.ResponseWriter, ns, id string, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound, fmt.Sprintf("runs.%s %q not found", recordsv1alpha1.GroupVersion.Group, id))
+		writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound, fmt.Sprintf("runs.%s %q not found", recordsv1beta1.GroupVersion.Group, id))
 	case errors.Is(err, store.ErrTooManyScores):
 		writeStatus(w, http.StatusUnprocessableEntity, metav1.StatusReasonInvalid, fmt.Sprintf("a run has at most %d scores", store.MaxRunScores))
 	default:
@@ -159,14 +159,14 @@ func (a *RecordsAPI) runsAs(ctx context.Context, namespace, name, user string) (
 }
 
 // toScores returns the scores of a run by name.
-func toScores(scores map[string]store.Score) []recordsv1alpha1.RunScore {
+func toScores(scores map[string]store.Score) []recordsv1beta1.RunScore {
 	if len(scores) == 0 {
 		return nil
 	}
-	out := make([]recordsv1alpha1.RunScore, 0, len(scores))
+	out := make([]recordsv1beta1.RunScore, 0, len(scores))
 	for _, name := range slices.Sorted(maps.Keys(scores)) {
 		s := scores[name]
-		out = append(out, recordsv1alpha1.RunScore{Name: name, Value: s.Value, Comment: s.Comment, Scorer: s.Scorer, Time: s.Time})
+		out = append(out, recordsv1beta1.RunScore{Name: name, Value: s.Value, Comment: s.Comment, Scorer: s.Scorer, Time: s.Time})
 	}
 	return out
 }

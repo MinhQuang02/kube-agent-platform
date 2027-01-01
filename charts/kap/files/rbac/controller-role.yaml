@@ -52,6 +52,7 @@ rules:
   - apiregistration.k8s.io
   resourceNames:
   - v1alpha1.records.kap.dev
+  - v1beta1.records.kap.dev
   resources:
   - apiservices
   verbs:

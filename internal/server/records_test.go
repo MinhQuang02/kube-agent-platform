@@ -15,7 +15,7 @@ import (
 	authorizationv1 "k8s.io/api/authorization/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
@@ -36,8 +36,18 @@ func (fakeUsers) Authenticate(r *http.Request) (*User, error) {
 // and name, in the records.kap.dev API group.
 type rbac struct {
 	allowed map[string]bool
-	reviews []authorizationv1.SubjectAccessReviewSpec
-	err     error
+	// apiVersion is the version of the requests; the preferred one if empty.
+	apiVersion string
+	reviews    []authorizationv1.SubjectAccessReviewSpec
+	err        error
+}
+
+// version returns the API version that requests must be authorized for.
+func (a *rbac) version() string {
+	if a.apiVersion != "" {
+		return a.apiVersion
+	}
+	return recordsv1beta1.GroupVersion.Version
 }
 
 func (a *rbac) Create(_ context.Context, r *authorizationv1.SubjectAccessReview, _ metav1.CreateOptions) (*authorizationv1.SubjectAccessReview, error) {
@@ -50,7 +60,7 @@ func (a *rbac) Create(_ context.Context, r *authorizationv1.SubjectAccessReview,
 	if ra.Subresource != "" {
 		resource += "/" + ra.Subresource
 	}
-	r.Status.Allowed = ra.Group == "records.kap.dev" && ra.Version == "v1alpha1" &&
+	r.Status.Allowed = ra.Group == "records.kap.dev" && ra.Version == a.version() &&
 		a.allowed[r.Spec.User+" "+ra.Verb+" "+resource+" "+ra.Namespace+"/"+ra.Name]
 	return r, nil
 }
@@ -165,18 +175,18 @@ func decode[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 	return v
 }
 
-const p = "/apis/records.kap.dev/v1alpha1"
+const p = "/apis/records.kap.dev/v1beta1"
 
 func TestRecordsDiscovery(t *testing.T) {
 	mux, _, _, _ := newRecordsAPI(t)
 	// Discovery needs no authentication, like the Kubernetes API server's.
 	list := decode[metav1.APIResourceList](t, apiGet(mux, "", p))
-	if list.GroupVersion != "records.kap.dev/v1alpha1" || len(list.APIResources) != 11 || list.APIResources[0].Name != "runs" ||
+	if list.GroupVersion != "records.kap.dev/v1beta1" || len(list.APIResources) != 11 || list.APIResources[0].Name != "runs" ||
 		list.APIResources[4].Name != "agentsummaries" {
 		t.Errorf("resources = %+v", list)
 	}
 	group := decode[metav1.APIGroup](t, apiGet(mux, "", "/apis/records.kap.dev"))
-	if group.PreferredVersion.GroupVersion != "records.kap.dev/v1alpha1" {
+	if group.PreferredVersion.GroupVersion != "records.kap.dev/v1beta1" {
 		t.Errorf("group = %+v", group)
 	}
 	if w := apiGet(mux, "alice", p+"/unknown"); w.Code != http.StatusNotFound || decode[metav1.Status](t, w).Reason != metav1.StatusReasonNotFound {
@@ -196,12 +206,12 @@ func TestRecordsListRuns(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)
 	}
-	list := decode[recordsv1alpha1.RunList](t, w)
+	list := decode[recordsv1beta1.RunList](t, w)
 	if list.Kind != "RunList" || list.Continue != "next-page" || len(list.Items) != 1 {
 		t.Fatalf("list = %+v", list)
 	}
 	run := list.Items[0]
-	if run.Name != "run-1" || run.Namespace != "team-a" || run.Labels[recordsv1alpha1.AgentLabel] != "triage" ||
+	if run.Name != "run-1" || run.Namespace != "team-a" || run.Labels[recordsv1beta1.AgentLabel] != "triage" ||
 		run.Summary.CostMicros != 1500 || run.Steps != nil || !run.CreationTimestamp.Equal(&metav1.Time{Time: now.Add(-time.Hour)}) {
 		t.Errorf("run = %+v", run)
 	}
@@ -226,7 +236,7 @@ func TestRecordsListRuns(t *testing.T) {
 	if w := apiGet(mux, "alice", p+"/namespaces/team-a/agents/triage/runs"); w.Code != http.StatusOK || runs.query.Agent != "triage" {
 		t.Errorf("agent runs: %d %+v", w.Code, runs.query)
 	}
-	if w := apiGet(mux, "alice", p+"/namespaces/team-a/agents/triage/runs?labelSelector=kap.dev/agent%3Dbilling"); len(decode[recordsv1alpha1.RunList](t, w).Items) != 0 {
+	if w := apiGet(mux, "alice", p+"/namespaces/team-a/agents/triage/runs?labelSelector=kap.dev/agent%3Dbilling"); len(decode[recordsv1beta1.RunList](t, w).Items) != 0 {
 		t.Errorf("conflicting selector: %s", w.Body)
 	}
 }
@@ -261,7 +271,7 @@ func TestRecordsTable(t *testing.T) {
 func TestRecordsGetRun(t *testing.T) {
 	mux, access, _, _ := newRecordsAPI(t)
 	w := apiGet(mux, "alice", p+"/namespaces/team-a/agents/triage/runs/run-1")
-	run := decode[recordsv1alpha1.Run](t, w)
+	run := decode[recordsv1beta1.Run](t, w)
 	if w.Code != http.StatusOK || run.Kind != "Run" || len(run.Steps) != 2 {
 		t.Fatalf("run = %d %+v", w.Code, run)
 	}
@@ -271,7 +281,7 @@ func TestRecordsGetRun(t *testing.T) {
 
 	// By run ID, authorized on the run, without steps.
 	w = apiGet(mux, "alice", p+"/namespaces/team-a/runs/run-1")
-	if run := decode[recordsv1alpha1.Run](t, w); w.Code != http.StatusOK || run.Agent != "triage" || run.Steps != nil {
+	if run := decode[recordsv1beta1.Run](t, w); w.Code != http.StatusOK || run.Agent != "triage" || run.Steps != nil {
 		t.Errorf("run by ID = %d %+v", w.Code, run)
 	}
 
@@ -345,12 +355,12 @@ func TestRecordsFailures(t *testing.T) {
 func TestRecordsAuditChain(t *testing.T) {
 	mux, _, _, fa := newRecordsAPI(t)
 	w := apiGet(mux, "alice", p+"/namespaces/team-a/agents/triage/audit?limit=2")
-	chain := decode[recordsv1alpha1.AuditChain](t, w)
+	chain := decode[recordsv1beta1.AuditChain](t, w)
 	if w.Code != http.StatusOK || chain.Kind != "AuditChain" || chain.Name != "triage" || len(chain.Records) != 2 ||
 		chain.Next != 3 || len(chain.Checkpoints) != 1 || chain.RetainedSince.IsZero() || fa.limit != 3 {
 		t.Fatalf("first page = %d %+v", w.Code, chain)
 	}
-	chain = decode[recordsv1alpha1.AuditChain](t, apiGet(mux, "alice", p+"/namespaces/team-a/agents/triage/audit?from=3&limit=2"))
+	chain = decode[recordsv1beta1.AuditChain](t, apiGet(mux, "alice", p+"/namespaces/team-a/agents/triage/audit?from=3&limit=2"))
 	if len(chain.Records) != 1 || chain.Next != 0 || chain.Checkpoints != nil {
 		t.Fatalf("last page = %+v", chain)
 	}
@@ -369,7 +379,7 @@ func TestRecordsSelectRunsByOrigin(t *testing.T) {
 	if w.Code != http.StatusOK || runs.query.Root != root || runs.query.Parent != (event.RunRef{}) {
 		t.Fatalf("status = %d, query = %+v", w.Code, runs.query)
 	}
-	if run := decode[recordsv1alpha1.RunList](t, w).Items[0]; run.Origin == nil || run.Origin.Root != root || run.Origin.Depth != 2 {
+	if run := decode[recordsv1beta1.RunList](t, w).Items[0]; run.Origin == nil || run.Origin.Root != root || run.Origin.Depth != 2 {
 		t.Errorf("origin = %+v", run.Origin)
 	}
 	w = apiGet(mux, "alice", p+"/runs?fieldSelector=origin.parent.agent%3Dplanner", "Accept", "application/json;as=Table;v=v1;g=meta.k8s.io")
@@ -390,7 +400,7 @@ func TestRecordsSelectRunsByRevision(t *testing.T) {
 	if w.Code != http.StatusOK || runs.query.Revision != "triage-2" {
 		t.Fatalf("status = %d, query = %+v", w.Code, runs.query)
 	}
-	if run := decode[recordsv1alpha1.RunList](t, w).Items[0]; run.Revision != "triage-2" || run.Summary.Errors != 3 || run.Summary.ToolErrors != 1 {
+	if run := decode[recordsv1beta1.RunList](t, w).Items[0]; run.Revision != "triage-2" || run.Summary.Errors != 3 || run.Summary.ToolErrors != 1 {
 		t.Errorf("run = %+v", run)
 	}
 	w = apiGet(mux, "alice", p+"/runs", "Accept", "application/json;as=Table;v=v1;g=meta.k8s.io")
@@ -407,7 +417,7 @@ func TestRecordsSelectRunsByUser(t *testing.T) {
 	if want := (store.UserQuery{Any: "alice@example.com", Issuer: "https://login", Subject: "u-1"}); w.Code != http.StatusOK || runs.query.User != want {
 		t.Fatalf("status = %d, query = %+v", w.Code, runs.query.User)
 	}
-	if run := decode[recordsv1alpha1.RunList](t, w).Items[0]; run.User == nil || *run.User != user {
+	if run := decode[recordsv1beta1.RunList](t, w).Items[0]; run.User == nil || *run.User != user {
 		t.Errorf("user = %+v", run.User)
 	}
 	for name, want := range map[string]string{"alice@example.com": "alice@example.com", "": "u-1"} {

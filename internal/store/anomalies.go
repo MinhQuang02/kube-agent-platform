@@ -12,7 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
@@ -64,15 +64,15 @@ type Anomaly struct {
 	Agent     string
 	Run       string
 	Time      time.Time
-	Type      recordsv1alpha1.AnomalyType
-	Access    *recordsv1alpha1.AnomalousAccess
-	Metric    *recordsv1alpha1.AnomalousMetric
+	Type      recordsv1beta1.AnomalyType
+	Access    *recordsv1beta1.AnomalousAccess
+	Metric    *recordsv1beta1.AnomalousMetric
 }
 
 // anomalyData is the part of an anomaly stored as JSON.
 type anomalyData struct {
-	Access *recordsv1alpha1.AnomalousAccess `json:"access,omitempty"`
-	Metric *recordsv1alpha1.AnomalousMetric `json:"metric,omitempty"`
+	Access *recordsv1beta1.AnomalousAccess `json:"access,omitempty"`
+	Metric *recordsv1beta1.AnomalousMetric `json:"metric,omitempty"`
 }
 
 func (a *Anomaly) subject() string {
@@ -90,7 +90,7 @@ type AnomalyQuery struct {
 	Namespace string
 	Agent     string
 	Run       string
-	Type      recordsv1alpha1.AnomalyType
+	Type      recordsv1beta1.AnomalyType
 	Since     time.Time
 	Limit     int
 	Cursor    string
@@ -145,7 +145,7 @@ func detectNewAccess(ctx context.Context, tx pgx.Tx, inserted *stepRows, now tim
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Anomaly, error) {
-		a := Anomaly{Type: recordsv1alpha1.AnomalyNewAccess, Access: &recordsv1alpha1.AnomalousAccess{}}
+		a := Anomaly{Type: recordsv1beta1.AnomalyNewAccess, Access: &recordsv1beta1.AnomalousAccess{}}
 		err := row.Scan(&a.Namespace, &a.Agent, &a.Run, &a.Time, &a.Access.Kind, &a.Access.Target)
 		return a, err
 	})
@@ -269,8 +269,8 @@ func outliers(runs []endedRun, count int64, p95 []float64, o *AnomalyOptions) []
 			}
 			anomalies = append(anomalies, Anomaly{
 				Namespace: runs[i].namespace, Agent: runs[i].agent, Run: runs[i].id, Time: runs[i].endedAt,
-				Type: recordsv1alpha1.AnomalyRunOutlier,
-				Metric: &recordsv1alpha1.AnomalousMetric{
+				Type: recordsv1beta1.AnomalyRunOutlier,
+				Metric: &recordsv1beta1.AnomalousMetric{
 					Name: m.name, Value: runs[i].values[j], Threshold: threshold,
 					Percentile95: int64(math.Round(p95[j])), Runs: count,
 				},

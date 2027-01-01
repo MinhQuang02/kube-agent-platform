@@ -19,7 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
@@ -88,7 +88,7 @@ func (o *listRunsOptions) run(ctx context.Context) error {
 	}
 	query := url.Values{}
 	if o.agent != "" {
-		query.Set("labelSelector", recordsv1alpha1.AgentLabel+"="+o.agent)
+		query.Set("labelSelector", recordsv1beta1.AgentLabel+"="+o.agent)
 	}
 	var selectors []string
 	if o.user != "" {
@@ -103,15 +103,15 @@ func (o *listRunsOptions) run(ctx context.Context) error {
 	if o.since != "" {
 		query.Set("since", o.since)
 	}
-	all := recordsv1alpha1.RunList{Items: []recordsv1alpha1.Run{}}
-	all.APIVersion, all.Kind = recordsv1alpha1.GroupVersion.String(), "RunList"
+	all := recordsv1beta1.RunList{Items: []recordsv1beta1.Run{}}
+	all.APIVersion, all.Kind = recordsv1beta1.GroupVersion.String(), "RunList"
 	for {
 		pageSize := 500
 		if o.limit > 0 {
 			pageSize = min(pageSize, o.limit-len(all.Items))
 		}
 		query.Set("limit", strconv.Itoa(pageSize))
-		var page recordsv1alpha1.RunList
+		var page recordsv1beta1.RunList
 		if err := s.get(ctx, path, query, &page); err != nil {
 			return err
 		}
@@ -141,13 +141,13 @@ func (o *listRunsOptions) run(ctx context.Context) error {
 	return nil
 }
 
-func printRunTable(out io.Writer, runs []recordsv1alpha1.Run, withNamespace bool, now time.Time) {
+func printRunTable(out io.Writer, runs []recordsv1beta1.Run, withNamespace bool, now time.Time) {
 	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
 	header := "NAME\tAGENT\tSTATUS\tSTEPS\tDENIALS\tTOKENS\tCOST\tDURATION\tAGE"
 	if withNamespace {
 		header = "NAMESPACE\t" + header
 	}
-	withUser := slices.ContainsFunc(runs, func(r recordsv1alpha1.Run) bool { return r.User != nil })
+	withUser := slices.ContainsFunc(runs, func(r recordsv1beta1.Run) bool { return r.User != nil })
 	if withUser {
 		header += "\tUSER"
 	}
@@ -194,7 +194,7 @@ func plural(n int64, noun string) string {
 	return strconv.FormatInt(n, 10) + " " + noun + "s"
 }
 
-func runStatus(r *recordsv1alpha1.Run) (string, time.Time) {
+func runStatus(r *recordsv1beta1.Run) (string, time.Time) {
 	if r.EndedAt != nil {
 		return "Ended", *r.EndedAt
 	}
@@ -211,7 +211,7 @@ func (s *session) resolveAgent(ctx context.Context, runID, agent string) (string
 	if agent != "" {
 		return agent, nil
 	}
-	var run recordsv1alpha1.Run
+	var run recordsv1beta1.Run
 	if err := s.get(ctx, "/namespaces/"+s.namespace+"/runs/"+runID, nil, &run); err != nil {
 		return "", err
 	}
@@ -241,7 +241,7 @@ Reading the steps requires get on agents/runs for the run's agent.`,
 			if agent, err = s.resolveAgent(ctx, args[0], agent); err != nil {
 				return err
 			}
-			var run recordsv1alpha1.Run
+			var run recordsv1beta1.Run
 			if err := s.get(ctx, "/namespaces/"+s.namespace+"/agents/"+agent+"/runs/"+args[0], nil, &run); err != nil {
 				return err
 			}
@@ -261,7 +261,7 @@ Reading the steps requires get on agents/runs for the run's agent.`,
 	return cmd
 }
 
-func printRun(out io.Writer, r *recordsv1alpha1.Run, now time.Time) {
+func printRun(out io.Writer, r *recordsv1beta1.Run, now time.Time) {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	s := r.Summary
 	status, end := runStatus(r)

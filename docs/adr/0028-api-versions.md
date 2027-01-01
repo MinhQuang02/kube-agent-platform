@@ -5,7 +5,7 @@
 
 ## Context
 
-`kap.dev/v1alpha1` carries no commitment: its fields may change without notice. Operators
+`kap.dev/v1alpha1` and `records.kap.dev/v1alpha1` carry no commitment: their fields may change without notice. Operators
 who keep agents, policies and budgets in version control need to know that an upgrade of the
 platform does not invalidate them, and tools that are built on the API need a version to
 rely on.
@@ -30,8 +30,12 @@ a manifest can be changed at any time, in any order, without an effect on the ag
 `v1beta1` only. The generator of the CustomResourceDefinitions adds `v1alpha1` as a copy, so
 the versions cannot drift apart, and a field that is added later appears in both.
 
-**`v1alpha1` is deprecated and served for at least two further minor releases.** The API
-server returns a warning to clients that use it.
+**The server serves the records API in both versions from the same handlers.** They only
+differ in the `apiVersion` of the objects, which the server sets to the version of the
+request. Each version is registered with its own APIService.
+
+**`v1alpha1` is deprecated and served for at least two further minor releases.** Clients
+that use it receive a warning with each response.
 
 **Objects are stored in `v1alpha1` until the next release.** An earlier release can only be
 restored if it serves the version of every stored object, and releases before v0.10 serve

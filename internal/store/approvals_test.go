@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
@@ -35,7 +35,7 @@ func approvalRequest(run, args string) ApprovalRequest {
 	return ApprovalRequest{
 		Namespace: "team-a", Agent: "triage", Run: run, Pod: "triage-0", ServiceAccount: "triage",
 		ToolServer: "payments", Tool: "refund", Arguments: json.RawMessage(args), Timeout: 10 * time.Minute,
-		Rules: []recordsv1alpha1.ApprovalRule{{Policy: "finance", Rule: "large-refunds", Message: "Refunds need approval.",
+		Rules: []recordsv1beta1.ApprovalRule{{Policy: "finance", Rule: "large-refunds", Message: "Refunds need approval.",
 			Reviewers: []kapv1beta1.Reviewer{{Kind: kapv1beta1.ReviewerKindGroup, Name: "finance"}}}},
 	}
 }
@@ -49,7 +49,7 @@ func TestRequestApprovalJoinsTheSameCall(t *testing.T) {
 	if err != nil || !created {
 		t.Fatalf("RequestApproval() = %v, %v, %v", a, created, err)
 	}
-	if a.State != recordsv1alpha1.ApprovalPending || !a.ExpiresAt.Equal(base.Add(10*time.Minute)) || len(a.ID) != 16 {
+	if a.State != recordsv1beta1.ApprovalPending || !a.ExpiresAt.Equal(base.Add(10*time.Minute)) || len(a.ID) != 16 {
 		t.Fatalf("new approval = %+v", a)
 	}
 	var args map[string]any
@@ -93,18 +93,18 @@ func TestApprovalLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if approved.State != recordsv1alpha1.ApprovalApproved || approved.Reviewer != "alice" ||
+	if approved.State != recordsv1beta1.ApprovalApproved || approved.Reviewer != "alice" ||
 		!approved.DecidedAt.Equal(c.Now()) || !approved.ExpiresAt.Equal(c.Now().Add(10*time.Minute)) {
 		t.Fatalf("approved = %+v; want the timeout to restart at the decision", approved)
 	}
 	if again, err := s.DecideApproval(ctx, "team-a", a.ID, false, "bob", ""); !errors.Is(err, ErrApprovalNotPending) ||
-		again.State != recordsv1alpha1.ApprovalApproved {
+		again.State != recordsv1beta1.ApprovalApproved {
 		t.Fatalf("second decision = %+v, %v; want ErrApprovalNotPending", again, err)
 	}
 
 	// A retry of the call before it is used receives the approval.
 	retry, created, err := s.RequestApproval(ctx, approvalRequest("run-1", `{"amount": 250}`))
-	if err != nil || created || retry.ID != a.ID || retry.State != recordsv1alpha1.ApprovalApproved {
+	if err != nil || created || retry.ID != a.ID || retry.State != recordsv1beta1.ApprovalApproved {
 		t.Fatalf("retry = %+v, created %v, %v", retry, created, err)
 	}
 	used, err := s.UseApproval(ctx, "team-a", a.ID)
@@ -136,7 +136,7 @@ func TestDeniedApprovalAnswersRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	retry, created, err := s.RequestApproval(ctx, approvalRequest("run-1", ""))
-	if err != nil || created || retry.State != recordsv1alpha1.ApprovalDenied || retry.Reason != "not this order" {
+	if err != nil || created || retry.State != recordsv1beta1.ApprovalDenied || retry.Reason != "not this order" {
 		t.Fatalf("retry after denial = %+v, created %v, %v", retry, created, err)
 	}
 	// After the original timeout, the call can be requested again.
@@ -169,7 +169,7 @@ func TestApprovalExpiry(t *testing.T) {
 	c.Advance(10 * time.Minute)
 	// Reads report the expiry before it is recorded.
 	got, err := s.GetApproval(ctx, "team-a", a.ID)
-	if err != nil || got.State != recordsv1alpha1.ApprovalExpired || !got.DecidedAt.Equal(a.ExpiresAt) {
+	if err != nil || got.State != recordsv1beta1.ApprovalExpired || !got.DecidedAt.Equal(a.ExpiresAt) {
 		t.Fatalf("GetApproval() after the timeout = %+v, %v", got, err)
 	}
 	if _, err := s.DecideApproval(ctx, "team-a", a.ID, true, "alice", ""); !errors.Is(err, ErrApprovalNotPending) {
@@ -195,7 +195,7 @@ func TestApprovalExpiry(t *testing.T) {
 		t.Fatalf("PendingApprovals() after expiry = %+v, %v", counts, err)
 	}
 	canceled, err := s.GetApproval(ctx, "team-a", other.ID)
-	if err != nil || canceled.State != recordsv1alpha1.ApprovalCanceled || canceled.Reason != "run stopped" {
+	if err != nil || canceled.State != recordsv1beta1.ApprovalCanceled || canceled.Reason != "run stopped" {
 		t.Fatalf("canceled approval = %+v, %v", canceled, err)
 	}
 
@@ -243,14 +243,14 @@ func TestCancelApprovalsOfRuns(t *testing.T) {
 	request(func(r *ApprovalRequest) { r.Tool = "reopen" })
 
 	canceled, err := s.CancelApprovalsOfRuns(ctx, runs, "the run ended")
-	if err != nil || len(canceled) != 1 || canceled[0].ID != ended || canceled[0].State != recordsv1alpha1.ApprovalCanceled ||
+	if err != nil || len(canceled) != 1 || canceled[0].ID != ended || canceled[0].State != recordsv1beta1.ApprovalCanceled ||
 		canceled[0].Reason != "the run ended" || canceled[0].DecidedAt == nil {
 		t.Fatalf("CancelApprovalsOfRuns() = %+v, %v; want only the pending approval of the ended run", canceled, err)
 	}
 	if again, err := s.CancelApprovalsOfRuns(ctx, runs, "the run ended"); err != nil || len(again) != 0 {
 		t.Fatalf("second CancelApprovalsOfRuns() = %+v, %v", again, err)
 	}
-	if a, err := s.GetApproval(ctx, "team-a", approved); err != nil || a.State != recordsv1alpha1.ApprovalApproved {
+	if a, err := s.GetApproval(ctx, "team-a", approved); err != nil || a.State != recordsv1beta1.ApprovalApproved {
 		t.Errorf("decided approval = %+v, %v", a, err)
 	}
 	// A new request of the same call asks again.
@@ -288,17 +288,17 @@ func TestListApprovals(t *testing.T) {
 	if err != nil || len(page.Approvals) != 2 || page.Approvals[1].ID != ids[0] || page.Next != "" {
 		t.Fatalf("second page = %+v, %v", page, err)
 	}
-	pending, err := s.ListApprovals(ctx, ApprovalQuery{Namespace: "team-a", Agent: "triage", State: recordsv1alpha1.ApprovalPending})
+	pending, err := s.ListApprovals(ctx, ApprovalQuery{Namespace: "team-a", Agent: "triage", State: recordsv1beta1.ApprovalPending})
 	if err != nil || len(pending.Approvals) != 2 || pending.Approvals[0].ID != ids[2] || pending.Approvals[1].ID != ids[0] {
 		t.Fatalf("pending approvals of team-a = %+v, %v", pending, err)
 	}
-	denied, err := s.ListApprovals(ctx, ApprovalQuery{State: recordsv1alpha1.ApprovalDenied})
+	denied, err := s.ListApprovals(ctx, ApprovalQuery{State: recordsv1beta1.ApprovalDenied})
 	if err != nil || len(denied.Approvals) != 1 || denied.Approvals[0].ID != ids[1] {
 		t.Fatalf("denied approvals = %+v, %v", denied, err)
 	}
 	c.Advance(time.Hour)
-	expired, err := s.ListApprovals(ctx, ApprovalQuery{State: recordsv1alpha1.ApprovalExpired})
-	if err != nil || len(expired.Approvals) != 3 || expired.Approvals[0].State != recordsv1alpha1.ApprovalExpired {
+	expired, err := s.ListApprovals(ctx, ApprovalQuery{State: recordsv1beta1.ApprovalExpired})
+	if err != nil || len(expired.Approvals) != 3 || expired.Approvals[0].State != recordsv1beta1.ApprovalExpired {
 		t.Fatalf("expired approvals = %+v, %v", expired, err)
 	}
 	if _, err := s.ListApprovals(ctx, ApprovalQuery{Cursor: "invalid"}); !errors.Is(err, ErrInvalidCursor) {

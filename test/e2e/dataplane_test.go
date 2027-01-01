@@ -20,7 +20,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
@@ -348,7 +348,7 @@ func scrapeServerMetrics(t *testing.T, ns string) string {
 
 // recordsAPI is the records API as pods reach it through the Kubernetes API
 // server.
-const recordsAPI = "https://kubernetes.default.svc/apis/records.kap.dev/v1alpha1"
+const recordsAPI = "https://kubernetes.default.svc/apis/records.kap.dev/v1beta1"
 
 // curlAPI is a curl command that authenticates to the Kubernetes API server
 // with the pod's service account token.
@@ -402,7 +402,7 @@ func listRunsWithKubectlClient(t *testing.T, ns, agent, runID string) {
 	if err != nil {
 		t.Fatalf("reading the run: %v", err)
 	}
-	run := &recordsv1alpha1.Run{}
+	run := &recordsv1beta1.Run{}
 	if err := json.Unmarshal(raw, run); err != nil || run.Agent != agent || run.Summary.ModelCalls != 1 {
 		t.Errorf("run = %s, %v", raw, err)
 	}
@@ -412,8 +412,8 @@ func listRunsWithKubectlClient(t *testing.T, ns, agent, runID string) {
 	if err != nil {
 		t.Fatalf("reading the agent summary: %v", err)
 	}
-	summary := &recordsv1alpha1.AgentSummary{}
-	if err := json.Unmarshal(raw, summary); err != nil || summary.Mode != "Task" || summary.State != recordsv1alpha1.StateActive ||
+	summary := &recordsv1beta1.AgentSummary{}
+	if err := json.Unmarshal(raw, summary); err != nil || summary.Mode != "Task" || summary.State != recordsv1beta1.StateActive ||
 		summary.Last24Hours == nil || summary.Last24Hours.ModelCalls != 1 || summary.Last24Hours.RunsEnded != 1 ||
 		summary.LastActivityTime == nil {
 		t.Errorf("agent summary = %s, %v", raw, err)
@@ -427,14 +427,14 @@ func listRunsWithKubectlClient(t *testing.T, ns, agent, runID string) {
 	if err != nil {
 		t.Fatalf("listing access graphs: %v", err)
 	}
-	graphs := &recordsv1alpha1.AgentAccessList{}
+	graphs := &recordsv1beta1.AgentAccessList{}
 	if err := json.Unmarshal(raw, graphs); err != nil || len(graphs.Items) != 1 || graphs.Items[0].Name != agent {
 		t.Fatalf("access graphs = %s, %v", raw, err)
 	}
 	graph := graphs.Items[0]
 	denied := false
 	for _, f := range graph.Findings {
-		denied = denied || (f.Type == recordsv1alpha1.FindingDeniedAccess && f.Target == "example.com")
+		denied = denied || (f.Type == recordsv1beta1.FindingDeniedAccess && f.Target == "example.com")
 	}
 	if len(graph.Models) == 0 || graph.Models[0].Allowed != 1 || !denied {
 		t.Errorf("access graph = %s", raw)
@@ -446,7 +446,7 @@ func listRunsWithKubectlClient(t *testing.T, ns, agent, runID string) {
 	if err != nil {
 		t.Fatalf("listing denied steps: %v", err)
 	}
-	steps := &recordsv1alpha1.StepList{}
+	steps := &recordsv1beta1.StepList{}
 	if err := json.Unmarshal(raw, steps); err != nil || len(steps.Items) == 0 {
 		t.Fatalf("denied steps = %s, %v", raw, err)
 	}
@@ -456,16 +456,29 @@ func listRunsWithKubectlClient(t *testing.T, ns, agent, runID string) {
 		if item.Step.Decision.Allowed {
 			t.Errorf("allowed step among denied steps: %+v", item)
 		}
-		egress = egress || (item.Labels[recordsv1alpha1.AgentLabel] == agent && item.Step.Kind == "Egress" && item.Step.Host == "example.com")
+		egress = egress || (item.Labels[recordsv1beta1.AgentLabel] == agent && item.Step.Kind == "Egress" && item.Step.Host == "example.com")
 	}
 	if !egress {
 		t.Errorf("the denied egress connection is not listed: %s", raw)
 	}
 
-	// The API is registered for discovery, as kubectl api-resources shows.
-	resources, err := clientset.Discovery().ServerResourcesForGroupVersion(recordsv1alpha1.GroupVersion.String())
-	if err != nil || len(resources.APIResources) == 0 || resources.APIResources[0].Name != "runs" {
-		t.Errorf("discovery = %+v, %v", resources, err)
+	// Both versions of the API are registered for discovery, as kubectl api-resources
+	// shows, and serve the same runs.
+	for _, version := range []string{recordsv1beta1.GroupVersion.Version, "v1alpha1"} {
+		gv := recordsv1beta1.GroupVersion.Group + "/" + version
+		resources, err := clientset.Discovery().ServerResourcesForGroupVersion(gv)
+		if err != nil || len(resources.APIResources) == 0 || resources.APIResources[0].Name != "runs" {
+			t.Errorf("discovery of %s = %+v, %v", gv, resources, err)
+		}
+		raw, err := rest.Get().AbsPath("/apis/" + gv + "/namespaces/" + ns + "/runs/" + runID).DoRaw(ctx)
+		if err != nil {
+			t.Errorf("reading the run in %s: %v", gv, err)
+			continue
+		}
+		run := &recordsv1beta1.Run{}
+		if err := json.Unmarshal(raw, run); err != nil || run.APIVersion != gv || run.Name != runID {
+			t.Errorf("run in %s = %s, %v", gv, raw, err)
+		}
 	}
 }
 
@@ -535,7 +548,7 @@ func verifyAuditChain(t *testing.T, ns, agent string) {
 	bindClusterRole(t, ns, "auditor", "admin", true)
 	url := recordsAPI + "/namespaces/" + ns + "/agents/" + agent + "/audit"
 	script := fmt.Sprintf("set -e\n%s -f %q\n", curlAPI, url)
-	var export recordsv1alpha1.AuditChain
+	var export recordsv1beta1.AuditChain
 	runScript(t, ns, "auditor", "a checkpoint to cover the audit chain", script, func(out string) error {
 		export.Records, export.Checkpoints = nil, nil
 		if err := json.Unmarshal([]byte(out), &export); err != nil {
@@ -591,7 +604,7 @@ curl -sS -o /dev/null -w '%%{http_code}\n' -d '{}' "$C/api/session"
 curl -sS -f -D /tmp/headers -o /dev/null -H "$H" -H 'Content-Type: application/json' \
   -d "{\"token\":\"$TOKEN\"}" "$C/api/session"
 COOKIE=$(grep -i '^set-cookie: kap_console_session=' /tmp/headers | sed 's/^[^:]*: //; s/;.*//')
-curl -sS -f -H "$H" -H "Cookie: $COOKIE" "$C/api/k8s/apis/records.kap.dev/v1alpha1/namespaces/%[2]s/agentsummaries" | grep -c '"name":"%[3]s"'
+curl -sS -f -H "$H" -H "Cookie: $COOKIE" "$C/api/k8s/apis/records.kap.dev/v1beta1/namespaces/%[2]s/agentsummaries" | grep -c '"name":"%[3]s"'
 curl -sS -f -H "$H" -H "Cookie: $COOKIE" "$C/api/audit/verify?namespace=%[2]s&agent=%[3]s"
 `, consoleURL, ns, agent)
 	runScript(t, ns, "auditor", "the console to verify the audit chain", script, func(out string) error {

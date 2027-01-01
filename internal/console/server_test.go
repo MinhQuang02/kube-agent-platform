@@ -20,7 +20,7 @@ import (
 	authenticationv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
 )
 
@@ -53,15 +53,15 @@ func (f *fakeAPIServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				Username: "alice", Groups: []string{"team-a", "system:authenticated"},
 			}},
 		})
-	case r.URL.Path == "/apis/records.kap.dev/v1alpha1/namespaces/team-a/agents/triage/audit":
-		page := recordsv1alpha1.AuditChain{ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a"}}
+	case r.URL.Path == "/apis/records.kap.dev/v1beta1/namespaces/team-a/agents/triage/audit":
+		page := recordsv1beta1.AuditChain{ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a"}}
 		if from := r.URL.Query().Get("from"); from == "" {
 			page.Records, page.Checkpoints, page.Next = f.chain[:2], f.cps, 3
 		} else if n, _ := strconv.Atoi(from); n == 3 {
 			page.Records = f.chain[2:]
 		}
 		writeJSON(w, http.StatusOK, page)
-	case r.URL.Path == "/apis/records.kap.dev/v1alpha1/namespaces/team-b/agents/billing/audit":
+	case r.URL.Path == "/apis/records.kap.dev/v1beta1/namespaces/team-b/agents/billing/audit":
 		writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden, `User "alice" cannot get resource "agents/audit"`)
 	default:
 		writeJSON(w, http.StatusOK, map[string]string{"path": r.URL.Path, "query": r.URL.RawQuery, "method": r.Method})
@@ -236,13 +236,13 @@ func TestForwardedRequests(t *testing.T) {
 		{"GET", "/api/v1/namespaces/team-a/pods", "", http.StatusOK},
 		{"GET", "/api/v1/namespaces/team-a/pods/triage-abc", "", http.StatusOK},
 		{"GET", "/api/v1/events", "", http.StatusOK},
-		{"GET", "/apis/records.kap.dev/v1alpha1/namespaces/team-a/agents/triage/runs/run-1", "", http.StatusOK},
+		{"GET", "/apis/records.kap.dev/v1beta1/namespaces/team-a/agents/triage/runs/run-1", "", http.StatusOK},
 		{"GET", "/apis/kap.dev/v1beta1/agentpolicies", "", http.StatusOK},
 		{"PATCH", "/apis/kap.dev/v1beta1/namespaces/team-a/agents/triage", "application/merge-patch+json", http.StatusOK},
 		{"POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", "application/json", http.StatusOK},
-		{"PUT", "/apis/records.kap.dev/v1alpha1/namespaces/team-a/approvals/3f9c2a7b/approval", "application/json", http.StatusOK},
-		{"PUT", "/apis/records.kap.dev/v1alpha1/namespaces/team-a/approvals/3f9c2a7b", "application/json", http.StatusForbidden},
-		{"PUT", "/apis/records.kap.dev/v1alpha1/namespaces/team-a/approvals/3f9c2a7b/approval", "text/plain", http.StatusForbidden},
+		{"PUT", "/apis/records.kap.dev/v1beta1/namespaces/team-a/approvals/3f9c2a7b/approval", "application/json", http.StatusOK},
+		{"PUT", "/apis/records.kap.dev/v1beta1/namespaces/team-a/approvals/3f9c2a7b", "application/json", http.StatusForbidden},
+		{"PUT", "/apis/records.kap.dev/v1beta1/namespaces/team-a/approvals/3f9c2a7b/approval", "text/plain", http.StatusForbidden},
 		{"GET", "/api/v1/namespaces/team-a/secrets", "", http.StatusForbidden},
 		{"GET", "/api/v1/namespaces/team-a/secrets/key", "", http.StatusForbidden},
 		{"GET", "/api/v1/namespaces/team-a/pods/triage-abc/log", "", http.StatusForbidden},

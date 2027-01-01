@@ -10,7 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 	"github.com/MinhQuang02/kube-agent-platform/internal/webhook"
@@ -118,7 +118,7 @@ func testInputs() *Inputs {
 	}
 }
 
-func grantNames(grants []recordsv1alpha1.Grant) string {
+func grantNames(grants []recordsv1beta1.Grant) string {
 	var out []string
 	for _, g := range grants {
 		out = append(out, g.Grant)
@@ -150,7 +150,7 @@ func TestComputeGrants(t *testing.T) {
 	if a.Hosts[0].Allowed != 5 || a.Hosts[1].Allowed != 0 {
 		t.Errorf("hosts = %+v", a.Hosts)
 	}
-	if len(a.Credentials) != 2 || a.Credentials[0] != (recordsv1alpha1.Credential{Secret: "openai-key", Key: "apiKey", Via: "ModelProvider/openai"}) ||
+	if len(a.Credentials) != 2 || a.Credentials[0] != (recordsv1beta1.Credential{Secret: "openai-key", Key: "apiKey", Via: "ModelProvider/openai"}) ||
 		a.Credentials[1].Via != "ToolServer/tickets" {
 		t.Errorf("credentials = %+v", a.Credentials)
 	}
@@ -213,7 +213,7 @@ func TestComputeFindings(t *testing.T) {
 	in := testInputs()
 	in.Agent.CreationTimestamp = metav1.NewTime(now.Add(-time.Hour))
 	for _, f := range Compute(in).Findings {
-		if f.Type == recordsv1alpha1.FindingUnusedGrant {
+		if f.Type == recordsv1beta1.FindingUnusedGrant {
 			t.Errorf("unexpected finding for a new agent: %+v", f)
 		}
 	}

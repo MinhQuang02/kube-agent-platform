@@ -309,7 +309,7 @@ export function useDecideApproval() {
       kubePut<Approval>(
         `${RECORDS}/namespaces/${approval.metadata.namespace}/approvals/${approval.metadata.name}/approval`,
         {
-          apiVersion: "records.kap.dev/v1alpha1",
+          apiVersion: "records.kap.dev/v1beta1",
           kind: "Approval",
           metadata: { name: approval.metadata.name, namespace: approval.metadata.namespace },
           status: { state, reason },

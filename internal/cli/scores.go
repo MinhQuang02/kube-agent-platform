@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 )
 
 func newScoreRunCommand(g *globals) *cobra.Command {
@@ -28,15 +28,15 @@ cannot score the runs of the agent.`,
   kubectl kap runs score run-7f3a9c2e1b4d6a80 accuracy=0 --comment "closed the wrong ticket"`,
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			scores := make([]recordsv1alpha1.RunScore, 0, len(args)-1)
+			scores := make([]recordsv1beta1.RunScore, 0, len(args)-1)
 			for _, arg := range args[1:] {
 				name, text, ok := strings.Cut(arg, "=")
 				value, err := strconv.ParseFloat(text, 64)
 				if !ok || name == "" || err != nil || !(value >= 0 && value <= 1) {
 					return fmt.Errorf("invalid score %q: use NAME=VALUE with a value between 0 and 1", arg)
 				}
-				scores = append(scores, recordsv1alpha1.RunScore{
-					TypeMeta: metav1.TypeMeta{Kind: "RunScore", APIVersion: recordsv1alpha1.GroupVersion.String()},
+				scores = append(scores, recordsv1beta1.RunScore{
+					TypeMeta: metav1.TypeMeta{Kind: "RunScore", APIVersion: recordsv1beta1.GroupVersion.String()},
 					Name:     name, Value: value, Comment: comment,
 				})
 			}
@@ -50,7 +50,7 @@ cannot score the runs of the agent.`,
 					return err
 				}
 				res := s.records.Post().
-					AbsPath("/apis/"+recordsv1alpha1.GroupVersion.String()+"/namespaces/"+s.namespace+"/runs/"+args[0]+"/scores").
+					AbsPath("/apis/"+recordsv1beta1.GroupVersion.String()+"/namespaces/"+s.namespace+"/runs/"+args[0]+"/scores").
 					SetHeader("Content-Type", "application/json").Body(body).Do(cmd.Context())
 				if err := res.Error(); err != nil {
 					return err
@@ -66,7 +66,7 @@ cannot score the runs of the agent.`,
 
 func formatScore(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
-func printScores(w *tabwriter.Writer, scores []recordsv1alpha1.RunScore) {
+func printScores(w *tabwriter.Writer, scores []recordsv1beta1.RunScore) {
 	fmt.Fprintln(w, "SCORE\tVALUE\tSCORER\tCOMMENT")
 	for i := range scores {
 		s := &scores[i]

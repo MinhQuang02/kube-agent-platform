@@ -19,7 +19,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -162,12 +162,12 @@ func recordedSteps(t *testing.T, ns, runID string, n int) []event.Step {
 	rest := clientset.Discovery().RESTClient()
 	var steps []event.Step
 	eventually(t, fmt.Sprintf("%d steps of run %s to be recorded", n, runID), func(ctx context.Context) error {
-		raw, err := rest.Get().AbsPath("/apis/records.kap.dev/v1alpha1/namespaces/"+ns+"/steps").
+		raw, err := rest.Get().AbsPath("/apis/records.kap.dev/v1beta1/namespaces/"+ns+"/steps").
 			Param("fieldSelector", "step.runID="+runID).DoRaw(ctx)
 		if err != nil {
 			return err
 		}
-		list := &recordsv1alpha1.StepList{}
+		list := &recordsv1beta1.StepList{}
 		if err := json.Unmarshal(raw, list); err != nil {
 			return err
 		}

@@ -22,7 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/duration"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
@@ -141,9 +141,9 @@ func (a *RecordsAPI) listSummaries(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	list := recordsv1alpha1.AgentSummaryList{
-		TypeMeta: metav1.TypeMeta{Kind: "AgentSummaryList", APIVersion: recordsv1alpha1.GroupVersion.String()},
-		Items:    []recordsv1alpha1.AgentSummary{},
+	list := recordsv1beta1.AgentSummaryList{
+		TypeMeta: metav1.TypeMeta{Kind: "AgentSummaryList", APIVersion: recordsv1beta1.GroupVersion.String()},
+		Items:    []recordsv1beta1.AgentSummary{},
 	}
 	if len(items) > limit {
 		items = items[:limit]
@@ -157,7 +157,7 @@ func (a *RecordsAPI) listSummaries(w http.ResponseWriter, r *http.Request) {
 		writeTable(w, summaryTable(version, list.Items, list.Continue, a.now()))
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeRecord(w, r, http.StatusOK, list)
 }
 
 func (a *RecordsAPI) getSummary(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +170,7 @@ func (a *RecordsAPI) getSummary(w http.ResponseWriter, r *http.Request) {
 	if err := a.Agents.Get(r.Context(), client.ObjectKey{Namespace: ns, Name: name}, agent); err != nil {
 		if apierrors.IsNotFound(err) {
 			writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound,
-				fmt.Sprintf("%s.%s %q not found", resourceSummaries, recordsv1alpha1.GroupVersion.Group, name))
+				fmt.Sprintf("%s.%s %q not found", resourceSummaries, recordsv1beta1.GroupVersion.Group, name))
 			return
 		}
 		a.log().Error("reading agent failed", "namespace", ns, "agent", name, "error", err)
@@ -183,10 +183,10 @@ func (a *RecordsAPI) getSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	summary := toSummary(a.withRevisions(r.Context(), agent), activity)
 	if version, ok := tableVersion(r); ok {
-		writeTable(w, summaryTable(version, []recordsv1alpha1.AgentSummary{summary}, "", a.now()))
+		writeTable(w, summaryTable(version, []recordsv1beta1.AgentSummary{summary}, "", a.now()))
 		return
 	}
-	writeJSON(w, http.StatusOK, summary)
+	writeRecord(w, r, http.StatusOK, summary)
 }
 
 // activity returns the recent activity of agents by namespace and name, or
@@ -211,9 +211,9 @@ func (a *RecordsAPI) activity(ctx context.Context, w http.ResponseWriter, ns, ag
 
 // toSummary describes an agent with its activity. A nil activity map means
 // that recording is not configured.
-func toSummary(agent *kapv1beta1.Agent, activity map[client.ObjectKey]*store.AgentActivity) recordsv1alpha1.AgentSummary {
-	s := recordsv1alpha1.AgentSummary{
-		TypeMeta: metav1.TypeMeta{Kind: "AgentSummary", APIVersion: recordsv1alpha1.GroupVersion.String()},
+func toSummary(agent *kapv1beta1.Agent, activity map[client.ObjectKey]*store.AgentActivity) recordsv1beta1.AgentSummary {
+	s := recordsv1beta1.AgentSummary{
+		TypeMeta: metav1.TypeMeta{Kind: "AgentSummary", APIVersion: recordsv1beta1.GroupVersion.String()},
 		ObjectMeta: metav1.ObjectMeta{
 			Name:              agent.Name,
 			Namespace:         agent.Namespace,
@@ -225,22 +225,22 @@ func toSummary(agent *kapv1beta1.Agent, activity map[client.ObjectKey]*store.Age
 		Owner:       agent.Spec.Owner,
 		Description: agent.Spec.Description,
 		Mode:        string(agent.Spec.Mode),
-		Workload:    recordsv1alpha1.WorkloadAttached,
-		State:       recordsv1alpha1.StateActive,
+		Workload:    recordsv1beta1.WorkloadAttached,
+		State:       recordsv1beta1.StateActive,
 		Ready:       meta.IsStatusConditionTrue(agent.Status.Conditions, kapv1beta1.ConditionReady),
 		Pods:        agent.Status.Pods,
 	}
 	if agent.Spec.Workload.Template != nil {
-		s.Workload = recordsv1alpha1.WorkloadManaged
+		s.Workload = recordsv1beta1.WorkloadManaged
 	}
 	if agent.Status.Rollout != nil {
 		s.Rollout = string(agent.Status.Rollout.Phase)
 	}
 	switch {
 	case agent.Spec.Quarantine != nil:
-		s.State = recordsv1alpha1.StateQuarantined
+		s.State = recordsv1beta1.StateQuarantined
 	case agent.Spec.Suspend:
-		s.State = recordsv1alpha1.StateSuspended
+		s.State = recordsv1beta1.StateSuspended
 	}
 	for _, m := range agent.Spec.Models {
 		s.Models = append(s.Models, grantPatterns(m.Provider, m.Allow)...)
@@ -261,7 +261,7 @@ func toSummary(agent *kapv1beta1.Agent, activity map[client.ObjectKey]*store.Age
 	if activity == nil {
 		return s
 	}
-	s.Last24Hours, s.Last7Days = &recordsv1alpha1.Activity{}, &recordsv1alpha1.Activity{}
+	s.Last24Hours, s.Last7Days = &recordsv1beta1.Activity{}, &recordsv1beta1.Activity{}
 	if act := activity[client.ObjectKeyFromObject(agent)]; act != nil {
 		*s.Last24Hours, *s.Last7Days = toActivity(act.Day), toActivity(act.Week)
 		last := act.LastStepAt
@@ -283,8 +283,8 @@ func grantPatterns(owner string, allow []string) []string {
 	return out
 }
 
-func toActivity(a store.Activity) recordsv1alpha1.Activity {
-	return recordsv1alpha1.Activity{
+func toActivity(a store.Activity) recordsv1beta1.Activity {
+	return recordsv1beta1.Activity{
 		RunsEnded:         a.RunsEnded,
 		Steps:             a.Steps,
 		ModelCalls:        a.ModelCalls,
@@ -298,7 +298,7 @@ func toActivity(a store.Activity) recordsv1alpha1.Activity {
 	}
 }
 
-func summaryTable(version string, items []recordsv1alpha1.AgentSummary, cont string, now time.Time) *metav1.Table {
+func summaryTable(version string, items []recordsv1beta1.AgentSummary, cont string, now time.Time) *metav1.Table {
 	t := &metav1.Table{
 		TypeMeta: metav1.TypeMeta{Kind: "Table", APIVersion: "meta.k8s.io/" + version},
 		ListMeta: metav1.ListMeta{Continue: cont},

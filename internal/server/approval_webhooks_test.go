@@ -19,7 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -143,18 +143,18 @@ func newTestNotifier(t *testing.T, objs []client.Object) *ApprovalNotifier {
 	return n
 }
 
-func heldApproval(id string, rules ...recordsv1alpha1.ApprovalRule) *store.Approval {
+func heldApproval(id string, rules ...recordsv1beta1.ApprovalRule) *store.Approval {
 	return &store.Approval{
 		Namespace: "team-a", ID: id, Agent: "triage", Run: "run-1", Pod: "triage-abc",
 		ToolServer: "tickets", Tool: "close", Arguments: json.RawMessage(`{"ticket":"T-1"}`),
-		Rules: rules, Timeout: 5 * time.Minute, State: recordsv1alpha1.ApprovalPending,
+		Rules: rules, Timeout: 5 * time.Minute, State: recordsv1beta1.ApprovalPending,
 		CreatedAt: now, ExpiresAt: now.Add(5 * time.Minute),
 	}
 }
 
 var (
-	closeRule = recordsv1alpha1.ApprovalRule{Policy: "approvals", Rule: "close", Message: "Closing tickets needs a second pair of eyes."}
-	allRule   = recordsv1alpha1.ApprovalRule{Policy: "second", Rule: "all-tools"}
+	closeRule = recordsv1beta1.ApprovalRule{Policy: "approvals", Rule: "close", Message: "Closing tickets needs a second pair of eyes."}
+	allRule   = recordsv1beta1.ApprovalRule{Policy: "second", Rule: "all-tools"}
 )
 
 func byPath(reqs []receivedNotification) map[string]receivedNotification {
@@ -190,7 +190,7 @@ func TestApprovalNotifications(t *testing.T) {
 	nt := leads.notice
 	if nt.ID != "ap1.ApprovalRequested" || nt.Type != ReasonApprovalRequested || !nt.Time.Equal(now) ||
 		nt.Approval.Name != "ap1" || nt.Approval.Namespace != "team-a" || nt.Approval.Kind != "Approval" ||
-		nt.Approval.Status.State != recordsv1alpha1.ApprovalPending {
+		nt.Approval.Status.State != recordsv1beta1.ApprovalPending {
 		t.Errorf("notification = %+v", nt)
 	}
 	for _, want := range []string{"tickets/close", "agent triage in namespace team-a", "run-1", "second pair of eyes",
@@ -339,7 +339,7 @@ func TestApprovalsNotify(t *testing.T) {
 	_, st := e.sidecarDo(t, http.MethodPost, "/v1/sidecar/approvals", closeRequest("T-1"))
 	// A retry joins the pending approval and is not notified again.
 	e.sidecarDo(t, http.MethodPost, "/v1/sidecar/approvals", closeRequest("T-1"))
-	if w := e.decide("lead", "team-a", st.ID, recordsv1alpha1.ApprovalApproved, "fine"); w.Code != http.StatusOK {
+	if w := e.decide("lead", "team-a", st.ID, recordsv1beta1.ApprovalApproved, "fine"); w.Code != http.StatusOK {
 		t.Fatalf("decide: %d %s", w.Code, w.Body)
 	}
 	var got []string

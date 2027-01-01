@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
@@ -68,8 +68,8 @@ func TestDetectNewAccess(t *testing.T) {
 		t.Fatalf("anomalies = %+v, want the first allowed use of close_all by triage", got)
 	}
 	a := got[0]
-	if a.Type != recordsv1alpha1.AnomalyNewAccess || a.Namespace != "team-a" || a.Agent != "triage" || a.Run != "run-3" ||
-		!a.Time.Equal(at.Add(time.Second)) || a.Access == nil || *a.Access != (recordsv1alpha1.AnomalousAccess{Kind: "Tool", Target: "tickets/close_all"}) {
+	if a.Type != recordsv1beta1.AnomalyNewAccess || a.Namespace != "team-a" || a.Agent != "triage" || a.Run != "run-3" ||
+		!a.Time.Equal(at.Add(time.Second)) || a.Access == nil || *a.Access != (recordsv1beta1.AnomalousAccess{Kind: "Tool", Target: "tickets/close_all"}) {
 		t.Errorf("anomaly = %+v, access %+v", a, a.Access)
 	}
 	// A batch that is delivered again, and later uses, report nothing.
@@ -201,7 +201,7 @@ func TestDetectRunOutliers(t *testing.T) {
 		t.Fatalf("anomalies = %+v", got)
 	}
 	m := got[0].Metric
-	if got[0].Type != recordsv1alpha1.AnomalyRunOutlier || got[0].Run != "loop" || !got[0].Time.Equal(base.Add(-time.Hour+20*time.Second)) ||
+	if got[0].Type != recordsv1beta1.AnomalyRunOutlier || got[0].Run != "loop" || !got[0].Time.Equal(base.Add(-time.Hour+20*time.Second)) ||
 		m == nil || m.Name != "toolCalls" || m.Value != 60 || m.Runs != int64(detect.MinRuns) || m.Percentile95 != 9 || m.Threshold != 27 {
 		t.Errorf("anomaly = %+v, metric %+v", got[0], m)
 	}
@@ -253,7 +253,7 @@ func TestListAnomalies(t *testing.T) {
 		"namespace": {AnomalyQuery{Namespace: "team-b"}, "[]"},
 		"agent":     {AnomalyQuery{Namespace: "team-a", Agent: "triage"}, "[tickets/two tickets/one]"},
 		"run":       {AnomalyQuery{Namespace: "team-a", Run: "run-1"}, "[tickets/one]"},
-		"type":      {AnomalyQuery{Type: recordsv1alpha1.AnomalyRunOutlier}, "[]"},
+		"type":      {AnomalyQuery{Type: recordsv1beta1.AnomalyRunOutlier}, "[]"},
 		"since":     {AnomalyQuery{Since: at.Add(-90 * time.Second)}, "[tickets/three]"},
 	} {
 		if got, _ := targets(tt.q); fmt.Sprint(got) != tt.want {

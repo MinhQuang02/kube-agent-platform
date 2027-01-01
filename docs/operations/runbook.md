@@ -32,7 +32,7 @@ Check the components:
 
 ```sh
 kubectl -n kap-system get deployments,pods
-kubectl get apiservice v1alpha1.records.kap.dev
+kubectl get apiservice v1beta1.records.kap.dev
 kubectl get mutatingwebhookconfiguration kap-sidecar-injector
 ```
 

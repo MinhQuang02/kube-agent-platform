@@ -14,7 +14,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -49,12 +49,12 @@ func (f *fakeAnomalies) ListAnomalies(_ context.Context, q store.AnomalyQuery) (
 func testAnomalies() *fakeAnomalies {
 	return &fakeAnomalies{anomalies: []store.Anomaly{{
 		Namespace: "team-a", ID: "an1", Agent: "triage", Run: "run-1", Time: now.Add(-5 * time.Minute),
-		Type:   recordsv1alpha1.AnomalyNewAccess,
-		Access: &recordsv1alpha1.AnomalousAccess{Kind: "Tool", Target: "tickets/close_all"},
+		Type:   recordsv1beta1.AnomalyNewAccess,
+		Access: &recordsv1beta1.AnomalousAccess{Kind: "Tool", Target: "tickets/close_all"},
 	}, {
 		Namespace: "team-a", ID: "an2", Agent: "triage", Run: "run-2", Time: now.Add(-time.Hour),
-		Type:   recordsv1alpha1.AnomalyRunOutlier,
-		Metric: &recordsv1alpha1.AnomalousMetric{Name: "toolCalls", Value: 60, Threshold: 27, Percentile95: 9, Runs: 214},
+		Type:   recordsv1beta1.AnomalyRunOutlier,
+		Metric: &recordsv1beta1.AnomalousMetric{Name: "toolCalls", Value: 60, Threshold: 27, Percentile95: 9, Runs: 214},
 	}}}
 }
 
@@ -94,10 +94,10 @@ func TestAnomalyDetectorReports(t *testing.T) {
 
 func TestAnomalyMessages(t *testing.T) {
 	metric := func(name string, value, p95 int64) string {
-		return anomalyMessage(&store.Anomaly{Metric: &recordsv1alpha1.AnomalousMetric{Name: name, Value: value, Percentile95: p95, Runs: 40}})
+		return anomalyMessage(&store.Anomaly{Metric: &recordsv1beta1.AnomalousMetric{Name: name, Value: value, Percentile95: p95, Runs: 40}})
 	}
 	access := func(kind, target string) string {
-		return anomalyMessage(&store.Anomaly{Access: &recordsv1alpha1.AnomalousAccess{Kind: kind, Target: target}})
+		return anomalyMessage(&store.Anomaly{Access: &recordsv1beta1.AnomalousAccess{Kind: kind, Target: target}})
 	}
 	for got, want := range map[string]string{
 		metric("costMicros", 900_000, 110_000): "Cost: $0.90, 8.2 times the 95th percentile of the agent's last 40 runs ($0.11)",
@@ -124,19 +124,19 @@ func TestAnomaliesAPI(t *testing.T) {
 	}}}, Anomalies: st, Now: func() time.Time { return now }}).Register(mux)
 	ns := p + "/namespaces/team-a/anomalies"
 
-	list := decode[recordsv1alpha1.AnomalyList](t, apiGet(mux, "alice",
+	list := decode[recordsv1beta1.AnomalyList](t, apiGet(mux, "alice",
 		ns+"?labelSelector=kap.dev/agent%3Dtriage&fieldSelector=type%3DNewAccess,run%3Drun-1&since=1h&limit=10"))
-	want := store.AnomalyQuery{Namespace: "team-a", Agent: "triage", Run: "run-1", Type: recordsv1alpha1.AnomalyNewAccess,
+	want := store.AnomalyQuery{Namespace: "team-a", Agent: "triage", Run: "run-1", Type: recordsv1beta1.AnomalyNewAccess,
 		Since: now.Add(-time.Hour), Limit: 10}
 	if st.query != want {
 		t.Errorf("query = %+v, want %+v", st.query, want)
 	}
-	if len(list.Items) != 2 || list.Continue != "more" || list.Items[0].Name != "an1" || list.Items[0].Labels[recordsv1alpha1.AgentLabel] != "triage" ||
+	if len(list.Items) != 2 || list.Continue != "more" || list.Items[0].Name != "an1" || list.Items[0].Labels[recordsv1beta1.AgentLabel] != "triage" ||
 		list.Items[0].Access.Target != "tickets/close_all" || !strings.Contains(list.Items[1].Message, "6.7 times") {
 		t.Errorf("list = %+v", list)
 	}
-	got := decode[recordsv1alpha1.Anomaly](t, apiGet(mux, "alice", ns+"/an1"))
-	if got.Kind != "Anomaly" || got.Run != "run-1" || got.Type != recordsv1alpha1.AnomalyNewAccess {
+	got := decode[recordsv1beta1.Anomaly](t, apiGet(mux, "alice", ns+"/an1"))
+	if got.Kind != "Anomaly" || got.Run != "run-1" || got.Type != recordsv1beta1.AnomalyNewAccess {
 		t.Errorf("anomaly = %+v", got)
 	}
 	table := decode[metav1.Table](t, apiGet(mux, "alice", p+"/anomalies", "Accept", "application/json;as=Table;v=v1;g=meta.k8s.io"))

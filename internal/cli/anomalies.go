@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 )
 
 func newAnomaliesCommand(g *globals) *cobra.Command {
@@ -65,12 +65,12 @@ func (o *listAnomaliesOptions) run(ctx context.Context) error {
 	}
 	query := url.Values{}
 	if o.agent != "" {
-		query.Set("labelSelector", recordsv1alpha1.AgentLabel+"="+o.agent)
+		query.Set("labelSelector", recordsv1beta1.AgentLabel+"="+o.agent)
 	}
 	selector := ""
-	switch recordsv1alpha1.AnomalyType(o.kind) {
+	switch recordsv1beta1.AnomalyType(o.kind) {
 	case "":
-	case recordsv1alpha1.AnomalyNewAccess, recordsv1alpha1.AnomalyRunOutlier:
+	case recordsv1beta1.AnomalyNewAccess, recordsv1beta1.AnomalyRunOutlier:
 		selector = "type=" + o.kind
 	default:
 		return fmt.Errorf("unknown type %q: use NewAccess or RunOutlier", o.kind)
@@ -95,15 +95,15 @@ func (o *listAnomaliesOptions) run(ctx context.Context) error {
 	if o.allNamespaces {
 		path = "/anomalies"
 	}
-	all := recordsv1alpha1.AnomalyList{Items: []recordsv1alpha1.Anomaly{}}
-	all.APIVersion, all.Kind = recordsv1alpha1.GroupVersion.String(), "AnomalyList"
+	all := recordsv1beta1.AnomalyList{Items: []recordsv1beta1.Anomaly{}}
+	all.APIVersion, all.Kind = recordsv1beta1.GroupVersion.String(), "AnomalyList"
 	for {
 		pageSize := 500
 		if o.limit > 0 {
 			pageSize = min(pageSize, o.limit-len(all.Items))
 		}
 		query.Set("limit", strconv.Itoa(pageSize))
-		var page recordsv1alpha1.AnomalyList
+		var page recordsv1beta1.AnomalyList
 		if err := s.get(ctx, path, query, &page); err != nil {
 			return err
 		}
@@ -133,7 +133,7 @@ func (o *listAnomaliesOptions) run(ctx context.Context) error {
 	return nil
 }
 
-func printAnomalyTable(out io.Writer, items []recordsv1alpha1.Anomaly, withNamespace bool, now time.Time) {
+func printAnomalyTable(out io.Writer, items []recordsv1beta1.Anomaly, withNamespace bool, now time.Time) {
 	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
 	header := "AGE\tAGENT\tTYPE\tRUN\tMESSAGE"
 	if withNamespace {

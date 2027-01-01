@@ -15,7 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -145,18 +145,18 @@ tool expired appr create_issue '{"project":"QA"}'
 	// The approvals keep their decisions: the retry joined the denial, and
 	// the approved call was executed once.
 	list := approvals(t, ns, "")
-	states := map[recordsv1alpha1.ApprovalState]int{}
+	states := map[recordsv1beta1.ApprovalState]int{}
 	for _, a := range list.Items {
 		states[a.Status.State]++
-		if a.Status.State == recordsv1alpha1.ApprovalApproved && a.Status.UsedAt == nil {
+		if a.Status.State == recordsv1beta1.ApprovalApproved && a.Status.UsedAt == nil {
 			t.Errorf("approved approval %s was not used", a.Name)
 		}
 		if a.Spec.Agent != "reviewed" || a.Spec.Run != "appr" || len(a.Spec.Rules) != 1 {
 			t.Errorf("approval spec = %+v", a.Spec)
 		}
 	}
-	if len(list.Items) != 3 || states[recordsv1alpha1.ApprovalApproved] != 1 ||
-		states[recordsv1alpha1.ApprovalDenied] != 1 || states[recordsv1alpha1.ApprovalExpired] != 1 {
+	if len(list.Items) != 3 || states[recordsv1beta1.ApprovalApproved] != 1 ||
+		states[recordsv1beta1.ApprovalDenied] != 1 || states[recordsv1beta1.ApprovalExpired] != 1 {
 		t.Errorf("approvals by state = %v", states)
 	}
 
@@ -247,7 +247,7 @@ func verifyNotifications(t *testing.T, ns string) {
 }
 
 // approvals lists the approvals of a namespace, in a state or all.
-func approvals(t *testing.T, ns string, state recordsv1alpha1.ApprovalState) *recordsv1alpha1.ApprovalList {
+func approvals(t *testing.T, ns string, state recordsv1beta1.ApprovalState) *recordsv1beta1.ApprovalList {
 	t.Helper()
 	list, err := listApprovals(context.Background(), ns, state)
 	if err != nil {
@@ -256,8 +256,8 @@ func approvals(t *testing.T, ns string, state recordsv1alpha1.ApprovalState) *re
 	return list
 }
 
-func listApprovals(ctx context.Context, ns string, state recordsv1alpha1.ApprovalState) (*recordsv1alpha1.ApprovalList, error) {
-	req := clientset.Discovery().RESTClient().Get().AbsPath("/apis/records.kap.dev/v1alpha1/namespaces/" + ns + "/approvals")
+func listApprovals(ctx context.Context, ns string, state recordsv1beta1.ApprovalState) (*recordsv1beta1.ApprovalList, error) {
+	req := clientset.Discovery().RESTClient().Get().AbsPath("/apis/records.kap.dev/v1beta1/namespaces/" + ns + "/approvals")
 	if state != "" {
 		req = req.Param("fieldSelector", "status.state="+string(state))
 	}
@@ -265,7 +265,7 @@ func listApprovals(ctx context.Context, ns string, state recordsv1alpha1.Approva
 	if err != nil {
 		return nil, err
 	}
-	list := &recordsv1alpha1.ApprovalList{}
+	list := &recordsv1beta1.ApprovalList{}
 	return list, json.Unmarshal(raw, list)
 }
 
@@ -278,7 +278,7 @@ func review(ctx context.Context, ns string) error {
 			return ctx.Err()
 		case <-time.After(time.Second):
 		}
-		list, err := listApprovals(ctx, ns, recordsv1alpha1.ApprovalPending)
+		list, err := listApprovals(ctx, ns, recordsv1beta1.ApprovalPending)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -291,17 +291,17 @@ func review(ctx context.Context, ns string) error {
 			if err := json.Unmarshal(a.Spec.Arguments, &args); err != nil {
 				return fmt.Errorf("arguments of approval %s: %w", a.Name, err)
 			}
-			var decision recordsv1alpha1.ApprovalStatus
+			var decision recordsv1beta1.ApprovalStatus
 			switch args.Project {
 			case "OPS":
-				decision = recordsv1alpha1.ApprovalStatus{State: recordsv1alpha1.ApprovalApproved, Reason: "checked by e2e"}
+				decision = recordsv1beta1.ApprovalStatus{State: recordsv1beta1.ApprovalApproved, Reason: "checked by e2e"}
 			case "HR":
-				decision = recordsv1alpha1.ApprovalStatus{State: recordsv1alpha1.ApprovalDenied, Reason: "HR issues are filed by people"}
+				decision = recordsv1beta1.ApprovalStatus{State: recordsv1beta1.ApprovalDenied, Reason: "HR issues are filed by people"}
 			default:
 				continue
 			}
-			body, err := json.Marshal(&recordsv1alpha1.Approval{
-				TypeMeta:   metav1.TypeMeta{APIVersion: "records.kap.dev/v1alpha1", Kind: "Approval"},
+			body, err := json.Marshal(&recordsv1beta1.Approval{
+				TypeMeta:   metav1.TypeMeta{APIVersion: "records.kap.dev/v1beta1", Kind: "Approval"},
 				ObjectMeta: metav1.ObjectMeta{Name: a.Name, Namespace: ns},
 				Status:     decision,
 			})
@@ -309,7 +309,7 @@ func review(ctx context.Context, ns string) error {
 				return err
 			}
 			_, err = clientset.Discovery().RESTClient().Put().
-				AbsPath("/apis/records.kap.dev/v1alpha1/namespaces/"+ns+"/approvals/"+a.Name+"/approval").
+				AbsPath("/apis/records.kap.dev/v1beta1/namespaces/"+ns+"/approvals/"+a.Name+"/approval").
 				SetHeader("Content-Type", "application/json").Body(body).DoRaw(ctx)
 			if err != nil && ctx.Err() == nil {
 				return fmt.Errorf("deciding approval %s: %w", a.Name, err)

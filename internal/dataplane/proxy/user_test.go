@@ -13,7 +13,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
@@ -419,7 +419,7 @@ func TestApprovalsOnBehalfOfUsers(t *testing.T) {
 	b.Agent.Spec.Users, b.IdentityProvider = u.Agent.Spec.Users, u.IdentityProvider
 	b.ToolServers[0].Spec.UserToken = u.ToolServers[0].Spec.UserToken
 
-	approvals := newFakeApprovals(recordsv1alpha1.ApprovalApproved)
+	approvals := newFakeApprovals(recordsv1beta1.ApprovalApproved)
 	users := &fakeUsers{}
 	var p *Proxy
 	var w *httptest.ResponseRecorder

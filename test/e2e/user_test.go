@@ -15,7 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -254,12 +254,12 @@ ask delegated /a2a '{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"me
 func runsOfUser(t *testing.T, ns, agent, user string) []string {
 	t.Helper()
 	var names []string
-	raw, err := clientset.Discovery().RESTClient().Get().AbsPath("/apis/records.kap.dev/v1alpha1/namespaces/"+ns+"/runs").
+	raw, err := clientset.Discovery().RESTClient().Get().AbsPath("/apis/records.kap.dev/v1beta1/namespaces/"+ns+"/runs").
 		Param("fieldSelector", "user="+user).Param("labelSelector", "kap.dev/agent="+agent).DoRaw(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := &recordsv1alpha1.RunList{}
+	list := &recordsv1beta1.RunList{}
 	if err := json.Unmarshal(raw, list); err != nil {
 		t.Fatal(err)
 	}

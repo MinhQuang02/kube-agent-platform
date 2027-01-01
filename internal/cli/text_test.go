@@ -8,7 +8,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
@@ -34,14 +34,14 @@ func TestOneLine(t *testing.T) {
 // not control the terminal of the operator or forge lines of the output.
 func TestOutputEscapesTextOfAgents(t *testing.T) {
 	proc := &event.Process{Binary: "/bin/sh", Parent: "/tmp/a\nb", Arguments: "-c \x1b[2K\x1b[1A\n+0.000s  ToolCall  tickets/list  allowed"}
-	r := &recordsv1alpha1.Run{
+	r := &recordsv1beta1.Run{
 		ObjectMeta: metav1.ObjectMeta{Name: "run-1", Namespace: "team-a"},
 		Agent:      "builder", StartedAt: started, LastStepAt: started,
 		Steps: []event.Step{
 			{Time: started, Kind: event.KindProcessExec, Process: proc, Decision: event.Decision{Allowed: true}},
 			{Time: started, Kind: event.KindModelCall, Provider: "openai", Model: "m\u202e\x1b]0;x\x07", Decision: event.Decision{Reason: "model \x1b[8m is not granted"}},
 		},
-		Summary: recordsv1alpha1.RunSummary{Steps: 1, RuntimeEvents: 1},
+		Summary: recordsv1beta1.RunSummary{Steps: 1, RuntimeEvents: 1},
 	}
 	var out strings.Builder
 	printRun(textWriter{&out}, r, started.Add(time.Minute))
@@ -57,7 +57,7 @@ func TestOutputEscapesTextOfAgents(t *testing.T) {
 	if err := printObject(textWriter{&out}, "json", r); err != nil {
 		t.Fatal(err)
 	}
-	var decoded recordsv1alpha1.Run
+	var decoded recordsv1beta1.Run
 	if err := json.Unmarshal([]byte(out.String()), &decoded); err != nil || decoded.Steps[1].Model != r.Steps[1].Model {
 		t.Errorf("JSON output changed the model to %q: %v", decoded.Steps[1].Model, err)
 	}

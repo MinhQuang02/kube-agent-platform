@@ -16,7 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -35,11 +35,10 @@ const (
 //	GET /namespaces/{namespace}/approvals/{name}            get approvals
 //	PUT /namespaces/{namespace}/approvals/{name}/approval   update approvals/approval
 func (a *RecordsAPI) registerApprovals(mux *http.ServeMux) {
-	p := RecordsPrefix
-	mux.HandleFunc("GET "+p+"/"+resourceApprovals, a.listApprovals)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceApprovals, a.listApprovals)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceApprovals+"/{name}", a.getApproval)
-	mux.HandleFunc("PUT "+p+"/namespaces/{namespace}/"+resourceApprovals+"/{name}/"+subresourceApproval, a.decideApproval)
+	handleRecords(mux, "GET", "/"+resourceApprovals, a.listApprovals)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/"+resourceApprovals, a.listApprovals)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/"+resourceApprovals+"/{name}", a.getApproval)
+	handleRecords(mux, "PUT", "/namespaces/{namespace}/"+resourceApprovals+"/{name}/"+subresourceApproval, a.decideApproval)
 }
 
 func (a *RecordsAPI) listApprovals(w http.ResponseWriter, r *http.Request) {
@@ -90,10 +89,10 @@ func (a *RecordsAPI) listApprovals(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "approvals could not be read")
 		return
 	}
-	list := recordsv1alpha1.ApprovalList{
-		TypeMeta: metav1.TypeMeta{Kind: "ApprovalList", APIVersion: recordsv1alpha1.GroupVersion.String()},
+	list := recordsv1beta1.ApprovalList{
+		TypeMeta: metav1.TypeMeta{Kind: "ApprovalList", APIVersion: recordsv1beta1.GroupVersion.String()},
 		ListMeta: metav1.ListMeta{Continue: page.Next},
-		Items:    make([]recordsv1alpha1.Approval, 0, len(page.Approvals)),
+		Items:    make([]recordsv1beta1.Approval, 0, len(page.Approvals)),
 	}
 	for i := range page.Approvals {
 		list.Items = append(list.Items, toApproval(&page.Approvals[i]))
@@ -102,12 +101,12 @@ func (a *RecordsAPI) listApprovals(w http.ResponseWriter, r *http.Request) {
 		writeTable(w, approvalTable(version, list.Items, list.Continue, a.now()))
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeRecord(w, r, http.StatusOK, list)
 }
 
 // approvalStateFromSelector returns the state that a field selector selects,
 // which is the only supported field selector.
-func approvalStateFromSelector(s string) (recordsv1alpha1.ApprovalState, error) {
+func approvalStateFromSelector(s string) (recordsv1beta1.ApprovalState, error) {
 	sel, err := fields.ParseSelector(s)
 	if err != nil {
 		return "", fmt.Errorf("invalid field selector: %w", err)
@@ -116,10 +115,10 @@ func approvalStateFromSelector(s string) (recordsv1alpha1.ApprovalState, error) 
 	if len(reqs) != 1 || reqs[0].Field != "status.state" || reqs[0].Operator == "!=" {
 		return "", fmt.Errorf("unsupported field selector %q: only status.state=<state> is supported", s)
 	}
-	state := recordsv1alpha1.ApprovalState(reqs[0].Value)
+	state := recordsv1beta1.ApprovalState(reqs[0].Value)
 	switch state {
-	case recordsv1alpha1.ApprovalPending, recordsv1alpha1.ApprovalApproved, recordsv1alpha1.ApprovalDenied,
-		recordsv1alpha1.ApprovalExpired, recordsv1alpha1.ApprovalCanceled:
+	case recordsv1beta1.ApprovalPending, recordsv1beta1.ApprovalApproved, recordsv1beta1.ApprovalDenied,
+		recordsv1beta1.ApprovalExpired, recordsv1beta1.ApprovalCanceled:
 		return state, nil
 	}
 	return "", fmt.Errorf("unknown approval state %q", reqs[0].Value)
@@ -137,10 +136,10 @@ func (a *RecordsAPI) getApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	obj := toApproval(ap)
 	if version, ok := tableVersion(r); ok {
-		writeTable(w, approvalTable(version, []recordsv1alpha1.Approval{obj}, "", a.now()))
+		writeTable(w, approvalTable(version, []recordsv1beta1.Approval{obj}, "", a.now()))
 		return
 	}
-	writeJSON(w, http.StatusOK, obj)
+	writeRecord(w, r, http.StatusOK, obj)
 }
 
 func (a *RecordsAPI) readApproval(w http.ResponseWriter, r *http.Request, ns, name string) (*store.Approval, bool) {
@@ -148,7 +147,7 @@ func (a *RecordsAPI) readApproval(w http.ResponseWriter, r *http.Request, ns, na
 	switch {
 	case errors.Is(err, store.ErrApprovalNotFound):
 		writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound,
-			fmt.Sprintf("approvals.%s %q not found", recordsv1alpha1.GroupVersion.Group, name))
+			fmt.Sprintf("approvals.%s %q not found", recordsv1beta1.GroupVersion.Group, name))
 		return nil, false
 	case err != nil:
 		a.log().Error("reading an approval failed", "namespace", ns, "approval", name, "error", err)
@@ -169,7 +168,7 @@ func (a *RecordsAPI) decideApproval(w http.ResponseWriter, r *http.Request) {
 	if !ok || unavailable(w, a.Approvals != nil) {
 		return
 	}
-	var body recordsv1alpha1.Approval
+	var body recordsv1beta1.Approval
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
 		writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, "invalid approval: "+err.Error())
 		return
@@ -179,7 +178,7 @@ func (a *RecordsAPI) decideApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := body.Status.State
-	if state != recordsv1alpha1.ApprovalApproved && state != recordsv1alpha1.ApprovalDenied {
+	if state != recordsv1beta1.ApprovalApproved && state != recordsv1beta1.ApprovalDenied {
 		writeStatus(w, http.StatusUnprocessableEntity, metav1.StatusReasonInvalid, "status.state must be Approved or Denied")
 		return
 	}
@@ -194,15 +193,15 @@ func (a *RecordsAPI) decideApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	if reason := ineligibleReviewer(user, ap); reason != "" {
 		writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden,
-			fmt.Sprintf("approvals.%s %q is forbidden: %s", recordsv1alpha1.GroupVersion.Group, name, reason))
+			fmt.Sprintf("approvals.%s %q is forbidden: %s", recordsv1beta1.GroupVersion.Group, name, reason))
 		return
 	}
 	ctx := r.Context()
-	decided, err := a.Approvals.Store.DecideApproval(ctx, ns, name, state == recordsv1alpha1.ApprovalApproved, user.Name, body.Status.Reason)
+	decided, err := a.Approvals.Store.DecideApproval(ctx, ns, name, state == recordsv1beta1.ApprovalApproved, user.Name, body.Status.Reason)
 	switch {
 	case errors.Is(err, store.ErrApprovalNotPending):
 		writeStatus(w, http.StatusConflict, metav1.StatusReasonConflict,
-			fmt.Sprintf("approvals.%s %q is %s and can no longer be decided", recordsv1alpha1.GroupVersion.Group, name, decided.State))
+			fmt.Sprintf("approvals.%s %q is %s and can no longer be decided", recordsv1beta1.GroupVersion.Group, name, decided.State))
 		return
 	case err != nil:
 		a.log().Error("deciding an approval failed", "namespace", ns, "approval", name, "error", err)
@@ -211,7 +210,7 @@ func (a *RecordsAPI) decideApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	a.log().Info("approval decided", "namespace", ns, "approval", name, "agent", decided.Agent, "state", decided.State)
 	a.Approvals.changed(ctx, decided)
-	writeJSON(w, http.StatusOK, toApproval(decided))
+	writeRecord(w, r, http.StatusOK, toApproval(decided))
 }
 
 // ineligibleReviewer returns why a user may not decide an approval, or "" if
@@ -235,16 +234,16 @@ func ineligibleReviewer(u *User, ap *store.Approval) string {
 	return ""
 }
 
-func toApproval(ap *store.Approval) recordsv1alpha1.Approval {
-	obj := recordsv1alpha1.Approval{
-		TypeMeta: metav1.TypeMeta{Kind: "Approval", APIVersion: recordsv1alpha1.GroupVersion.String()},
+func toApproval(ap *store.Approval) recordsv1beta1.Approval {
+	obj := recordsv1beta1.Approval{
+		TypeMeta: metav1.TypeMeta{Kind: "Approval", APIVersion: recordsv1beta1.GroupVersion.String()},
 		ObjectMeta: metav1.ObjectMeta{
 			Name:              ap.ID,
 			Namespace:         ap.Namespace,
 			CreationTimestamp: metav1.NewTime(ap.CreatedAt),
-			Labels:            map[string]string{recordsv1alpha1.AgentLabel: ap.Agent},
+			Labels:            map[string]string{recordsv1beta1.AgentLabel: ap.Agent},
 		},
-		Spec: recordsv1alpha1.ApprovalSpec{
+		Spec: recordsv1beta1.ApprovalSpec{
 			Agent:            ap.Agent,
 			Run:              ap.Run,
 			User:             ap.User,
@@ -256,7 +255,7 @@ func toApproval(ap *store.Approval) recordsv1alpha1.Approval {
 			Rules:            ap.Rules,
 			Timeout:          metav1.Duration{Duration: ap.Timeout},
 		},
-		Status: recordsv1alpha1.ApprovalStatus{
+		Status: recordsv1beta1.ApprovalStatus{
 			State:     ap.State,
 			ExpiresAt: metav1.NewTime(ap.ExpiresAt),
 			Reviewer:  ap.Reviewer,
@@ -264,7 +263,7 @@ func toApproval(ap *store.Approval) recordsv1alpha1.Approval {
 		},
 	}
 	if obj.Spec.Rules == nil {
-		obj.Spec.Rules = []recordsv1alpha1.ApprovalRule{}
+		obj.Spec.Rules = []recordsv1beta1.ApprovalRule{}
 	}
 	if ap.DecidedAt != nil {
 		t := metav1.NewTime(*ap.DecidedAt)
@@ -277,7 +276,7 @@ func toApproval(ap *store.Approval) recordsv1alpha1.Approval {
 	return obj
 }
 
-func approvalTable(version string, items []recordsv1alpha1.Approval, cont string, now time.Time) *metav1.Table {
+func approvalTable(version string, items []recordsv1beta1.Approval, cont string, now time.Time) *metav1.Table {
 	t := &metav1.Table{
 		TypeMeta: metav1.TypeMeta{Kind: "Table", APIVersion: "meta.k8s.io/" + version},
 		ListMeta: metav1.ListMeta{Continue: cont},
@@ -298,7 +297,7 @@ func approvalTable(version string, items []recordsv1alpha1.Approval, cont string
 	for i := range items {
 		ap := &items[i]
 		expires := "-"
-		if ap.Status.UsedAt == nil && (ap.Status.State == recordsv1alpha1.ApprovalPending || ap.Status.State == recordsv1alpha1.ApprovalApproved) {
+		if ap.Status.UsedAt == nil && (ap.Status.State == recordsv1beta1.ApprovalPending || ap.Status.State == recordsv1beta1.ApprovalApproved) {
 			expires = duration.HumanDuration(max(ap.Status.ExpiresAt.Sub(now), 0))
 		}
 		reviewer := ap.Status.Reviewer

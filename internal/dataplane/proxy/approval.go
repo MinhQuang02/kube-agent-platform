@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
@@ -157,7 +157,7 @@ func (p *Proxy) awaitApproval(r *http.Request, s *config.Snapshot, ref runRef, r
 		step.Approval.WaitMS = p.now().Sub(start).Milliseconds()
 	}()
 
-	if st.State == recordsv1alpha1.ApprovalPending {
+	if st.State == recordsv1beta1.ApprovalPending {
 		held.keepalive(st.ID)
 		st, err = p.waitForDecision(ctx, s, ref, rn, held, st)
 		switch {
@@ -169,12 +169,12 @@ func (p *Proxy) awaitApproval(r *http.Request, s *config.Snapshot, ref runRef, r
 	}
 
 	switch st.State {
-	case recordsv1alpha1.ApprovalApproved:
-	case recordsv1alpha1.ApprovalDenied:
+	case recordsv1beta1.ApprovalApproved:
+	case recordsv1beta1.ApprovalDenied:
 		return deny(fmt.Sprintf("%s denied this tool call (approval %s)%s", reviewerName(st.Reviewer), st.ID, reasonSuffix(st.Reason)))
-	case recordsv1alpha1.ApprovalExpired:
+	case recordsv1beta1.ApprovalExpired:
 		return deny(fmt.Sprintf("no reviewer decided this tool call in time (approval %s expired)", st.ID))
-	case recordsv1alpha1.ApprovalCanceled:
+	case recordsv1beta1.ApprovalCanceled:
 		return deny(fmt.Sprintf("approval %s was canceled%s", st.ID, reasonSuffix(st.Reason)))
 	default:
 		return deny(fmt.Sprintf("approval %s is %s", st.ID, st.State))
@@ -234,7 +234,7 @@ func (p *Proxy) waitForDecision(ctx context.Context, s *config.Snapshot, ref run
 					return
 				case <-time.After(approvalRetry):
 				}
-			case next.State != recordsv1alpha1.ApprovalPending:
+			case next.State != recordsv1beta1.ApprovalPending:
 				results <- result{next, nil}
 				return
 			default:
@@ -260,7 +260,7 @@ func (p *Proxy) waitForDecision(ctx context.Context, s *config.Snapshot, ref run
 				p.log.Warn("canceling an approval failed", "approval", st.ID, "error", err)
 			}
 			cancelReq()
-			st.State = recordsv1alpha1.ApprovalCanceled
+			st.State = recordsv1beta1.ApprovalCanceled
 			st.Reason = reason
 			return st, nil
 		}

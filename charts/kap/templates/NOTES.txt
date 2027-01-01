@@ -4,7 +4,7 @@ Check that the platform is ready:
 
   kubectl -n {{ .Release.Namespace }} rollout status deployment/kap-controller
   kubectl -n {{ .Release.Namespace }} rollout status deployment/kap-server
-  kubectl wait --for=condition=Available apiservice/v1alpha1.records.kap.dev
+  kubectl wait --for=condition=Available apiservice/v1beta1.records.kap.dev
 
 {{- if not (include "kap.databaseSecret" .) }}
 

@@ -2,7 +2,7 @@
 // server with the signed-in user's credential.
 
 export const KAP = "/apis/kap.dev/v1beta1";
-export const RECORDS = "/apis/records.kap.dev/v1alpha1";
+export const RECORDS = "/apis/records.kap.dev/v1beta1";
 
 /** An error response of the console or the Kubernetes API. */
 export class ApiError extends Error {

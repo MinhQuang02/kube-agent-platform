@@ -11,7 +11,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
@@ -67,7 +67,7 @@ func TestRecordsScoreRun(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status = %d %s", w.Code, w.Body)
 	}
-	if got := decode[recordsv1alpha1.RunScore](t, w); got.Kind != "RunScore" || got.Name != "helpfulness" || got.Value != 0.75 ||
+	if got := decode[recordsv1beta1.RunScore](t, w); got.Kind != "RunScore" || got.Name != "helpfulness" || got.Value != 0.75 ||
 		got.Comment != "polite" || got.Scorer != judge || !got.Time.Equal(now) {
 		t.Errorf("score = %+v", got)
 	}

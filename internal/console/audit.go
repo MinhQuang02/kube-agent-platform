@@ -10,7 +10,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
 )
 
@@ -32,11 +32,11 @@ func (s *Server) verifyAudit(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "audit verification is not configured")
 		return
 	}
-	var chain *recordsv1alpha1.AuditChain
+	var chain *recordsv1beta1.AuditChain
 	query := url.Values{}
 	for {
-		var page recordsv1alpha1.AuditChain
-		p := "/apis/" + recordsv1alpha1.GroupVersion.String() + "/namespaces/" + ns + "/agents/" + agent + "/audit"
+		var page recordsv1beta1.AuditChain
+		p := "/apis/" + recordsv1beta1.GroupVersion.String() + "/namespaces/" + ns + "/agents/" + agent + "/audit"
 		if len(query) > 0 {
 			p += "?" + query.Encode()
 		}

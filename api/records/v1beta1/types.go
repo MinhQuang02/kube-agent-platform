@@ -1,8 +1,8 @@
-// Package v1alpha1 contains the types of the records.kap.dev v1alpha1 API,
+// Package v1beta1 contains the types of the records.kap.dev v1beta1 API,
 // which the KAP server serves through the Kubernetes API server's aggregation
 // layer: the recorded runs of agents, their audit chains and summaries of the
 // fleet of agents.
-package v1alpha1
+package v1beta1
 
 import (
 	"time"
@@ -15,7 +15,7 @@ import (
 )
 
 // GroupVersion is the group and version of the API.
-var GroupVersion = schema.GroupVersion{Group: "records.kap.dev", Version: "v1alpha1"}
+var GroupVersion = schema.GroupVersion{Group: "records.kap.dev", Version: "v1beta1"}
 
 // AgentLabel is the label that carries the agent of a run. Lists of runs can
 // be filtered by it with a label selector.

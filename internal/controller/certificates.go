@@ -27,7 +27,7 @@ import (
 // +kubebuilder:rbac:groups="",namespace=kap-system,resources=configmaps,verbs=get;create;update
 // +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=mutatingwebhookconfigurations,resourceNames=kap-sidecar-injector,verbs=get;update
 // +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingwebhookconfigurations,resourceNames=kap-pod-validator,verbs=get;update
-// +kubebuilder:rbac:groups=apiregistration.k8s.io,resources=apiservices,resourceNames=v1alpha1.records.kap.dev,verbs=get;update
+// +kubebuilder:rbac:groups=apiregistration.k8s.io,resources=apiservices,resourceNames=v1alpha1.records.kap.dev;v1beta1.records.kap.dev,verbs=get;update
 
 // CertificateRotator keeps the platform's certificates and keys valid and
 // distributes them: it renews the certificate authority and serving
@@ -53,10 +53,10 @@ type CertificateRotator struct {
 	// whose CA bundle is maintained.
 	MutatingWebhook   string
 	ValidatingWebhook string
-	// APIService names the APIService of the server's aggregated API, whose
+	// APIServices names the APIServices of the server's aggregated API, whose
 	// CA bundle is maintained.
-	APIService string
-	Interval   time.Duration
+	APIServices []string
+	Interval    time.Duration
 
 	ca atomic.Pointer[[]byte]
 }
@@ -96,20 +96,25 @@ func (r *CertificateRotator) Sync(ctx context.Context) error {
 		sessionErr = r.SessionKey.Ensure(ctx)
 	}
 	return errors.Join(r.Certs.PublishCA(ctx, ca), r.patchMutating(ctx, ca), r.patchValidating(ctx, ca),
-		r.patchAPIService(ctx, ca), auditErr, identityErr, sessionErr)
+		r.patchAPIServices(ctx, ca), auditErr, identityErr, sessionErr)
 }
 
 // APIServiceGVK is the kind of aggregated API registrations, which are handled
 // as unstructured objects to avoid depending on the aggregator's API module.
 var APIServiceGVK = schema.GroupVersionKind{Group: "apiregistration.k8s.io", Version: "v1", Kind: "APIService"}
 
-func (r *CertificateRotator) patchAPIService(ctx context.Context, ca []byte) error {
-	if r.APIService == "" {
-		return nil
+func (r *CertificateRotator) patchAPIServices(ctx context.Context, ca []byte) error {
+	errs := make([]error, 0, len(r.APIServices))
+	for _, name := range r.APIServices {
+		errs = append(errs, r.patchAPIService(ctx, name, ca))
 	}
+	return errors.Join(errs...)
+}
+
+func (r *CertificateRotator) patchAPIService(ctx context.Context, name string, ca []byte) error {
 	svc := &unstructured.Unstructured{}
 	svc.SetGroupVersionKind(APIServiceGVK)
-	if err := r.Client.Get(ctx, types.NamespacedName{Name: r.APIService}, svc); err != nil {
+	if err := r.Client.Get(ctx, types.NamespacedName{Name: name}, svc); err != nil {
 		return client.IgnoreNotFound(err)
 	}
 	encoded := base64.StdEncoding.EncodeToString(ca)

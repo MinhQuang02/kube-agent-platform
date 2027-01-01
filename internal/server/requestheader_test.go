@@ -78,7 +78,7 @@ func extensionAuthData(ca *testCA) map[string]string {
 }
 
 func proxied(cert *x509.Certificate) *http.Request {
-	r := httptest.NewRequest(http.MethodGet, "/apis/records.kap.dev/v1alpha1", nil)
+	r := httptest.NewRequest(http.MethodGet, "/apis/records.kap.dev/v1beta1", nil)
 	if cert != nil {
 		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
 	}

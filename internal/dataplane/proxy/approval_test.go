@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
@@ -31,7 +31,7 @@ type fakeApprovals struct {
 	waiting    chan struct{}
 }
 
-func newFakeApprovals(initial recordsv1alpha1.ApprovalState) *fakeApprovals {
+func newFakeApprovals(initial recordsv1beta1.ApprovalState) *fakeApprovals {
 	return &fakeApprovals{
 		initial:   approval.Status{ID: "ap-1", State: initial, ExpiresAt: time.Now().Add(time.Hour)},
 		decisions: make(chan approval.Status, 1),
@@ -65,10 +65,10 @@ func (f *fakeApprovals) Use(_ context.Context, id string) (approval.Status, erro
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.useErr != nil {
-		return approval.Status{ID: id, State: recordsv1alpha1.ApprovalExpired}, f.useErr
+		return approval.Status{ID: id, State: recordsv1beta1.ApprovalExpired}, f.useErr
 	}
 	f.used = append(f.used, id)
-	return approval.Status{ID: id, State: recordsv1alpha1.ApprovalApproved, Used: true}, nil
+	return approval.Status{ID: id, State: recordsv1beta1.ApprovalApproved, Used: true}, nil
 }
 
 func (f *fakeApprovals) Cancel(_ context.Context, id, reason string) error {
@@ -140,7 +140,7 @@ func waitUntilWaiting(t *testing.T, f *fakeApprovals) {
 
 func TestHeldToolCallApproved(t *testing.T) {
 	srv := fakeMCP(t)
-	f := newFakeApprovals(recordsv1alpha1.ApprovalPending)
+	f := newFakeApprovals(recordsv1beta1.ApprovalPending)
 	p, rec := newTestProxy(t, approvalBundle(srv.URL), func(o *Options) { o.Approvals = f })
 
 	done := serveAsync(context.Background(), p.Handler(), toolCall(1, "search_tickets", `{"q": "login", "limit": 10}`), jsonOnly("run-1"))
@@ -148,7 +148,7 @@ func TestHeldToolCallApproved(t *testing.T) {
 	if len(srv.received()) != 0 {
 		t.Fatal("the held call reached the tool server before it was approved")
 	}
-	f.decisions <- approval.Status{ID: "ap-1", State: recordsv1alpha1.ApprovalApproved, Reviewer: "alice", Reason: "fine"}
+	f.decisions <- approval.Status{ID: "ap-1", State: recordsv1beta1.ApprovalApproved, Reviewer: "alice", Reason: "fine"}
 	w := await(t, done)
 
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" {
@@ -180,13 +180,13 @@ func TestHeldToolCallStreamsWhileWaiting(t *testing.T) {
 	for _, upstreamStream := range []bool{false, true} {
 		t.Run(map[bool]string{false: "json response", true: "event stream response"}[upstreamStream], func(t *testing.T) {
 			srv := fakeMCP(t)
-			f := newFakeApprovals(recordsv1alpha1.ApprovalPending)
+			f := newFakeApprovals(recordsv1beta1.ApprovalPending)
 			p, _ := newTestProxy(t, approvalBundle(srv.URL), func(o *Options) { o.Approvals = f })
 
 			body := `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_tickets","arguments":{},"_meta":{"progressToken":"tok"}}}`
 			done := serveAsync(context.Background(), p.Handler(), body, mcpHeaders("run-1", upstreamStream))
 			waitUntilWaiting(t, f)
-			f.decisions <- approval.Status{ID: "ap-1", State: recordsv1alpha1.ApprovalApproved, Reviewer: "alice"}
+			f.decisions <- approval.Status{ID: "ap-1", State: recordsv1beta1.ApprovalApproved, Reviewer: "alice"}
 			w := await(t, done)
 
 			out := w.Body.String()
@@ -211,16 +211,16 @@ func TestHeldToolCallNotApproved(t *testing.T) {
 		status approval.Status
 		want   string
 	}{
-		{"denied", approval.Status{ID: "ap-1", State: recordsv1alpha1.ApprovalDenied, Reviewer: "alice", Reason: "wrong project"},
+		{"denied", approval.Status{ID: "ap-1", State: recordsv1beta1.ApprovalDenied, Reviewer: "alice", Reason: "wrong project"},
 			"Reviewer alice denied this tool call (approval ap-1): wrong project"},
-		{"expired", approval.Status{ID: "ap-1", State: recordsv1alpha1.ApprovalExpired}, "no reviewer decided this tool call in time"},
-		{"canceled", approval.Status{ID: "ap-1", State: recordsv1alpha1.ApprovalCanceled, Reason: "agent suspended"},
+		{"expired", approval.Status{ID: "ap-1", State: recordsv1beta1.ApprovalExpired}, "no reviewer decided this tool call in time"},
+		{"canceled", approval.Status{ID: "ap-1", State: recordsv1beta1.ApprovalCanceled, Reason: "agent suspended"},
 			"approval ap-1 was canceled: agent suspended"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := fakeMCP(t)
-			f := newFakeApprovals(recordsv1alpha1.ApprovalPending)
+			f := newFakeApprovals(recordsv1beta1.ApprovalPending)
 			p, rec := newTestProxy(t, approvalBundle(srv.URL), func(o *Options) { o.Approvals = f })
 			done := serveAsync(context.Background(), p.Handler(), toolCall(1, "search_tickets", `{}`), jsonOnly("run-1"))
 			waitUntilWaiting(t, f)
@@ -245,7 +245,7 @@ func TestHeldToolCallNotApproved(t *testing.T) {
 
 func TestToolCallWithApprovalInEffect(t *testing.T) {
 	srv := fakeMCP(t)
-	f := newFakeApprovals(recordsv1alpha1.ApprovalApproved)
+	f := newFakeApprovals(recordsv1beta1.ApprovalApproved)
 	p, _ := newTestProxy(t, approvalBundle(srv.URL), func(o *Options) { o.Approvals = f })
 	w := serve(p.Handler(), http.MethodPost, "/mcp/tickets", toolCall(1, "search_tickets", `{}`), mcpHeaders("run-1", false))
 	if w.Header().Get("Content-Type") != "application/json" {
@@ -255,7 +255,7 @@ func TestToolCallWithApprovalInEffect(t *testing.T) {
 		t.Errorf("result = %q", text)
 	}
 
-	f.initial = approval.Status{ID: "ap-1", State: recordsv1alpha1.ApprovalDenied, Reason: "no"}
+	f.initial = approval.Status{ID: "ap-1", State: recordsv1beta1.ApprovalDenied, Reason: "no"}
 	w = serve(p.Handler(), http.MethodPost, "/mcp/tickets", toolCall(2, "search_tickets", `{}`), mcpHeaders("run-1", false))
 	if text, isErr := toolResult(t, w.Body.String()); !isErr || !strings.Contains(text, "denied") {
 		t.Errorf("result of a call denied before = %q", text)
@@ -267,7 +267,7 @@ func TestToolCallWithApprovalInEffect(t *testing.T) {
 
 func TestHeldToolCallCanceledWhenRunStops(t *testing.T) {
 	srv := fakeMCP(t)
-	f := newFakeApprovals(recordsv1alpha1.ApprovalPending)
+	f := newFakeApprovals(recordsv1beta1.ApprovalPending)
 	b := approvalBundle(srv.URL)
 	p, rec := newTestProxy(t, b, func(o *Options) { o.Approvals = f })
 	done := serveAsync(context.Background(), p.Handler(), toolCall(1, "search_tickets", `{}`), jsonOnly("run-1"))
@@ -289,7 +289,7 @@ func TestHeldToolCallCanceledWhenRunStops(t *testing.T) {
 
 func TestHeldToolCallLeftByTheAgent(t *testing.T) {
 	srv := fakeMCP(t)
-	f := newFakeApprovals(recordsv1alpha1.ApprovalPending)
+	f := newFakeApprovals(recordsv1beta1.ApprovalPending)
 	p, rec := newTestProxy(t, approvalBundle(srv.URL), func(o *Options) { o.Approvals = f })
 	ctx, cancel := context.WithCancel(context.Background())
 	done := serveAsync(ctx, p.Handler(), toolCall(1, "search_tickets", `{}`), jsonOnly("run-1"))
@@ -315,12 +315,12 @@ func TestHeldToolCallFailsClosed(t *testing.T) {
 	}{
 		{"no approval service", func() Approvals { return nil }, "cannot be approved without the platform server"},
 		{"request fails", func() Approvals {
-			f := newFakeApprovals(recordsv1alpha1.ApprovalPending)
+			f := newFakeApprovals(recordsv1beta1.ApprovalPending)
 			f.requestErr = errors.New("server unavailable")
 			return f
 		}, "could not be requested: server unavailable"},
 		{"use fails", func() Approvals {
-			f := newFakeApprovals(recordsv1alpha1.ApprovalApproved)
+			f := newFakeApprovals(recordsv1beta1.ApprovalApproved)
 			f.useErr = errors.New("expired")
 			return f
 		}, "can no longer be used"},
@@ -355,7 +355,7 @@ func TestAcceptsEventStream(t *testing.T) {
 
 func TestHeldToolCallKeepsItsRun(t *testing.T) {
 	srv := fakeMCP(t)
-	f := newFakeApprovals(recordsv1alpha1.ApprovalPending)
+	f := newFakeApprovals(recordsv1beta1.ApprovalPending)
 	p, rec := newTestProxy(t, approvalBundle(srv.URL), func(o *Options) { o.Approvals = f })
 	done := serveAsync(context.Background(), p.Handler(), toolCall(1, "search_tickets", `{}`), jsonOnly("run-1"))
 	waitUntilWaiting(t, f)
@@ -365,7 +365,7 @@ func TestHeldToolCallKeepsItsRun(t *testing.T) {
 	if steps := rec.all(); len(steps) != 0 {
 		t.Fatalf("the run ended while a call was held: %+v", steps)
 	}
-	f.decisions <- approval.Status{ID: "ap-1", State: recordsv1alpha1.ApprovalApproved, Reviewer: "alice"}
+	f.decisions <- approval.Status{ID: "ap-1", State: recordsv1beta1.ApprovalApproved, Reviewer: "alice"}
 	await(t, done)
 	p.ExpireRuns(-time.Second)
 	if s := rec.last(t); s.Kind != event.KindRunEnded || s.RunID != "run-1" || s.RunUsage.ToolCalls != 1 {

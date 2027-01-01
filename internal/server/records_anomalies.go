@@ -18,7 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
@@ -41,10 +41,9 @@ type AnomalyStore interface {
 //	GET /namespaces/{namespace}/anomalies         list anomalies
 //	GET /namespaces/{namespace}/anomalies/{name}  get anomalies
 func (a *RecordsAPI) registerAnomalies(mux *http.ServeMux) {
-	p := RecordsPrefix
-	mux.HandleFunc("GET "+p+"/"+resourceAnomalies, a.listAnomalies)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceAnomalies, a.listAnomalies)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceAnomalies+"/{name}", a.getAnomaly)
+	handleRecords(mux, "GET", "/"+resourceAnomalies, a.listAnomalies)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/"+resourceAnomalies, a.listAnomalies)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/"+resourceAnomalies+"/{name}", a.getAnomaly)
 }
 
 func (a *RecordsAPI) listAnomalies(w http.ResponseWriter, r *http.Request) {
@@ -72,10 +71,10 @@ func (a *RecordsAPI) listAnomalies(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "anomalies could not be read")
 		return
 	}
-	list := recordsv1alpha1.AnomalyList{
-		TypeMeta: metav1.TypeMeta{Kind: "AnomalyList", APIVersion: recordsv1alpha1.GroupVersion.String()},
+	list := recordsv1beta1.AnomalyList{
+		TypeMeta: metav1.TypeMeta{Kind: "AnomalyList", APIVersion: recordsv1beta1.GroupVersion.String()},
 		ListMeta: metav1.ListMeta{Continue: page.Next},
-		Items:    make([]recordsv1alpha1.Anomaly, 0, len(page.Anomalies)),
+		Items:    make([]recordsv1beta1.Anomaly, 0, len(page.Anomalies)),
 	}
 	for i := range page.Anomalies {
 		list.Items = append(list.Items, toAnomaly(&page.Anomalies[i]))
@@ -84,7 +83,7 @@ func (a *RecordsAPI) listAnomalies(w http.ResponseWriter, r *http.Request) {
 		writeTable(w, anomalyTable(version, list.Items, list.Continue, a.now()))
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeRecord(w, r, http.StatusOK, list)
 }
 
 // anomalyQuery converts the parameters of a list request.
@@ -106,8 +105,8 @@ func (a *RecordsAPI) anomalyQuery(ns string, q url.Values) (store.AnomalyQuery, 
 		}
 		switch req.Field {
 		case fieldAnomalyType:
-			query.Type = recordsv1alpha1.AnomalyType(req.Value)
-			if query.Type != recordsv1alpha1.AnomalyNewAccess && query.Type != recordsv1alpha1.AnomalyRunOutlier {
+			query.Type = recordsv1beta1.AnomalyType(req.Value)
+			if query.Type != recordsv1beta1.AnomalyNewAccess && query.Type != recordsv1beta1.AnomalyRunOutlier {
 				return query, fmt.Errorf("unknown anomaly type %q", req.Value)
 			}
 		case fieldAnomalyRun:
@@ -143,7 +142,7 @@ func (a *RecordsAPI) getAnomaly(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, store.ErrAnomalyNotFound):
 		writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound,
-			fmt.Sprintf("%s.%s %q not found", resourceAnomalies, recordsv1alpha1.GroupVersion.Group, name))
+			fmt.Sprintf("%s.%s %q not found", resourceAnomalies, recordsv1beta1.GroupVersion.Group, name))
 		return
 	case err != nil:
 		a.log().Error("reading an anomaly failed", "namespace", ns, "error", err)
@@ -152,20 +151,20 @@ func (a *RecordsAPI) getAnomaly(w http.ResponseWriter, r *http.Request) {
 	}
 	obj := toAnomaly(found)
 	if version, ok := tableVersion(r); ok {
-		writeTable(w, anomalyTable(version, []recordsv1alpha1.Anomaly{obj}, "", a.now()))
+		writeTable(w, anomalyTable(version, []recordsv1beta1.Anomaly{obj}, "", a.now()))
 		return
 	}
-	writeJSON(w, http.StatusOK, obj)
+	writeRecord(w, r, http.StatusOK, obj)
 }
 
-func toAnomaly(a *store.Anomaly) recordsv1alpha1.Anomaly {
-	return recordsv1alpha1.Anomaly{
-		TypeMeta: metav1.TypeMeta{Kind: "Anomaly", APIVersion: recordsv1alpha1.GroupVersion.String()},
+func toAnomaly(a *store.Anomaly) recordsv1beta1.Anomaly {
+	return recordsv1beta1.Anomaly{
+		TypeMeta: metav1.TypeMeta{Kind: "Anomaly", APIVersion: recordsv1beta1.GroupVersion.String()},
 		ObjectMeta: metav1.ObjectMeta{
 			Name:              a.ID,
 			Namespace:         a.Namespace,
 			CreationTimestamp: metav1.NewTime(a.Time),
-			Labels:            map[string]string{recordsv1alpha1.AgentLabel: a.Agent},
+			Labels:            map[string]string{recordsv1beta1.AgentLabel: a.Agent},
 		},
 		Agent:   a.Agent,
 		Run:     a.Run,
@@ -231,7 +230,7 @@ func metricFormat(name string) (string, func(int64) string) {
 	return name, count
 }
 
-func anomalyTable(version string, items []recordsv1alpha1.Anomaly, cont string, now time.Time) *metav1.Table {
+func anomalyTable(version string, items []recordsv1beta1.Anomaly, cont string, now time.Time) *metav1.Table {
 	t := &metav1.Table{
 		TypeMeta: metav1.TypeMeta{Kind: "Table", APIVersion: "meta.k8s.io/" + version},
 		ListMeta: metav1.ListMeta{Continue: cont},

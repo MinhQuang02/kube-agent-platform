@@ -19,7 +19,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
 )
@@ -40,11 +40,11 @@ Exporting requires get on agents/audit in the records.kap.dev group.`,
 }
 
 // fetchChain exports an agent's whole audit chain, following its pages.
-func (s *session) fetchChain(ctx context.Context, agent string) (*recordsv1alpha1.AuditChain, error) {
-	var chain *recordsv1alpha1.AuditChain
+func (s *session) fetchChain(ctx context.Context, agent string) (*recordsv1beta1.AuditChain, error) {
+	var chain *recordsv1beta1.AuditChain
 	query := url.Values{}
 	for {
-		var page recordsv1alpha1.AuditChain
+		var page recordsv1beta1.AuditChain
 		if err := s.get(ctx, "/namespaces/"+s.namespace+"/agents/"+agent+"/audit", query, &page); err != nil {
 			return nil, err
 		}
@@ -132,7 +132,7 @@ attested yet; the report counts them.`,
 					return err
 				}
 			}
-			chain := &recordsv1alpha1.AuditChain{}
+			chain := &recordsv1beta1.AuditChain{}
 			if file != "" {
 				data, err := os.ReadFile(file)
 				if err != nil {
