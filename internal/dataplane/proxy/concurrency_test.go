@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -20,23 +21,33 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
-// beginning is a request that waits for the agent in the background.
-type beginning struct {
+// outcome is the result of a request that may wait for the agent.
+type outcome struct {
 	id     string
 	err    error
 	waited time.Duration
 	done   bool
 }
 
-func beginAsync(ctx context.Context, f *inboundRuns, req inboundRequest) *beginning {
-	b := &beginning{}
+// beginAsync starts a request in the background and returns a function that
+// returns its outcome so far, once every goroutine of the test is blocked.
+func beginAsync(ctx context.Context, f *inboundRuns, req inboundRequest) func() outcome {
+	var mu sync.Mutex
+	var out outcome
 	go func() {
 		start := time.Now()
-		b.id, b.err = f.begin(ctx, req)
-		b.waited, b.done = time.Since(start), true
+		id, err := f.begin(ctx, req)
+		mu.Lock()
+		defer mu.Unlock()
+		out = outcome{id: id, err: err, waited: time.Since(start), done: true}
 	}()
 	synctest.Wait()
-	return b
+	return func() outcome {
+		synctest.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		return out
+	}
 }
 
 func newRun(id string) inboundRequest { return inboundRequest{run: id, minted: true} }
@@ -47,37 +58,37 @@ func TestRequestsWaitForThePod(t *testing.T) {
 		ctx := t.Context()
 		f.setLimit(2, 10*time.Second)
 		for _, id := range []string{"a", "b"} {
-			if r := beginAsync(ctx, &f, newRun(id)); !r.done || r.err != nil {
+			if r := beginAsync(ctx, &f, newRun(id))(); !r.done || r.err != nil {
 				t.Fatalf("run %s does not start: %+v", id, r)
 			}
 		}
 		c, d := beginAsync(ctx, &f, newRun("c")), beginAsync(ctx, &f, newRun("d"))
 		canceled, cancel := context.WithCancel(ctx)
 		gone := beginAsync(canceled, &f, newRun("gone"))
-		if c.done || d.done || gone.done {
+		if c().done || d().done || gone().done {
 			t.Fatal("requests over the limit do not wait")
 		}
 		// Requests of a run in progress do not wait for themselves.
-		if r := beginAsync(ctx, &f, inboundRequest{run: "a"}); !r.done || r.id != "a" {
+		if r := beginAsync(ctx, &f, inboundRequest{run: "a"})(); !r.done || r.id != "a" {
 			t.Errorf("a request of a run in progress waits: %+v", r)
 		}
 		f.done("a", false, time.Now())
-		if synctest.Wait(); c.done {
+		if c().done {
 			t.Error("a run started although another request of run a is in progress")
 		}
 		cancel()
-		if synctest.Wait(); !gone.done || !errors.Is(gone.err, context.Canceled) {
-			t.Errorf("request of a client that left = %+v", gone)
+		if !gone().done || !errors.Is(gone().err, context.Canceled) {
+			t.Errorf("request of a client that left = %+v", gone())
 		}
 
 		time.Sleep(3 * time.Second)
 		f.done("a", false, time.Now())
-		if synctest.Wait(); !c.done || c.id != "c" || c.err != nil || c.waited != 3*time.Second || d.done {
-			t.Errorf("after the end of a run: first request = %+v, second = %+v", c, d)
+		if !c().done || c().id != "c" || c().err != nil || c().waited != 3*time.Second || d().done {
+			t.Errorf("after the end of a run: first request = %+v, second = %+v", c(), d())
 		}
 		time.Sleep(7 * time.Second)
-		if synctest.Wait(); !errors.Is(d.err, errBusy) || d.waited != 10*time.Second {
-			t.Errorf("request after the maximum wait = %+v", d)
+		if !errors.Is(d().err, errBusy) || d().waited != 10*time.Second {
+			t.Errorf("request after the maximum wait = %+v", d())
 		}
 		if len(f.waiting) != 0 || len(f.runs) != 2 {
 			t.Errorf("%d requests wait, %d runs in progress", len(f.waiting), len(f.runs))
@@ -92,12 +103,12 @@ func TestChangedLimitAdmitsWaitingRequests(t *testing.T) {
 		beginAsync(t.Context(), &f, newRun("a"))
 		b, c, d := beginAsync(t.Context(), &f, newRun("b")), beginAsync(t.Context(), &f, newRun("c")), beginAsync(t.Context(), &f, newRun("d"))
 		f.setLimit(2, time.Minute)
-		if synctest.Wait(); !b.done || c.done || d.done {
-			t.Errorf("after raising the limit: %+v, %+v, %+v", b, c, d)
+		if !b().done || c().done || d().done {
+			t.Errorf("after raising the limit: %+v, %+v, %+v", b(), c(), d())
 		}
 		f.setLimit(0, 0)
-		if synctest.Wait(); !c.done || !d.done || c.err != nil || d.err != nil {
-			t.Errorf("after removing the limit: %+v, %+v", c, d)
+		if !c().done || !d().done || c().err != nil || d().err != nil {
+			t.Errorf("after removing the limit: %+v, %+v", c(), d())
 		}
 	})
 }
@@ -107,16 +118,16 @@ func TestWaitingRequestsAreBounded(t *testing.T) {
 		var f inboundRuns
 		f.setLimit(1, 0)
 		beginAsync(t.Context(), &f, newRun("a"))
-		if r := beginAsync(t.Context(), &f, newRun("b")); !errors.Is(r.err, errBusy) || r.waited != 0 {
+		if r := beginAsync(t.Context(), &f, newRun("b"))(); !errors.Is(r.err, errBusy) || r.waited != 0 {
 			t.Errorf("request that must not wait = %+v", r)
 		}
 		f.setLimit(1, time.Minute)
 		for i := range maxWaitingRequests {
-			if r := beginAsync(t.Context(), &f, newRun(strconv.Itoa(i))); r.done {
+			if r := beginAsync(t.Context(), &f, newRun(strconv.Itoa(i)))(); r.done {
 				t.Fatalf("request %d = %+v", i, r)
 			}
 		}
-		if r := beginAsync(t.Context(), &f, newRun("last")); !errors.Is(r.err, errBusy) {
+		if r := beginAsync(t.Context(), &f, newRun("last"))(); !errors.Is(r.err, errBusy) {
 			t.Errorf("request over the bound = %+v", r)
 		}
 		f.setLimit(0, 0)
@@ -133,7 +144,7 @@ func TestTasksKeepTheirPlace(t *testing.T) {
 		f.openTask("a", "t1", true, now)
 		f.done("a", false, now)
 		b := beginAsync(t.Context(), &f, newRun("b"))
-		if b.done {
+		if b().done {
 			t.Fatal("a run started while the agent works on a task")
 		}
 		// Clients follow the task without waiting for it, also those that did not
@@ -142,7 +153,7 @@ func TestTasksKeepTheirPlace(t *testing.T) {
 			{run: "r", minted: true, task: "t1", reads: true},
 			{run: "other", minted: true, task: "t1", origin: originFrom("r1", 1), reads: true},
 		} {
-			if r := beginAsync(t.Context(), &f, req); !r.done || r.err != nil {
+			if r := beginAsync(t.Context(), &f, req)(); !r.done || r.err != nil {
 				t.Errorf("reading the task = %+v", r)
 			}
 		}
@@ -154,21 +165,21 @@ func TestTasksKeepTheirPlace(t *testing.T) {
 		// The task waits for the client, so the agent is free. Continuing the task
 		// takes a place again, in the run of the task.
 		f.updateTask("t1", false)
-		if synctest.Wait(); !b.done || b.id != "b" {
-			t.Fatalf("request after the task was interrupted = %+v", b)
+		if !b().done || b().id != "b" {
+			t.Fatalf("request after the task was interrupted = %+v", b())
 		}
 		next := beginAsync(t.Context(), &f, inboundRequest{run: "new", minted: true, task: "t1"})
-		if next.done {
+		if next().done {
 			t.Error("the task continues while the agent works on another run")
 		}
 		f.done("b", false, now)
-		if synctest.Wait(); !next.done || next.id != "a" {
-			t.Errorf("continuing the task = %+v, want run a", next)
+		if !next().done || next().id != "a" {
+			t.Errorf("continuing the task = %+v, want run a", next())
 		}
 		c := beginAsync(t.Context(), &f, newRun("c"))
 		f.done("a", false, now)
 		f.closeTask("t1", now)
-		if synctest.Wait(); !c.done {
+		if !c().done {
 			t.Error("the finished task keeps its place")
 		}
 
@@ -176,7 +187,7 @@ func TestTasksKeepTheirPlace(t *testing.T) {
 		f.done("c", false, now)
 		d := beginAsync(t.Context(), &f, newRun("d"))
 		f.expire([]string{"c"}, now, now)
-		if synctest.Wait(); !d.done {
+		if !d().done {
 			t.Error("the abandoned task keeps its place")
 		}
 	})
