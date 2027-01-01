@@ -2,6 +2,7 @@ package oidc
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -268,6 +269,13 @@ func TestExchange(t *testing.T) {
 				if got := exchanges[0].Get(k); got != want {
 					t.Errorf("%s = %q, want %q", k, got, want)
 				}
+			}
+
+			// A caller that missed the cache just before it was filled uses the token.
+			key := exchangeKey{issuer: p.Issuer, client: p.Exchange.ID, subject: sha256.Sum256([]byte(token.Raw)),
+				audience: target.Audience, resource: target.Resource, scopes: "crm.read crm.write"}
+			if _, err := c.sharedExchange(ctx, key, p, token, target); err != nil || len(idp.Exchanges()) != 1 {
+				t.Errorf("%d exchanges, %v after the cache was filled", len(idp.Exchanges()), err)
 			}
 
 			// Another target, another token of the user and an expired token
