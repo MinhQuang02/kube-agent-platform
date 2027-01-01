@@ -1,6 +1,6 @@
 # Two agents that work together over the Agent2Agent (A2A) protocol. The
 # coordinator may call the expert, and only the expert may use the tools.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: runbook-expert
@@ -70,7 +70,7 @@ spec:
       port: 80
       targetPort: http
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: incident-coordinator
@@ -113,7 +113,7 @@ spec:
     maxDuration: 5m
 ---
 # The expert reads runbooks for other agents, but does not send email for them.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentPolicy
 metadata:
   name: no-email-for-other-agents

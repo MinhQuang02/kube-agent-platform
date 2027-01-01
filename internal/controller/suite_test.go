@@ -23,7 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
@@ -65,7 +65,7 @@ func runWithEnvtest(m *testing.M) int {
 
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(kapv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(kapv1beta1.AddToScheme(scheme))
 	utilruntime.Must(sandboxextv1beta1.AddToScheme(scheme))
 
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{

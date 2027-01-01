@@ -9,7 +9,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // Field indexes registered with the manager's cache.
@@ -31,8 +31,8 @@ const (
 // SetupIndexes registers the field indexes used by the reconcilers.
 func SetupIndexes(ctx context.Context, mgr manager.Manager) error {
 	idx := mgr.GetFieldIndexer()
-	if err := idx.IndexField(ctx, &kapv1alpha1.Agent{}, indexAgentProviders, func(o client.Object) []string {
-		a := o.(*kapv1alpha1.Agent)
+	if err := idx.IndexField(ctx, &kapv1beta1.Agent{}, indexAgentProviders, func(o client.Object) []string {
+		a := o.(*kapv1beta1.Agent)
 		out := make([]string, 0, len(a.Spec.Models))
 		for _, m := range a.Spec.Models {
 			out = append(out, m.Provider)
@@ -41,8 +41,8 @@ func SetupIndexes(ctx context.Context, mgr manager.Manager) error {
 	}); err != nil {
 		return err
 	}
-	if err := idx.IndexField(ctx, &kapv1alpha1.Agent{}, indexAgentToolServers, func(o client.Object) []string {
-		a := o.(*kapv1alpha1.Agent)
+	if err := idx.IndexField(ctx, &kapv1beta1.Agent{}, indexAgentToolServers, func(o client.Object) []string {
+		a := o.(*kapv1beta1.Agent)
 		out := make([]string, 0, len(a.Spec.Tools))
 		for _, t := range a.Spec.Tools {
 			out = append(out, t.Server)
@@ -51,16 +51,16 @@ func SetupIndexes(ctx context.Context, mgr manager.Manager) error {
 	}); err != nil {
 		return err
 	}
-	if err := idx.IndexField(ctx, &kapv1alpha1.Agent{}, indexAgentIdentityProvider, func(o client.Object) []string {
-		if u := o.(*kapv1alpha1.Agent).Spec.Users; u != nil {
+	if err := idx.IndexField(ctx, &kapv1beta1.Agent{}, indexAgentIdentityProvider, func(o client.Object) []string {
+		if u := o.(*kapv1beta1.Agent).Spec.Users; u != nil {
 			return []string{u.IdentityProvider}
 		}
 		return nil
 	}); err != nil {
 		return err
 	}
-	if err := idx.IndexField(ctx, &kapv1alpha1.Agent{}, indexAgentCallees, func(o client.Object) []string {
-		a := o.(*kapv1alpha1.Agent)
+	if err := idx.IndexField(ctx, &kapv1beta1.Agent{}, indexAgentCallees, func(o client.Object) []string {
+		a := o.(*kapv1beta1.Agent)
 		out := make([]string, 0, len(a.Spec.Agents))
 		for i := range a.Spec.Agents {
 			out = append(out, a.Spec.Agents[i].NamespaceOr(a.Namespace)+"/"+a.Spec.Agents[i].Agent)
@@ -69,8 +69,8 @@ func SetupIndexes(ctx context.Context, mgr manager.Manager) error {
 	}); err != nil {
 		return err
 	}
-	return idx.IndexField(ctx, &kapv1alpha1.AgentTask{}, indexTaskAgent, func(o client.Object) []string {
-		return []string{o.(*kapv1alpha1.AgentTask).Spec.Agent}
+	return idx.IndexField(ctx, &kapv1beta1.AgentTask{}, indexTaskAgent, func(o client.Object) []string {
+		return []string{o.(*kapv1beta1.AgentTask).Spec.Agent}
 	})
 }
 

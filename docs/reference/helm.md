@@ -181,6 +181,11 @@ attached to the release before upgrading the chart:
 kubectl apply --server-side -f https://github.com/MinhQuang02/kube-agent-platform/releases/download/v0.9.0/crds.yaml
 ```
 
+Since v0.10.0, the CRDs serve `kap.dev/v1beta1` next to `v1alpha1`, which is deprecated.
+Existing resources need no change; see [API versions](versions.md). `helm rollback` to an
+earlier release is possible, since objects are still stored in `v1alpha1`. Change manifests
+to `v1beta1` once you no longer intend to roll back.
+
 The certificates and keys that the controller generates,
 the serving certificate, the console's session key and the audit signing key,
 are kept across upgrades.

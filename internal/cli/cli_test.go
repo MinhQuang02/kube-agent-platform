@@ -23,7 +23,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
@@ -50,8 +50,8 @@ type fakeAPI struct {
 	delegated  []recordsv1alpha1.Run
 	namespaced bool
 	// agent and revisions are served by the kap.dev API.
-	agent     *kapv1alpha1.Agent
-	revisions []kapv1alpha1.AgentRevision
+	agent     *kapv1beta1.Agent
+	revisions []kapv1beta1.AgentRevision
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -80,14 +80,14 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 
 // changeAgent changes the served agent. Requests that a command gave up on may
 // still be served.
-func (f *fakeAPI) changeAgent(change func(*kapv1alpha1.Agent)) {
+func (f *fakeAPI) changeAgent(change func(*kapv1beta1.Agent)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.agent = f.agent.DeepCopy()
 	change(f.agent)
 }
 
-func (f *fakeAPI) currentAgent() *kapv1alpha1.Agent {
+func (f *fakeAPI) currentAgent() *kapv1beta1.Agent {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.agent
@@ -209,17 +209,17 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ObjectMeta: metav1.ObjectMeta{Name: certs.AuditPublicKeysConfigMapName, Namespace: "kap-system"},
 			Data:       map[string]string{"key.pem": f.pubPEM},
 		})
-	case "GET /apis/kap.dev/v1alpha1/namespaces/team-a/agents/triage":
+	case "GET /apis/kap.dev/v1beta1/namespaces/team-a/agents/triage":
 		writeTestJSON(w, http.StatusOK, f.currentAgent())
-	case "GET /apis/kap.dev/v1alpha1/namespaces/team-a/agentrevisions":
-		writeTestJSON(w, http.StatusOK, kapv1alpha1.AgentRevisionList{
-			TypeMeta: metav1.TypeMeta{Kind: "AgentRevisionList", APIVersion: "kap.dev/v1alpha1"}, Items: f.revisions})
-	case "PATCH /apis/kap.dev/v1alpha1/namespaces/team-a/agents/triage":
+	case "GET /apis/kap.dev/v1beta1/namespaces/team-a/agentrevisions":
+		writeTestJSON(w, http.StatusOK, kapv1beta1.AgentRevisionList{
+			TypeMeta: metav1.TypeMeta{Kind: "AgentRevisionList", APIVersion: "kap.dev/v1beta1"}, Items: f.revisions})
+	case "PATCH /apis/kap.dev/v1beta1/namespaces/team-a/agents/triage":
 		body, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
 		f.patches = append(f.patches, r.Header.Get("Content-Type")+" "+string(body))
 		f.mu.Unlock()
-		agent := kapv1alpha1.Agent{TypeMeta: metav1.TypeMeta{Kind: "Agent", APIVersion: "kap.dev/v1alpha1"},
+		agent := kapv1beta1.Agent{TypeMeta: metav1.TypeMeta{Kind: "Agent", APIVersion: "kap.dev/v1beta1"},
 			ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a"}}
 		writeTestJSON(w, http.StatusOK, agent)
 	default:
@@ -235,7 +235,7 @@ func testApproval(state recordsv1alpha1.ApprovalState) recordsv1alpha1.Approval 
 		Spec: recordsv1alpha1.ApprovalSpec{Agent: "triage", Run: "run-1", ToolServer: "tickets", Tool: "close_ticket",
 			Arguments: json.RawMessage(`{"ticket":"T-9","bulk":true}`), Timeout: metav1.Duration{Duration: 30 * time.Minute},
 			Rules: []recordsv1alpha1.ApprovalRule{{Policy: "ticket-safety", Rule: "review-closes", Message: "Closing needs review.",
-				Reviewers: []kapv1alpha1.Reviewer{{Kind: kapv1alpha1.ReviewerKindGroup, Name: "support-leads"}}}}},
+				Reviewers: []kapv1beta1.Reviewer{{Kind: kapv1beta1.ReviewerKindGroup, Name: "support-leads"}}}}},
 		Status: recordsv1alpha1.ApprovalStatus{State: state, ExpiresAt: metav1.NewTime(started.Add(30 * time.Minute))},
 	}
 }

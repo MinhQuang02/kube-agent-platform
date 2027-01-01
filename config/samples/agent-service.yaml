@@ -1,5 +1,5 @@
 # A long-running agent that serves requests. Each inbound request is a run.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: support-assistant

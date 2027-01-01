@@ -8,7 +8,7 @@ type: Opaque
 stringData:
   client-secret: replace-me
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: IdentityProvider
 metadata:
   name: corporate-login
@@ -24,7 +24,7 @@ spec:
       key: client-secret
 ---
 # The customer records are read with the permissions of the user that asks.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: ToolServer
 metadata:
   name: crm
@@ -38,7 +38,7 @@ spec:
     - name: get_customer
       readOnly: true
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: account-assistant

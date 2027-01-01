@@ -1,7 +1,7 @@
 # A runnable Task agent that may connect to kubernetes.io only. Its first
 # request is allowed; the second, to a host it is not granted, is refused by
 # the sidecar. Both appear as steps of the run.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: fetcher
@@ -33,7 +33,7 @@ spec:
   limits:
     maxDuration: 2m
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentTask
 metadata:
   name: fetch

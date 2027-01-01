@@ -1,8 +1,8 @@
 # Concepts
 
 This page introduces the resources and ideas that Kube Agent Platform (KAP) is
-built on. All resources belong to the `kap.dev/v1alpha1` API group and are
-namespaced.
+built on. All resources belong to the `kap.dev/v1beta1` API group and are
+namespaced. [API versions](reference/versions.md) describes what to rely on.
 
 ## Agents
 
@@ -66,7 +66,7 @@ metadata:
   namespace: team-a
 spec:
   scaleTargetRef:
-    apiVersion: kap.dev/v1alpha1
+    apiVersion: kap.dev/v1beta1
     kind: Agent
     name: triage
   minReplicas: 2
@@ -106,7 +106,7 @@ By default, a change to an agent applies to all of its pods at once. With
 can take over the agent's work in steps:
 
 ```yaml
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: support
@@ -378,7 +378,7 @@ the relationship: the caller is granted the agent in `spec.agents`, and the
 called agent declares its endpoint and admits its callers in `spec.a2a`.
 
 ```yaml
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: planner
@@ -389,7 +389,7 @@ spec:
       namespace: team-b       # optional; defaults to the agent's namespace
   # ...
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: researcher
@@ -604,7 +604,7 @@ token, signed by the platform, that identifies the calling agent, its pod and
 the run of the request.
 
 ```yaml
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: ToolServer
 metadata:
   name: billing
@@ -665,7 +665,7 @@ agent and calls tool servers on their behalf, so that a user reaches through the
 agent only what the user may see without it.
 
 ```yaml
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: IdentityProvider
 metadata:
   name: corporate-login
@@ -678,7 +678,7 @@ spec:
     clientID: support-agents
     clientSecretRef: {name: corporate-login, key: client-secret}
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: account-assistant
@@ -692,7 +692,7 @@ spec:
     - server: crm
   # ...
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: ToolServer
 metadata:
   name: crm
@@ -749,7 +749,7 @@ either `Shared` by all selected agents or applied `PerAgent`. Its limit is a
 cost in US dollars, a number of tokens, or both.
 
 ```yaml
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentBudget
 metadata:
   name: support-daily

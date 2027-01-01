@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
@@ -42,48 +42,48 @@ func (f *fakeAccess) AccessSince(_ context.Context, ns, agent string, since time
 func accessObjects() []client.Object {
 	old := metav1.NewTime(now.Add(-30 * 24 * time.Hour))
 	return []client.Object{
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage", CreationTimestamp: old},
-			Spec: kapv1alpha1.AgentSpec{
-				Mode:     kapv1alpha1.AgentModeService,
-				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{}},
-				Models:   []kapv1alpha1.ModelAccess{{Provider: "openai", Allow: []string{"gpt-5*"}}},
-				Tools:    []kapv1alpha1.ToolAccess{{Server: "tickets"}},
-				Egress:   &kapv1alpha1.EgressSpec{AllowedHosts: []string{"*.example.com"}},
+			Spec: kapv1beta1.AgentSpec{
+				Mode:     kapv1beta1.AgentModeService,
+				Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{}},
+				Models:   []kapv1beta1.ModelAccess{{Provider: "openai", Allow: []string{"gpt-5*"}}},
+				Tools:    []kapv1beta1.ToolAccess{{Server: "tickets"}},
+				Egress:   &kapv1beta1.EgressSpec{AllowedHosts: []string{"*.example.com"}},
 			},
-			Status: kapv1alpha1.AgentStatus{ServiceAccountName: "kap-agent-triage"},
+			Status: kapv1beta1.AgentStatus{ServiceAccountName: "kap-agent-triage"},
 		},
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "billing", CreationTimestamp: old},
-			Spec: kapv1alpha1.AgentSpec{
-				Mode:     kapv1alpha1.AgentModeTask,
-				Workload: kapv1alpha1.AgentWorkload{Selector: &metav1.LabelSelector{}},
-				Models:   []kapv1alpha1.ModelAccess{{Provider: "openai", Allow: []string{"o3"}}},
+			Spec: kapv1beta1.AgentSpec{
+				Mode:     kapv1beta1.AgentModeTask,
+				Workload: kapv1beta1.AgentWorkload{Selector: &metav1.LabelSelector{}},
+				Models:   []kapv1beta1.ModelAccess{{Provider: "openai", Allow: []string{"o3"}}},
 			},
 		},
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "writer", CreationTimestamp: old},
-			Spec: kapv1alpha1.AgentSpec{Mode: kapv1alpha1.AgentModeScheduled,
-				Egress: &kapv1alpha1.EgressSpec{AllowedHosts: []string{"docs.example.com"}}},
+			Spec: kapv1beta1.AgentSpec{Mode: kapv1beta1.AgentModeScheduled,
+				Egress: &kapv1beta1.EgressSpec{AllowedHosts: []string{"docs.example.com"}}},
 		},
-		&kapv1alpha1.ModelProvider{
+		&kapv1beta1.ModelProvider{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "openai"},
-			Spec: kapv1alpha1.ModelProviderSpec{Type: kapv1alpha1.ProviderTypeOpenAI,
-				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "openai-key", Key: "apiKey"}},
+			Spec: kapv1beta1.ModelProviderSpec{Type: kapv1beta1.ProviderTypeOpenAI,
+				CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "openai-key", Key: "apiKey"}},
 		},
-		&kapv1alpha1.ToolServer{
+		&kapv1beta1.ToolServer{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "tickets"},
-			Spec:       kapv1alpha1.ToolServerSpec{URL: "http://tickets/mcp"},
+			Spec:       kapv1beta1.ToolServerSpec{URL: "http://tickets/mcp"},
 		},
 		&corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "billing-1", Labels: map[string]string{kapv1alpha1.LabelAgent: "billing"}},
+			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "billing-1", Labels: map[string]string{kapv1beta1.LabelAgent: "billing"}},
 			Spec: corev1.PodSpec{ServiceAccountName: "billing", Volumes: []corev1.Volume{
 				{Name: "db", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: "billing-db"}}},
 			}},
 			Status: corev1.PodStatus{Phase: corev1.PodRunning},
 		},
 		&corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "billing-0", Labels: map[string]string{kapv1alpha1.LabelAgent: "billing"}},
+			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "billing-0", Labels: map[string]string{kapv1beta1.LabelAgent: "billing"}},
 			Spec: corev1.PodSpec{ServiceAccountName: "old", Volumes: []corev1.Volume{
 				{Name: "db", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: "old-db"}}},
 			}},

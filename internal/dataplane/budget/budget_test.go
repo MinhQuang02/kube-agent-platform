@@ -9,7 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 )
 
@@ -320,8 +320,8 @@ func TestUpdateKeepsState(t *testing.T) {
 	}
 }
 
-func fallbackTo(percent int32, model string, replace ...string) *kapv1alpha1.ModelFallback {
-	return &kapv1alpha1.ModelFallback{AtPercent: percent, Models: []kapv1alpha1.ModelReplacement{{Provider: "openai", Replace: replace, With: model}}}
+func fallbackTo(percent int32, model string, replace ...string) *kapv1beta1.ModelFallback {
+	return &kapv1beta1.ModelFallback{AtPercent: percent, Models: []kapv1beta1.ModelReplacement{{Provider: "openai", Replace: replace, With: model}}}
 }
 
 func TestFallback(t *testing.T) {
@@ -390,7 +390,7 @@ func TestFallbackOfSeveralBudgets(t *testing.T) {
 }
 
 func TestFallbackAppliesFirstMatch(t *testing.T) {
-	b := Budget{Fallback: &kapv1alpha1.ModelFallback{Models: []kapv1alpha1.ModelReplacement{
+	b := Budget{Fallback: &kapv1beta1.ModelFallback{Models: []kapv1beta1.ModelReplacement{
 		{Provider: "openai", Replace: []string{"large"}, With: "medium"},
 		{Provider: "openai", Replace: []string{"medium"}, With: "small"},
 	}}}

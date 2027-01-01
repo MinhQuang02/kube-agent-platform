@@ -5,7 +5,7 @@ import (
 	"io"
 	"strconv"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
 )
 
@@ -23,7 +23,7 @@ func (s *Sidecar) writeMetrics(w io.Writer) {
 			sample{value: float64(b.Dropped())})
 	}
 	snap := s.proxy.Config()
-	if snap == nil || snap.Agent.Mode != kapv1alpha1.AgentModeService {
+	if snap == nil || snap.Agent.Mode != kapv1beta1.AgentModeService {
 		return
 	}
 	st := s.proxy.InboundStats()

@@ -13,7 +13,7 @@ type: Opaque
 stringData:
   api-key: replace-me
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: ModelProvider
 metadata:
   name: openai

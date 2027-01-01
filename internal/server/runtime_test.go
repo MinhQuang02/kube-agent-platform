@@ -18,7 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
@@ -28,7 +28,7 @@ func runtimePod(name, agent, node, uid string, containers ...string) *corev1.Pod
 		Spec:       corev1.PodSpec{NodeName: node},
 	}
 	if agent != "" {
-		pod.Labels = map[string]string{kapv1alpha1.LabelAgent: agent}
+		pod.Labels = map[string]string{kapv1beta1.LabelAgent: agent}
 	}
 	for _, c := range containers {
 		pod.Status.ContainerStatuses = append(pod.Status.ContainerStatuses,
@@ -39,16 +39,16 @@ func runtimePod(name, agent, node, uid string, containers ...string) *corev1.Pod
 
 func runtimeObjects() []client.Object {
 	builder := runtimePod("builder-x", "builder", "node-1", "pod-uid-1", "agent", "kap-sidecar")
-	builder.Labels[kapv1alpha1.LabelRevision] = "builder-3"
+	builder.Labels[kapv1beta1.LabelRevision] = "builder-3"
 	return []client.Object{
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "builder", Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentSpec{Mode: kapv1alpha1.AgentModeTask,
-				Observability: &kapv1alpha1.ObservabilitySpec{PayloadCapture: kapv1alpha1.PayloadCaptureFull}},
+			Spec: kapv1beta1.AgentSpec{Mode: kapv1beta1.AgentModeTask,
+				Observability: &kapv1beta1.ObservabilitySpec{PayloadCapture: kapv1beta1.PayloadCaptureFull}},
 		},
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a"},
-			Spec:       kapv1alpha1.AgentSpec{Mode: kapv1alpha1.AgentModeService},
+			Spec:       kapv1beta1.AgentSpec{Mode: kapv1beta1.AgentModeService},
 		},
 		builder,
 		runtimePod("triage-y", "triage", "node-1", "pod-uid-2", "triage"),
@@ -141,7 +141,7 @@ func TestRuntimeEventsAreAttributedToAgentsAndRuns(t *testing.T) {
 	}
 
 	exec := rec.steps[0]
-	if exec.Agent != "builder" || exec.Namespace != "team-a" || exec.Pod != "builder-x" || exec.Mode != kapv1alpha1.AgentModeTask {
+	if exec.Agent != "builder" || exec.Namespace != "team-a" || exec.Pod != "builder-x" || exec.Mode != kapv1beta1.AgentModeTask {
 		t.Errorf("exec attributed to %s/%s pod %s mode %s", exec.Namespace, exec.Agent, exec.Pod, exec.Mode)
 	}
 	if exec.Revision != "builder-3" || rec.steps[1].Revision != "" {

@@ -10,7 +10,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/labels"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/llm"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/run"
 	"github.com/MinhQuang02/kube-agent-platform/internal/oidc"
@@ -43,14 +43,14 @@ type Bundle struct {
 	// Version identifies the bundle content; it changes whenever the content does.
 	Version string `json:"version"`
 
-	Agent       kapv1alpha1.Agent           `json:"agent"`
-	Policies    []kapv1alpha1.AgentPolicy   `json:"policies,omitempty"`
-	Providers   []kapv1alpha1.ModelProvider `json:"providers,omitempty"`
-	ToolServers []kapv1alpha1.ToolServer    `json:"toolServers,omitempty"`
+	Agent       kapv1beta1.Agent           `json:"agent"`
+	Policies    []kapv1beta1.AgentPolicy   `json:"policies,omitempty"`
+	Providers   []kapv1beta1.ModelProvider `json:"providers,omitempty"`
+	ToolServers []kapv1beta1.ToolServer    `json:"toolServers,omitempty"`
 
 	// IdentityProvider authenticates the agent's users. It is absent if the agent
 	// names none or one that does not exist.
-	IdentityProvider *kapv1alpha1.IdentityProvider `json:"identityProvider,omitempty"`
+	IdentityProvider *kapv1beta1.IdentityProvider `json:"identityProvider,omitempty"`
 
 	// Peers lists the agents that the agent may call: those that its spec
 	// grants and that admit it.
@@ -72,7 +72,7 @@ type BudgetRef struct {
 	// Enforce blocks model calls once the budget is exhausted.
 	Enforce bool `json:"enforce,omitempty"`
 	// Fallback replaces models once usage comes close to the limit.
-	Fallback *kapv1alpha1.ModelFallback `json:"fallback,omitempty"`
+	Fallback *kapv1beta1.ModelFallback `json:"fallback,omitempty"`
 }
 
 // PeerRef identifies an agent that the agent may call.
@@ -93,14 +93,14 @@ type PeerUsers struct {
 }
 
 // CredentialKey returns the key of a secret reference in Bundle.Credentials.
-func CredentialKey(ref *kapv1alpha1.SecretKeyReference) string {
+func CredentialKey(ref *kapv1beta1.SecretKeyReference) string {
 	return ref.Name + "/" + ref.Key
 }
 
 // Provider is a model provider prepared for proxying.
 type Provider struct {
 	Name       string
-	Type       kapv1alpha1.ProviderType
+	Type       kapv1beta1.ProviderType
 	BaseURL    *url.URL
 	Credential string
 	pricing    map[string]llm.Pricing
@@ -166,13 +166,13 @@ type Snapshot struct {
 	Peers map[string]*Peer
 	// A2A describes how other agents may call the agent. It is nil if they may
 	// not.
-	A2A *kapv1alpha1.A2ASpec
+	A2A *kapv1beta1.A2ASpec
 	// Concurrency bounds the runs that the pod works on at a time, or is nil.
-	Concurrency *kapv1alpha1.ConcurrencySpec
+	Concurrency *kapv1beta1.ConcurrencySpec
 	// Users describes how the agent's users are authenticated. It is nil if they
 	// are not.
 	Users          *Users
-	PayloadCapture kapv1alpha1.PayloadCaptureMode
+	PayloadCapture kapv1beta1.PayloadCaptureMode
 	Suspended      bool
 	Quarantined    bool
 	StoppedRuns    map[string]string
@@ -205,7 +205,7 @@ func Build(compiler *policy.Compiler, b *Bundle) (*Snapshot, error) {
 		Peers:          map[string]*Peer{},
 		A2A:            agent.Spec.A2A,
 		Concurrency:    agent.Spec.Concurrency,
-		PayloadCapture: kapv1alpha1.PayloadCaptureMetadata,
+		PayloadCapture: kapv1beta1.PayloadCaptureMetadata,
 		Suspended:      agent.Spec.Suspend,
 		Quarantined:    agent.Spec.Quarantine != nil,
 		StoppedRuns:    b.StoppedRuns,
@@ -223,7 +223,7 @@ func Build(compiler *policy.Compiler, b *Bundle) (*Snapshot, error) {
 		p := &b.Policies[i]
 		cp, err := compiler.Compile(p)
 		if err != nil {
-			if p.Spec.Mode == kapv1alpha1.PolicyModeDryRun {
+			if p.Spec.Mode == kapv1beta1.PolicyModeDryRun {
 				continue
 			}
 			cp = failClosedPolicy(p, err)
@@ -272,7 +272,7 @@ func Build(compiler *policy.Compiler, b *Bundle) (*Snapshot, error) {
 	return s, nil
 }
 
-func failClosedPolicy(p *kapv1alpha1.AgentPolicy, compileErr error) *policy.CompiledPolicy {
+func failClosedPolicy(p *kapv1beta1.AgentPolicy, compileErr error) *policy.CompiledPolicy {
 	key := p.Namespace + "/" + p.Name
 	selector := labels.Everything()
 	if s, err := metaSelector(p); err == nil {
@@ -283,13 +283,13 @@ func failClosedPolicy(p *kapv1alpha1.AgentPolicy, compileErr error) *policy.Comp
 		Selector: selector,
 		Rules: []policy.CompiledRule{{
 			Name:    "invalid-policy",
-			Action:  kapv1alpha1.RuleActionDeny,
+			Action:  kapv1beta1.RuleActionDeny,
 			Message: fmt.Sprintf("policy %s is invalid and denies all requests until it is fixed: %v", key, compileErr),
 		}},
 	}
 }
 
-func buildProvider(mp *kapv1alpha1.ModelProvider, creds map[string]string) (*Provider, error) {
+func buildProvider(mp *kapv1beta1.ModelProvider, creds map[string]string) (*Provider, error) {
 	base, err := parseBaseURL(mp.Spec.EffectiveBaseURL())
 	if err != nil {
 		return nil, fmt.Errorf("model provider %s: %w", mp.Name, err)
@@ -308,7 +308,7 @@ func buildProvider(mp *kapv1alpha1.ModelProvider, creds map[string]string) (*Pro
 	return p, nil
 }
 
-func buildToolServer(ts *kapv1alpha1.ToolServer, creds map[string]string) (*ToolServer, error) {
+func buildToolServer(ts *kapv1beta1.ToolServer, creds map[string]string) (*ToolServer, error) {
 	u, err := parseBaseURL(ts.Spec.URL)
 	if err != nil {
 		return nil, fmt.Errorf("tool server %s: %w", ts.Name, err)
@@ -323,7 +323,7 @@ func buildToolServer(ts *kapv1alpha1.ToolServer, creds map[string]string) (*Tool
 	return s, nil
 }
 
-func buildIdentityProvider(ip *kapv1alpha1.IdentityProvider, creds map[string]string) *oidc.Provider {
+func buildIdentityProvider(ip *kapv1beta1.IdentityProvider, creds map[string]string) *oidc.Provider {
 	if ip == nil {
 		return nil
 	}
@@ -333,7 +333,7 @@ func buildIdentityProvider(ip *kapv1alpha1.IdentityProvider, creds map[string]st
 	}
 	if x := ip.Spec.TokenExchange; x != nil {
 		p.Exchange = &oidc.ExchangeClient{TokenURL: x.TokenURL, ID: x.ClientID, Secret: creds[CredentialKey(&x.ClientSecretRef)],
-			SecretInBody: x.ClientAuthentication == kapv1alpha1.ClientAuthenticationPost}
+			SecretInBody: x.ClientAuthentication == kapv1beta1.ClientAuthenticationPost}
 	}
 	return p
 }

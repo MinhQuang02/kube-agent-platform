@@ -17,7 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/budget"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
@@ -268,7 +268,7 @@ type runRef struct {
 // podIsRun reports whether each pod of the agent is one run: an execution of a
 // task or scheduled agent.
 func podIsRun(s *config.Snapshot) bool {
-	return s.Agent.Mode == kapv1alpha1.AgentModeTask || s.Agent.Mode == kapv1alpha1.AgentModeScheduled
+	return s.Agent.Mode == kapv1beta1.AgentModeTask || s.Agent.Mode == kapv1beta1.AgentModeScheduled
 }
 
 // resolveRun attributes a request to a run: by explicit header or baggage, by
@@ -479,7 +479,7 @@ func replaceBody(req *http.Request, body []byte) {
 }
 
 func capture(s *config.Snapshot, payload []byte) []byte {
-	if s.PayloadCapture != kapv1alpha1.PayloadCaptureFull || len(payload) == 0 {
+	if s.PayloadCapture != kapv1beta1.PayloadCaptureFull || len(payload) == 0 {
 		return nil
 	}
 	if len(payload) > maxCapturedPayload {

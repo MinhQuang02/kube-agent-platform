@@ -20,7 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // trafficScript sends requests to the agent one after another, each over its own
@@ -36,7 +36,7 @@ done
 
 // waitForRollout waits until the rollout of an agent has a phase with a stable
 // revision and a candidate.
-func waitForRollout(t *testing.T, agent *kapv1alpha1.Agent, phase kapv1alpha1.RolloutPhase, stable, candidate string) {
+func waitForRollout(t *testing.T, agent *kapv1beta1.Agent, phase kapv1beta1.RolloutPhase, stable, candidate string) {
 	t.Helper()
 	eventually(t, fmt.Sprintf("the rollout of %s to be %s", agent.Name, phase), func(ctx context.Context) error {
 		if err := c.Get(ctx, client.ObjectKeyFromObject(agent), agent); err != nil {
@@ -51,7 +51,7 @@ func waitForRollout(t *testing.T, agent *kapv1alpha1.Agent, phase kapv1alpha1.Ro
 }
 
 // changeAgent updates the current state of an agent.
-func changeAgent(t *testing.T, agent *kapv1alpha1.Agent, change func(*kapv1alpha1.Agent)) {
+func changeAgent(t *testing.T, agent *kapv1beta1.Agent, change func(*kapv1beta1.Agent)) {
 	t.Helper()
 	eventually(t, "the agent to be updated", func(ctx context.Context) error {
 		if err := c.Get(ctx, client.ObjectKeyFromObject(agent), agent); err != nil {
@@ -108,19 +108,19 @@ func TestRollout(t *testing.T) {
 	}
 	// Requests still arrive for a moment after a pod begins to terminate.
 	ctr.Lifecycle = &corev1.Lifecycle{PreStop: &corev1.LifecycleHandler{Sleep: &corev1.SleepAction{Seconds: 5}}}
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: ns},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode:     kapv1alpha1.AgentModeService,
+		Spec: kapv1beta1.AgentSpec{
+			Mode:     kapv1beta1.AgentModeService,
 			Replicas: ptr.To[int32](2),
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{Containers: []corev1.Container{ctr}},
 			}},
-			Models: []kapv1alpha1.ModelAccess{{Provider: "mock", Allow: []string{"mock-1"}}},
-			Rollout: &kapv1alpha1.RolloutSpec{
-				Steps: []kapv1alpha1.RolloutStep{{Weight: 50, MinRuns: ptr.To[int32](5)}},
-				Gates: []kapv1alpha1.RolloutGate{{
-					Name: "denials", Measure: kapv1alpha1.MeasureDenialRate, Threshold: "20", MaxRegression: "5",
+			Models: []kapv1beta1.ModelAccess{{Provider: "mock", Allow: []string{"mock-1"}}},
+			Rollout: &kapv1beta1.RolloutSpec{
+				Steps: []kapv1beta1.RolloutStep{{Weight: 50, MinRuns: ptr.To[int32](5)}},
+				Gates: []kapv1beta1.RolloutGate{{
+					Name: "denials", Measure: kapv1beta1.MeasureDenialRate, Threshold: "20", MaxRegression: "5",
 				}},
 			},
 		},
@@ -128,7 +128,7 @@ func TestRollout(t *testing.T) {
 	service := &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: ns},
 		Spec: corev1.ServiceSpec{
-			Selector: map[string]string{kapv1alpha1.LabelAgent: "triage"},
+			Selector: map[string]string{kapv1beta1.LabelAgent: "triage"},
 			Ports:    []corev1.ServicePort{{Port: 8080, TargetPort: intstr.FromInt32(8080)}},
 		},
 	}
@@ -137,7 +137,7 @@ func TestRollout(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	waitForRollout(t, agent, kapv1alpha1.RolloutComplete, "triage-1", "")
+	waitForRollout(t, agent, kapv1beta1.RolloutComplete, "triage-1", "")
 	waitForDeployment(t, ns, "triage")
 	traffic := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "traffic", Namespace: ns},
@@ -150,30 +150,30 @@ func TestRollout(t *testing.T) {
 
 	// The runs of a good revision promote it.
 	started := time.Now()
-	changeAgent(t, agent, func(a *kapv1alpha1.Agent) {
+	changeAgent(t, agent, func(a *kapv1beta1.Agent) {
 		a.Spec.Workload.Template.Spec.Containers[0].Env = []corev1.EnvVar{{Name: "RELEASE", Value: "2"}}
-		a.Spec.Tools = []kapv1alpha1.ToolAccess{{Server: "mock-tools"}}
+		a.Spec.Tools = []kapv1beta1.ToolAccess{{Server: "mock-tools"}}
 	})
-	waitForRollout(t, agent, kapv1alpha1.RolloutProgressing, "triage-1", "triage-2")
+	waitForRollout(t, agent, kapv1beta1.RolloutProgressing, "triage-1", "triage-2")
 	waitForRunsOf(t, ns, "triage", "triage-2", 5)
-	waitForRollout(t, agent, kapv1alpha1.RolloutComplete, "triage-2", "")
+	waitForRollout(t, agent, kapv1beta1.RolloutComplete, "triage-2", "")
 	t.Logf("revision triage-2 was stable after %s", time.Since(started).Round(time.Second))
-	good := &kapv1alpha1.AgentRevision{}
+	good := &kapv1beta1.AgentRevision{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "triage-2"}, good); err != nil {
 		t.Fatal(err)
 	}
 	if a := good.Status.Analysis; a == nil || a.StepRuns < 5 || a.StableRuns < 5 || len(a.Gates) != 1 ||
-		a.Gates[0].Result != kapv1alpha1.GatePassed || a.Gates[0].Value != "0" {
+		a.Gates[0].Result != kapv1beta1.GatePassed || a.Gates[0].Value != "0" {
 		t.Errorf("analysis of triage-2 = %+v", a)
 	}
 
 	// The next revision may not call the model that its container uses. Only its
 	// own pods lose the model.
-	changeAgent(t, agent, func(a *kapv1alpha1.Agent) {
+	changeAgent(t, agent, func(a *kapv1beta1.Agent) {
 		a.Spec.Workload.Template.Spec.Containers[0].Env = []corev1.EnvVar{{Name: "RELEASE", Value: "3"}}
 		a.Spec.Models[0].Allow = []string{"mock-2"}
 	})
-	waitForRollout(t, agent, kapv1alpha1.RolloutRejected, "triage-2", "")
+	waitForRollout(t, agent, kapv1beta1.RolloutRejected, "triage-2", "")
 	if ro := agent.Status.Rollout; ro.Revision != "triage-3" || !strings.HasPrefix(ro.Message, "gate denials failed") {
 		t.Errorf("rollout = %+v", ro)
 	}
@@ -186,7 +186,7 @@ func TestRollout(t *testing.T) {
 			return err
 		}
 		pods := &corev1.PodList{}
-		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1alpha1.LabelRevision: "triage-3"}); err != nil {
+		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1beta1.LabelRevision: "triage-3"}); err != nil {
 			return err
 		}
 		if len(pods.Items) != 0 {
@@ -196,7 +196,7 @@ func TestRollout(t *testing.T) {
 	})
 	// Pods of a rejected revision that still shut down are governed by the stable
 	// one.
-	rejected := &kapv1alpha1.AgentRevision{}
+	rejected := &kapv1beta1.AgentRevision{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "triage-3"}, rejected); err != nil || rejected.Status.RejectedAt == nil {
 		t.Fatalf("status = %+v, %v", rejected.Status, err)
 	}
@@ -228,36 +228,36 @@ func TestTaskRollout(t *testing.T) {
 	ns := namespace(t)
 	ctx := context.Background()
 	governedMocks(t, ns)
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: ns},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode: kapv1alpha1.AgentModeTask,
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+		Spec: kapv1beta1.AgentSpec{
+			Mode: kapv1beta1.AgentModeTask,
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{Containers: []corev1.Container{container(curlImage, "sh", "-c", `curl -sS -f -X POST "$OPENAI_BASE_URL/chat/completions" \
   -H 'Content-Type: application/json' -d '{"model":"mock-1","messages":[{"role":"user","content":"hello"}]}'`)}},
 			}},
-			Models: []kapv1alpha1.ModelAccess{{Provider: "mock"}},
-			Rollout: &kapv1alpha1.RolloutSpec{
-				Steps:     []kapv1alpha1.RolloutStep{{Weight: 50, MinRuns: ptr.To[int32](1)}},
-				Promotion: kapv1alpha1.RolloutPromotionManual,
+			Models: []kapv1beta1.ModelAccess{{Provider: "mock"}},
+			Rollout: &kapv1beta1.RolloutSpec{
+				Steps:     []kapv1beta1.RolloutStep{{Weight: 50, MinRuns: ptr.To[int32](1)}},
+				Promotion: kapv1beta1.RolloutPromotionManual,
 			},
 		},
 	}
 	if err := c.Create(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	waitForRollout(t, agent, kapv1alpha1.RolloutComplete, "worker-1", "")
-	changeAgent(t, agent, func(a *kapv1alpha1.Agent) {
+	waitForRollout(t, agent, kapv1beta1.RolloutComplete, "worker-1", "")
+	changeAgent(t, agent, func(a *kapv1beta1.Agent) {
 		a.Spec.Workload.Template.Spec.Containers[0].Env = []corev1.EnvVar{{Name: "RELEASE", Value: "2"}}
 	})
-	waitForRollout(t, agent, kapv1alpha1.RolloutProgressing, "worker-1", "worker-2")
+	waitForRollout(t, agent, kapv1beta1.RolloutProgressing, "worker-1", "worker-2")
 
 	// Tasks are assigned at random, so a few are needed to see both revisions.
 	assigned := map[string]string{}
 	for i := 0; i < 30 && len(assigned) < 2; i++ {
-		task := &kapv1alpha1.AgentTask{
+		task := &kapv1beta1.AgentTask{
 			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("job-%d", i), Namespace: ns},
-			Spec:       kapv1alpha1.AgentTaskSpec{Agent: "worker"},
+			Spec:       kapv1beta1.AgentTaskSpec{Agent: "worker"},
 		}
 		if err := c.Create(ctx, task); err != nil {
 			t.Fatal(err)
@@ -278,15 +278,15 @@ func TestTaskRollout(t *testing.T) {
 		if name == "" {
 			t.Fatalf("no task was assigned to revision %s: %v", revision, assigned)
 		}
-		if pod := waitForTask(t, ns, name); pod.Labels[kapv1alpha1.LabelRevision] != revision {
-			t.Errorf("the pod of task %s runs revision %s, want %s", name, pod.Labels[kapv1alpha1.LabelRevision], revision)
+		if pod := waitForTask(t, ns, name); pod.Labels[kapv1beta1.LabelRevision] != revision {
+			t.Errorf("the pod of task %s runs revision %s, want %s", name, pod.Labels[kapv1beta1.LabelRevision], revision)
 		}
 		waitForRunsOf(t, ns, "worker", revision, 1)
 	}
 
-	waitForRollout(t, agent, kapv1alpha1.RolloutAwaitingPromotion, "worker-1", "worker-2")
-	changeAgent(t, agent, func(a *kapv1alpha1.Agent) {
-		metav1.SetMetaDataAnnotation(&a.ObjectMeta, kapv1alpha1.AnnotationPromoteRevision, "worker-2")
+	waitForRollout(t, agent, kapv1beta1.RolloutAwaitingPromotion, "worker-1", "worker-2")
+	changeAgent(t, agent, func(a *kapv1beta1.Agent) {
+		metav1.SetMetaDataAnnotation(&a.ObjectMeta, kapv1beta1.AnnotationPromoteRevision, "worker-2")
 	})
-	waitForRollout(t, agent, kapv1alpha1.RolloutComplete, "worker-2", "")
+	waitForRollout(t, agent, kapv1beta1.RolloutComplete, "worker-2", "")
 }

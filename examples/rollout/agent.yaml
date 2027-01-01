@@ -1,6 +1,6 @@
 # A service agent whose changes take over in steps. A new revision serves half of
 # the requests until its runs show that it works as well as the stable one.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: runbook-assistant

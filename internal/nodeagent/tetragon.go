@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
@@ -43,7 +43,7 @@ type Parser struct {
 	SkipContainers []string
 }
 
-var agentLabel = []byte(`"` + kapv1alpha1.LabelAgent + `"`)
+var agentLabel = []byte(`"` + kapv1beta1.LabelAgent + `"`)
 
 // tetragonEvent holds the fields used from an exported event. Tetragon
 // exports events in protobuf JSON with the field names of the protobuf
@@ -125,7 +125,7 @@ func (p *Parser) Parse(line []byte) (event.RuntimeEvent, bool, error) {
 	default:
 		return event.RuntimeEvent{}, false, nil
 	}
-	if proc == nil || proc.Pod == nil || proc.Pod.Labels[kapv1alpha1.LabelAgent] == "" {
+	if proc == nil || proc.Pod == nil || proc.Pod.Labels[kapv1beta1.LabelAgent] == "" {
 		return event.RuntimeEvent{}, false, nil
 	}
 	pod := proc.Pod

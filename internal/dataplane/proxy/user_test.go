@@ -14,7 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
@@ -64,14 +64,14 @@ func withUsers(u UserTokens) func(*Options) {
 // server on their behalf.
 func userBundle(mcpURL string) *config.Bundle {
 	b := testBundle("http://llm.invalid", mcpURL)
-	b.Agent.Spec.Users = &kapv1alpha1.UsersSpec{IdentityProvider: "corp", Audiences: []string{"triage"}}
-	b.Agent.Spec.Egress = &kapv1alpha1.EgressSpec{AllowedHosts: []string{"pypi.org"}}
-	b.IdentityProvider = &kapv1alpha1.IdentityProvider{
+	b.Agent.Spec.Users = &kapv1beta1.UsersSpec{IdentityProvider: "corp", Audiences: []string{"triage"}}
+	b.Agent.Spec.Egress = &kapv1beta1.EgressSpec{AllowedHosts: []string{"pypi.org"}}
+	b.IdentityProvider = &kapv1beta1.IdentityProvider{
 		ObjectMeta: metav1.ObjectMeta{Name: "corp"},
-		Spec: kapv1alpha1.IdentityProviderSpec{Issuer: testIssuer,
-			TokenExchange: &kapv1alpha1.TokenExchangeSpec{ClientID: "kap", ClientSecretRef: kapv1alpha1.SecretKeyReference{Name: "corp", Key: "secret"}}},
+		Spec: kapv1beta1.IdentityProviderSpec{Issuer: testIssuer,
+			TokenExchange: &kapv1beta1.TokenExchangeSpec{ClientID: "kap", ClientSecretRef: kapv1beta1.SecretKeyReference{Name: "corp", Key: "secret"}}},
 	}
-	b.ToolServers[0].Spec.UserToken = &kapv1alpha1.UserTokenSpec{Audience: "tickets", Header: "X-User-Token"}
+	b.ToolServers[0].Spec.UserToken = &kapv1beta1.UserTokenSpec{Audience: "tickets", Header: "X-User-Token"}
 	return b
 }
 
@@ -387,8 +387,8 @@ func TestToolSessionsOfUsers(t *testing.T) {
 func TestPoliciesOnUsers(t *testing.T) {
 	srv := fakeMCP(t)
 	b := userBundle(srv.URL)
-	b.Policies = []kapv1alpha1.AgentPolicy{denyPolicy(kapv1alpha1.PolicyRule{Name: "alice-only", Action: kapv1alpha1.RuleActionDeny,
-		Match: kapv1alpha1.RuleMatch{Tools: []string{"tickets/*"}},
+	b.Policies = []kapv1beta1.AgentPolicy{denyPolicy(kapv1beta1.PolicyRule{Name: "alice-only", Action: kapv1beta1.RuleActionDeny,
+		Match: kapv1beta1.RuleMatch{Tools: []string{"tickets/*"}},
 		When:  `!("group-of-alice" in run.user.groups) || run.user.id != "alice" || run.user.name != "alice@example.com" || run.user.issuer != "` + testIssuer + `"`})}
 	var p *Proxy
 	var code string
@@ -513,7 +513,7 @@ func TestInboundAgentCallsOnBehalfOfUsers(t *testing.T) {
 		p.AuthorizeEgress(h, "pypi.org", 443)
 		return state
 	})
-	b := servingBundle(&kapv1alpha1.A2ASpec{URL: "http://triage", AgentsOnly: true})
+	b := servingBundle(&kapv1beta1.A2ASpec{URL: "http://triage", AgentsOnly: true})
 	u := userBundle("http://mcp.invalid")
 	b.Agent.Spec.Users, b.IdentityProvider = u.Agent.Spec.Users, u.IdentityProvider
 	b.Agent.Spec.Users.Required = true

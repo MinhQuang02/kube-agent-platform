@@ -17,12 +17,12 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
-func createAgent(t *testing.T, ns string, mutate func(*kapv1alpha1.Agent)) *kapv1alpha1.Agent {
+func createAgent(t *testing.T, ns string, mutate func(*kapv1beta1.Agent)) *kapv1beta1.Agent {
 	t.Helper()
-	agent := managedAgent(kapv1alpha1.AgentModeService)
+	agent := managedAgent(kapv1beta1.AgentModeService)
 	agent.Namespace = ns
 	if mutate != nil {
 		mutate(agent)
@@ -33,10 +33,10 @@ func createAgent(t *testing.T, ns string, mutate func(*kapv1alpha1.Agent)) *kapv
 	return agent
 }
 
-func updateAgent(t *testing.T, agent *kapv1alpha1.Agent, mutate func(*kapv1alpha1.Agent)) {
+func updateAgent(t *testing.T, agent *kapv1beta1.Agent, mutate func(*kapv1beta1.Agent)) {
 	t.Helper()
 	eventually(t, "agent update", func() error {
-		current := &kapv1alpha1.Agent{}
+		current := &kapv1beta1.Agent{}
 		if err := k8sClient.Get(context.Background(), client.ObjectKeyFromObject(agent), current); err != nil {
 			return err
 		}
@@ -53,9 +53,9 @@ func conditionStatus(conds []metav1.Condition, condType string) (metav1.Conditio
 	return c.Status, c.Reason
 }
 
-func waitForAgentCondition(t *testing.T, agent *kapv1alpha1.Agent, condType string, want metav1.ConditionStatus, wantReason string) *kapv1alpha1.Agent {
+func waitForAgentCondition(t *testing.T, agent *kapv1beta1.Agent, condType string, want metav1.ConditionStatus, wantReason string) *kapv1beta1.Agent {
 	t.Helper()
-	current := &kapv1alpha1.Agent{}
+	current := &kapv1beta1.Agent{}
 	eventually(t, fmt.Sprintf("agent condition %s=%s", condType, want), func() error {
 		if err := k8sClient.Get(context.Background(), client.ObjectKeyFromObject(agent), current); err != nil {
 			return err
@@ -74,10 +74,10 @@ func waitForAgentCondition(t *testing.T, agent *kapv1alpha1.Agent, condType stri
 
 // waitForAgentMessage waits for the message of a condition, which can change while the
 // status and the reason stay the same.
-func waitForAgentMessage(t *testing.T, agent *kapv1alpha1.Agent, condType, want string) {
+func waitForAgentMessage(t *testing.T, agent *kapv1beta1.Agent, condType, want string) {
 	t.Helper()
 	eventually(t, fmt.Sprintf("the message of agent condition %s", condType), func() error {
-		current := &kapv1alpha1.Agent{}
+		current := &kapv1beta1.Agent{}
 		if err := k8sClient.Get(context.Background(), client.ObjectKeyFromObject(agent), current); err != nil {
 			return err
 		}
@@ -90,7 +90,7 @@ func waitForAgentMessage(t *testing.T, agent *kapv1alpha1.Agent, condType, want 
 
 // setAvailable reports the Deployment of an agent as available or not, in place of
 // the Deployment controller, which the test environment does not run.
-func setAvailable(t *testing.T, agent *kapv1alpha1.Agent, status corev1.ConditionStatus) {
+func setAvailable(t *testing.T, agent *kapv1beta1.Agent, status corev1.ConditionStatus) {
 	t.Helper()
 	eventually(t, "the availability of deployment "+agent.Name, func() error {
 		d := &appsv1.Deployment{}
@@ -124,9 +124,9 @@ func waitForAbsent(t *testing.T, ns, name string, obj client.Object) {
 func TestAgentServiceLifecycle(t *testing.T) {
 	requireEnvtest(t)
 	ns := newNamespace(t)
-	agent := createAgent(t, ns, func(a *kapv1alpha1.Agent) {
+	agent := createAgent(t, ns, func(a *kapv1beta1.Agent) {
 		a.Spec.Replicas = ptr.To[int32](2)
-		a.Spec.Runtime = &kapv1alpha1.RuntimeSpec{RuntimeClassName: ptr.To("gvisor")}
+		a.Spec.Runtime = &kapv1beta1.RuntimeSpec{RuntimeClassName: ptr.To("gvisor")}
 	})
 
 	deploy := &appsv1.Deployment{}
@@ -134,7 +134,7 @@ func TestAgentServiceLifecycle(t *testing.T) {
 	if *deploy.Spec.Replicas != 2 {
 		t.Errorf("replicas = %d, want 2", *deploy.Spec.Replicas)
 	}
-	if deploy.Spec.Selector.MatchLabels[kapv1alpha1.LabelAgent] != agent.Name {
+	if deploy.Spec.Selector.MatchLabels[kapv1beta1.LabelAgent] != agent.Name {
 		t.Errorf("selector = %v", deploy.Spec.Selector)
 	}
 	pod := deploy.Spec.Template.Spec
@@ -149,11 +149,11 @@ func TestAgentServiceLifecycle(t *testing.T) {
 	}
 
 	// The agent is ready while its Deployment is available.
-	waitForAgentMessage(t, agent, kapv1alpha1.ConditionReady, "0 of 2 pods of the Deployment are available")
+	waitForAgentMessage(t, agent, kapv1beta1.ConditionReady, "0 of 2 pods of the Deployment are available")
 	setAvailable(t, agent, corev1.ConditionTrue)
-	waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionTrue, kapv1alpha1.ReasonReconciled)
+	waitForAgentCondition(t, agent, kapv1beta1.ConditionReady, metav1.ConditionTrue, kapv1beta1.ReasonReconciled)
 	setAvailable(t, agent, corev1.ConditionFalse)
-	current := waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionFalse, kapv1alpha1.ReasonWaitingForPods)
+	current := waitForAgentCondition(t, agent, kapv1beta1.ConditionReady, metav1.ConditionFalse, kapv1beta1.ReasonWaitingForPods)
 	if current.Status.Workload == nil || current.Status.Workload.Kind != "Deployment" {
 		t.Errorf("status.workload = %v", current.Status.Workload)
 	}
@@ -187,9 +187,9 @@ func TestAgentServiceLifecycle(t *testing.T) {
 	})
 
 	// Suspending scales the workload to zero.
-	updateAgent(t, agent, func(a *kapv1alpha1.Agent) { a.Spec.Suspend = true })
-	waitForAgentCondition(t, agent, kapv1alpha1.ConditionSuspended, metav1.ConditionTrue, kapv1alpha1.ReasonSuspended)
-	waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionTrue, kapv1alpha1.ReasonReconciled)
+	updateAgent(t, agent, func(a *kapv1beta1.Agent) { a.Spec.Suspend = true })
+	waitForAgentCondition(t, agent, kapv1beta1.ConditionSuspended, metav1.ConditionTrue, kapv1beta1.ReasonSuspended)
+	waitForAgentCondition(t, agent, kapv1beta1.ConditionReady, metav1.ConditionTrue, kapv1beta1.ReasonReconciled)
 	eventually(t, "deployment scaled to zero", func() error {
 		if err := get(t, ns, agent.Name, deploy); err != nil {
 			return err
@@ -201,16 +201,16 @@ func TestAgentServiceLifecycle(t *testing.T) {
 	})
 
 	// Quarantine creates a deny-all NetworkPolicy, lifting it removes the policy.
-	updateAgent(t, agent, func(a *kapv1alpha1.Agent) {
-		a.Spec.Quarantine = &kapv1alpha1.QuarantineSpec{Reason: "suspicious egress"}
+	updateAgent(t, agent, func(a *kapv1beta1.Agent) {
+		a.Spec.Quarantine = &kapv1beta1.QuarantineSpec{Reason: "suspicious egress"}
 	})
 	np := &networkingv1.NetworkPolicy{}
 	eventually(t, "quarantine policy", func() error { return get(t, ns, "kap-quarantine-triage", np) })
 	if len(np.Spec.PolicyTypes) != 2 || len(np.Spec.Ingress) != 0 || len(np.Spec.Egress) != 0 {
 		t.Errorf("quarantine policy is not deny-all: %+v", np.Spec)
 	}
-	waitForAgentCondition(t, agent, kapv1alpha1.ConditionQuarantined, metav1.ConditionTrue, kapv1alpha1.ReasonQuarantined)
-	updateAgent(t, agent, func(a *kapv1alpha1.Agent) { a.Spec.Quarantine = nil })
+	waitForAgentCondition(t, agent, kapv1beta1.ConditionQuarantined, metav1.ConditionTrue, kapv1beta1.ReasonQuarantined)
+	updateAgent(t, agent, func(a *kapv1beta1.Agent) { a.Spec.Quarantine = nil })
 	waitForAbsent(t, ns, "kap-quarantine-triage", &networkingv1.NetworkPolicy{})
 }
 
@@ -220,10 +220,10 @@ func TestAgentModeChangeRemovesStaleWorkload(t *testing.T) {
 	agent := createAgent(t, ns, nil)
 	eventually(t, "deployment", func() error { return get(t, ns, agent.Name, &appsv1.Deployment{}) })
 
-	updateAgent(t, agent, func(a *kapv1alpha1.Agent) {
-		a.Spec.Mode = kapv1alpha1.AgentModeScheduled
-		a.Spec.Schedule = &kapv1alpha1.ScheduleSpec{Cron: "0 * * * *"}
-		a.Spec.Limits = &kapv1alpha1.RunLimits{MaxDuration: &metav1.Duration{Duration: 5 * time.Minute}}
+	updateAgent(t, agent, func(a *kapv1beta1.Agent) {
+		a.Spec.Mode = kapv1beta1.AgentModeScheduled
+		a.Spec.Schedule = &kapv1beta1.ScheduleSpec{Cron: "0 * * * *"}
+		a.Spec.Limits = &kapv1beta1.RunLimits{MaxDuration: &metav1.Duration{Duration: 5 * time.Minute}}
 	})
 	waitForAbsent(t, ns, agent.Name, &appsv1.Deployment{})
 	cj := &batchv1.CronJob{}
@@ -232,12 +232,12 @@ func TestAgentModeChangeRemovesStaleWorkload(t *testing.T) {
 		t.Errorf("activeDeadlineSeconds = %v, want 300", cj.Spec.JobTemplate.Spec.ActiveDeadlineSeconds)
 	}
 
-	updateAgent(t, agent, func(a *kapv1alpha1.Agent) {
-		a.Spec.Mode = kapv1alpha1.AgentModeTask
+	updateAgent(t, agent, func(a *kapv1beta1.Agent) {
+		a.Spec.Mode = kapv1beta1.AgentModeTask
 		a.Spec.Schedule = nil
 	})
 	waitForAbsent(t, ns, agent.Name, &batchv1.CronJob{})
-	current := waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionTrue, "")
+	current := waitForAgentCondition(t, agent, kapv1beta1.ConditionReady, metav1.ConditionTrue, "")
 	if current.Status.Workload != nil {
 		t.Errorf("task agent reports workload %v", current.Status.Workload)
 	}
@@ -246,13 +246,13 @@ func TestAgentModeChangeRemovesStaleWorkload(t *testing.T) {
 func TestAgentAttachModeManagesNoWorkload(t *testing.T) {
 	requireEnvtest(t)
 	ns := newNamespace(t)
-	agent := createAgent(t, ns, func(a *kapv1alpha1.Agent) {
+	agent := createAgent(t, ns, func(a *kapv1beta1.Agent) {
 		a.Name = "attached"
-		a.Spec.Workload = kapv1alpha1.AgentWorkload{
+		a.Spec.Workload = kapv1beta1.AgentWorkload{
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "existing"}},
 		}
 	})
-	current := waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionTrue, "")
+	current := waitForAgentCondition(t, agent, kapv1beta1.ConditionReady, metav1.ConditionTrue, "")
 	if current.Status.ServiceAccountName != "" || current.Status.Workload != nil {
 		t.Errorf("attached agent status = %+v", current.Status)
 	}
@@ -267,20 +267,20 @@ func TestAgentAttachModeManagesNoWorkload(t *testing.T) {
 func TestAgentReportsMissingReferences(t *testing.T) {
 	requireEnvtest(t)
 	ns := newNamespace(t)
-	agent := createAgent(t, ns, func(a *kapv1alpha1.Agent) {
-		a.Spec.Models = []kapv1alpha1.ModelAccess{{Provider: "openai"}}
+	agent := createAgent(t, ns, func(a *kapv1beta1.Agent) {
+		a.Spec.Models = []kapv1beta1.ModelAccess{{Provider: "openai"}}
 	})
-	waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionFalse, kapv1alpha1.ReasonInvalidReferences)
+	waitForAgentCondition(t, agent, kapv1beta1.ConditionReady, metav1.ConditionFalse, kapv1beta1.ReasonInvalidReferences)
 
-	provider := &kapv1alpha1.ModelProvider{
+	provider := &kapv1beta1.ModelProvider{
 		ObjectMeta: metav1.ObjectMeta{Name: "openai", Namespace: ns},
-		Spec:       kapv1alpha1.ModelProviderSpec{Type: kapv1alpha1.ProviderTypeOpenAI},
+		Spec:       kapv1beta1.ModelProviderSpec{Type: kapv1beta1.ProviderTypeOpenAI},
 	}
 	if err := k8sClient.Create(context.Background(), provider); err != nil {
 		t.Fatal(err)
 	}
 	setAvailable(t, agent, corev1.ConditionTrue)
-	waitForAgentCondition(t, agent, kapv1alpha1.ConditionReady, metav1.ConditionTrue, kapv1alpha1.ReasonReconciled)
+	waitForAgentCondition(t, agent, kapv1beta1.ConditionReady, metav1.ConditionTrue, kapv1beta1.ReasonReconciled)
 }
 
 func TestAgentValidation(t *testing.T) {
@@ -288,79 +288,79 @@ func TestAgentValidation(t *testing.T) {
 	ns := newNamespace(t)
 	tests := []struct {
 		name   string
-		mutate func(*kapv1alpha1.Agent)
+		mutate func(*kapv1beta1.Agent)
 	}{
-		{"template and selector", func(a *kapv1alpha1.Agent) {
+		{"template and selector", func(a *kapv1beta1.Agent) {
 			a.Spec.Workload.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{"a": "b"}}
 		}},
-		{"neither template nor selector", func(a *kapv1alpha1.Agent) { a.Spec.Workload.Template = nil }},
-		{"scheduled without schedule", func(a *kapv1alpha1.Agent) { a.Spec.Mode = kapv1alpha1.AgentModeScheduled }},
-		{"replicas for task", func(a *kapv1alpha1.Agent) {
-			a.Spec.Mode = kapv1alpha1.AgentModeTask
+		{"neither template nor selector", func(a *kapv1beta1.Agent) { a.Spec.Workload.Template = nil }},
+		{"scheduled without schedule", func(a *kapv1beta1.Agent) { a.Spec.Mode = kapv1beta1.AgentModeScheduled }},
+		{"replicas for task", func(a *kapv1beta1.Agent) {
+			a.Spec.Mode = kapv1beta1.AgentModeTask
 			a.Spec.Replicas = ptr.To[int32](2)
 		}},
-		{"rollout of a scheduled agent", func(a *kapv1alpha1.Agent) {
-			a.Spec.Mode = kapv1alpha1.AgentModeScheduled
-			a.Spec.Schedule = &kapv1alpha1.ScheduleSpec{Cron: "0 * * * *"}
-			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{}
+		{"rollout of a scheduled agent", func(a *kapv1beta1.Agent) {
+			a.Spec.Mode = kapv1beta1.AgentModeScheduled
+			a.Spec.Schedule = &kapv1beta1.ScheduleSpec{Cron: "0 * * * *"}
+			a.Spec.Rollout = &kapv1beta1.RolloutSpec{}
 		}},
-		{"rollout of an attached agent", func(a *kapv1alpha1.Agent) {
-			a.Spec.Workload = kapv1alpha1.AgentWorkload{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"a": "b"}}}
-			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{}
+		{"rollout of an attached agent", func(a *kapv1beta1.Agent) {
+			a.Spec.Workload = kapv1beta1.AgentWorkload{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"a": "b"}}}
+			a.Spec.Rollout = &kapv1beta1.RolloutSpec{}
 		}},
-		{"rollout step without weight", func(a *kapv1alpha1.Agent) {
-			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Steps: []kapv1alpha1.RolloutStep{{}}}
+		{"rollout step without weight", func(a *kapv1beta1.Agent) {
+			a.Spec.Rollout = &kapv1beta1.RolloutSpec{Steps: []kapv1beta1.RolloutStep{{}}}
 		}},
-		{"gate without a condition", func(a *kapv1alpha1.Agent) {
-			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Steps: []kapv1alpha1.RolloutStep{{Weight: 10}}, Gates: []kapv1alpha1.RolloutGate{{Name: "a", Measure: kapv1alpha1.MeasureErrorRate}}}
+		{"gate without a condition", func(a *kapv1beta1.Agent) {
+			a.Spec.Rollout = &kapv1beta1.RolloutSpec{Steps: []kapv1beta1.RolloutStep{{Weight: 10}}, Gates: []kapv1beta1.RolloutGate{{Name: "a", Measure: kapv1beta1.MeasureErrorRate}}}
 		}},
-		{"score gate without a score", func(a *kapv1alpha1.Agent) {
-			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Steps: []kapv1alpha1.RolloutStep{{Weight: 10}}, Gates: []kapv1alpha1.RolloutGate{{Name: "a", Measure: kapv1alpha1.MeasureScore, Threshold: "0.8"}}}
+		{"score gate without a score", func(a *kapv1beta1.Agent) {
+			a.Spec.Rollout = &kapv1beta1.RolloutSpec{Steps: []kapv1beta1.RolloutStep{{Weight: 10}}, Gates: []kapv1beta1.RolloutGate{{Name: "a", Measure: kapv1beta1.MeasureScore, Threshold: "0.8"}}}
 		}},
-		{"score of another measure", func(a *kapv1alpha1.Agent) {
-			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Steps: []kapv1alpha1.RolloutStep{{Weight: 10}}, Gates: []kapv1alpha1.RolloutGate{{Name: "a", Measure: kapv1alpha1.MeasureErrorRate, Score: "helpful", Threshold: "1"}}}
+		{"score of another measure", func(a *kapv1beta1.Agent) {
+			a.Spec.Rollout = &kapv1beta1.RolloutSpec{Steps: []kapv1beta1.RolloutStep{{Weight: 10}}, Gates: []kapv1beta1.RolloutGate{{Name: "a", Measure: kapv1beta1.MeasureErrorRate, Score: "helpful", Threshold: "1"}}}
 		}},
-		{"score threshold above 1", func(a *kapv1alpha1.Agent) {
-			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Steps: []kapv1alpha1.RolloutStep{{Weight: 10}}, Gates: []kapv1alpha1.RolloutGate{{Name: "a", Measure: kapv1alpha1.MeasureScore, Score: "helpful", Threshold: "80"}}}
+		{"score threshold above 1", func(a *kapv1beta1.Agent) {
+			a.Spec.Rollout = &kapv1beta1.RolloutSpec{Steps: []kapv1beta1.RolloutStep{{Weight: 10}}, Gates: []kapv1beta1.RolloutGate{{Name: "a", Measure: kapv1beta1.MeasureScore, Score: "helpful", Threshold: "80"}}}
 		}},
-		{"gates without steps", func(a *kapv1alpha1.Agent) {
-			a.Spec.Rollout = &kapv1alpha1.RolloutSpec{Gates: []kapv1alpha1.RolloutGate{{Name: "a", Measure: kapv1alpha1.MeasureErrorRate, Threshold: "1"}}}
+		{"gates without steps", func(a *kapv1beta1.Agent) {
+			a.Spec.Rollout = &kapv1beta1.RolloutSpec{Gates: []kapv1beta1.RolloutGate{{Name: "a", Measure: kapv1beta1.MeasureErrorRate, Threshold: "1"}}}
 		}},
-		{"invalid money", func(a *kapv1alpha1.Agent) {
-			a.Spec.Limits = &kapv1alpha1.RunLimits{MaxCost: ptr.To(kapv1alpha1.Money("1.2345678"))}
+		{"invalid money", func(a *kapv1beta1.Agent) {
+			a.Spec.Limits = &kapv1beta1.RunLimits{MaxCost: ptr.To(kapv1beta1.Money("1.2345678"))}
 		}},
-		{"invalid egress host", func(a *kapv1alpha1.Agent) {
-			a.Spec.Egress = &kapv1alpha1.EgressSpec{AllowedHosts: []string{"https://example.com"}}
+		{"invalid egress host", func(a *kapv1beta1.Agent) {
+			a.Spec.Egress = &kapv1beta1.EgressSpec{AllowedHosts: []string{"https://example.com"}}
 		}},
-		{"SLO target of 100", func(a *kapv1alpha1.Agent) {
-			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{{Name: "a", Indicator: kapv1alpha1.SLIDenials, Target: "100"}}
+		{"SLO target of 100", func(a *kapv1beta1.Agent) {
+			a.Spec.SLOs = []kapv1beta1.ServiceLevelObjective{{Name: "a", Indicator: kapv1beta1.SLIDenials, Target: "100"}}
 		}},
-		{"SLO target of 0", func(a *kapv1alpha1.Agent) {
-			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{{Name: "a", Indicator: kapv1alpha1.SLIDenials, Target: "0.0"}}
+		{"SLO target of 0", func(a *kapv1beta1.Agent) {
+			a.Spec.SLOs = []kapv1beta1.ServiceLevelObjective{{Name: "a", Indicator: kapv1beta1.SLIDenials, Target: "0.0"}}
 		}},
-		{"latency SLO without threshold", func(a *kapv1alpha1.Agent) {
-			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{{Name: "a", Indicator: kapv1alpha1.SLILatency, Target: "99"}}
+		{"latency SLO without threshold", func(a *kapv1beta1.Agent) {
+			a.Spec.SLOs = []kapv1beta1.ServiceLevelObjective{{Name: "a", Indicator: kapv1beta1.SLILatency, Target: "99"}}
 		}},
-		{"latency SLO threshold between buckets", func(a *kapv1alpha1.Agent) {
-			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{{Name: "a", Indicator: kapv1alpha1.SLILatency, Target: "99", Threshold: "3s"}}
+		{"latency SLO threshold between buckets", func(a *kapv1beta1.Agent) {
+			a.Spec.SLOs = []kapv1beta1.ServiceLevelObjective{{Name: "a", Indicator: kapv1beta1.SLILatency, Target: "99", Threshold: "3s"}}
 		}},
-		{"threshold on an availability SLO", func(a *kapv1alpha1.Agent) {
-			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{{Name: "a", Indicator: kapv1alpha1.SLIAvailability, Target: "99", Threshold: "1s"}}
+		{"threshold on an availability SLO", func(a *kapv1beta1.Agent) {
+			a.Spec.SLOs = []kapv1beta1.ServiceLevelObjective{{Name: "a", Indicator: kapv1beta1.SLIAvailability, Target: "99", Threshold: "1s"}}
 		}},
-		{"operation on a denials SLO", func(a *kapv1alpha1.Agent) {
-			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{{Name: "a", Indicator: kapv1alpha1.SLIDenials, Target: "99",
-				Operation: kapv1alpha1.StepKindToolCall}}
+		{"operation on a denials SLO", func(a *kapv1beta1.Agent) {
+			a.Spec.SLOs = []kapv1beta1.ServiceLevelObjective{{Name: "a", Indicator: kapv1beta1.SLIDenials, Target: "99",
+				Operation: kapv1beta1.StepKindToolCall}}
 		}},
-		{"duplicate SLO names", func(a *kapv1alpha1.Agent) {
-			a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{
-				{Name: "a", Indicator: kapv1alpha1.SLIDenials, Target: "99"},
-				{Name: "a", Indicator: kapv1alpha1.SLIToolErrors, Target: "99"},
+		{"duplicate SLO names", func(a *kapv1beta1.Agent) {
+			a.Spec.SLOs = []kapv1beta1.ServiceLevelObjective{
+				{Name: "a", Indicator: kapv1beta1.SLIDenials, Target: "99"},
+				{Name: "a", Indicator: kapv1beta1.SLIToolErrors, Target: "99"},
 			}
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			agent := managedAgent(kapv1alpha1.AgentModeService)
+			agent := managedAgent(kapv1beta1.AgentModeService)
 			agent.Namespace = ns
 			tt.mutate(agent)
 			err := k8sClient.Create(context.Background(), agent)

@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/run"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -26,7 +26,7 @@ func (p *Proxy) AuthorizeEgress(h http.Header, host string, port int) event.Deci
 
 	in := policy.Input{
 		Agent:   s.Agent,
-		Request: policy.Request{Operation: kapv1alpha1.OperationEgress, Host: host, Port: port},
+		Request: policy.Request{Operation: kapv1beta1.OperationEgress, Host: host, Port: port},
 	}
 	ref := p.resolveRun(h, s)
 	stopReason := ""

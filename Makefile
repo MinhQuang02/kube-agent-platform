@@ -23,6 +23,7 @@ GOLANGCI_LINT_VERSION ?= v2.16.0
 KUSTOMIZE_VERSION ?= v5.8.3
 KIND_VERSION ?= v0.33.0
 HELM_VERSION ?= v4.3.3
+CRDIFY_VERSION ?= v0.6.0
 
 LOCALBIN ?= $(shell pwd)/bin
 CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
@@ -32,6 +33,7 @@ GOLANGCI_LINT ?= $(LOCALBIN)/golangci-lint
 KUSTOMIZE ?= $(LOCALBIN)/kustomize
 KIND ?= $(LOCALBIN)/kind
 HELM ?= $(LOCALBIN)/helm
+CRDIFY ?= $(LOCALBIN)/crdify
 
 KIND_CLUSTER ?= kap-dev
 CONTAINER_TOOL ?= docker
@@ -53,11 +55,12 @@ help: ## Display this help.
 # Only the kap.dev API defines custom resources; the records.kap.dev types are
 # served by kap-server and need no generated code.
 generate: controller-gen ## Generate DeepCopy implementations.
-	$(CONTROLLER_GEN) object paths="./api/v1alpha1/..."
+	$(CONTROLLER_GEN) object paths="./api/v1beta1/..."
 
 .PHONY: manifests
 manifests: controller-gen ## Generate CRD and RBAC manifests.
-	$(CONTROLLER_GEN) crd paths="./api/v1alpha1/..." output:crd:artifacts:config=config/crd/bases
+	$(CONTROLLER_GEN) crd paths="./api/v1beta1/..." output:crd:artifacts:config=config/crd/bases
+	go run ./hack/crdversions config/crd/bases
 	$(CONTROLLER_GEN) rbac:roleName=kap-controller paths="./internal/controller/..." output:rbac:artifacts:config=config/rbac
 	$(CONTROLLER_GEN) rbac:roleName=kap-server paths="./internal/server/..." output:rbac:artifacts:config=config/server
 	$(MAKE) --no-print-directory chart-files
@@ -80,6 +83,20 @@ verify-generated: generate manifests ## Fail if generated files are out of date.
 	@test -z "$$(git status --porcelain -- api config charts)" || \
 		(git status --porcelain -- api config charts; git diff -- api config charts; \
 		echo "Generated files are out of date: run 'make generate manifests'"; exit 1)
+
+# The last release that the working tree is based on.
+CRDS_BASE ?= $(shell git describe --tags --abbrev=0 --match 'v*')
+
+.PHONY: verify-crds
+verify-crds: crdify ## Fail if the CRDs are not compatible with those of the last release.
+	@test -n "$(CRDS_BASE)" || (echo "no release found: fetch the tags, or set CRDS_BASE"; exit 1)
+	@mkdir -p $(LOCALBIN)/crds-base
+	@for f in config/crd/bases/*.yaml; do \
+		base="$(LOCALBIN)/crds-base/$$(basename "$$f")"; \
+		git show "$(CRDS_BASE):$$f" > "$$base" 2>/dev/null || continue; \
+		echo "==> $$f"; \
+		$(CRDIFY) "file://$$base" "file://$$f" || exit 1; \
+	done
 
 .PHONY: fmt
 fmt: golangci-lint ## Format code.
@@ -311,6 +328,10 @@ kustomize: $(LOCALBIN) ## Install kustomize.
 helm: $(LOCALBIN) ## Install helm.
 	@test -x $(HELM) && $(HELM) version --short | grep -q $(HELM_VERSION) || \
 		GOBIN=$(LOCALBIN) go install helm.sh/helm/v4/cmd/helm@$(HELM_VERSION)
+
+.PHONY: crdify
+crdify: $(LOCALBIN) ## Install crdify.
+	@test -x $(CRDIFY) || GOBIN=$(LOCALBIN) go install sigs.k8s.io/crdify@$(CRDIFY_VERSION)
 
 .PHONY: kind
 kind: $(LOCALBIN) ## Install kind.

@@ -56,7 +56,7 @@ spec:
       port: 8080
       targetPort: http
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: ToolServer
 metadata:
   name: demo-tools

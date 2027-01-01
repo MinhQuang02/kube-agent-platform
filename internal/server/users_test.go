@@ -11,7 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 )
 
@@ -21,31 +21,31 @@ func serveUsers(t *testing.T, c client.Client) {
 	t.Helper()
 	ctx := context.Background()
 	key := types.NamespacedName{Namespace: "team-a", Name: "triage"}
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := c.Get(ctx, key, agent); err != nil {
 		t.Fatal(err)
 	}
-	agent.Spec.Users = &kapv1alpha1.UsersSpec{IdentityProvider: "corp", Audiences: []string{"triage"}}
+	agent.Spec.Users = &kapv1beta1.UsersSpec{IdentityProvider: "corp", Audiences: []string{"triage"}}
 	if err := c.Update(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	servers := &kapv1alpha1.ToolServerList{}
+	servers := &kapv1beta1.ToolServerList{}
 	if err := c.List(ctx, servers, client.InNamespace("team-a")); err != nil {
 		t.Fatal(err)
 	}
 	for i := range servers.Items {
-		servers.Items[i].Spec.UserToken = &kapv1alpha1.UserTokenSpec{Audience: "tickets"}
+		servers.Items[i].Spec.UserToken = &kapv1beta1.UserTokenSpec{Audience: "tickets"}
 		if err := c.Update(ctx, &servers.Items[i]); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-func identityProvider(namespace, issuer string) *kapv1alpha1.IdentityProvider {
-	return &kapv1alpha1.IdentityProvider{
+func identityProvider(namespace, issuer string) *kapv1beta1.IdentityProvider {
+	return &kapv1beta1.IdentityProvider{
 		ObjectMeta: metav1.ObjectMeta{Name: "corp", Namespace: namespace},
-		Spec: kapv1alpha1.IdentityProviderSpec{Issuer: issuer,
-			TokenExchange: &kapv1alpha1.TokenExchangeSpec{ClientID: "kap", ClientSecretRef: kapv1alpha1.SecretKeyReference{Name: "corp", Key: "secret"}}},
+		Spec: kapv1beta1.IdentityProviderSpec{Issuer: issuer,
+			TokenExchange: &kapv1beta1.TokenExchangeSpec{ClientID: "kap", ClientSecretRef: kapv1beta1.SecretKeyReference{Name: "corp", Key: "secret"}}},
 	}
 }
 
@@ -91,23 +91,23 @@ func TestBundleCarriesIdentityProvider(t *testing.T) {
 func TestBundleDescribesUsersOfPeers(t *testing.T) {
 	ctx := context.Background()
 	h, c := newHandler(t)
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent); err != nil {
 		t.Fatal(err)
 	}
-	agent.Spec.Agents = []kapv1alpha1.AgentAccess{{Agent: "crm"}, {Agent: "search"}, {Agent: "misconfigured"}}
+	agent.Spec.Agents = []kapv1beta1.AgentAccess{{Agent: "crm"}, {Agent: "search"}, {Agent: "misconfigured"}}
 	if err := c.Update(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	peer := func(name string, users *kapv1alpha1.UsersSpec) *kapv1alpha1.Agent {
-		return &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentSpec{A2A: &kapv1alpha1.A2ASpec{URL: "http://" + name}, Users: users}}
+	peer := func(name string, users *kapv1beta1.UsersSpec) *kapv1beta1.Agent {
+		return &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team-a"},
+			Spec: kapv1beta1.AgentSpec{A2A: &kapv1beta1.A2ASpec{URL: "http://" + name}, Users: users}}
 	}
 	for _, obj := range []client.Object{
 		identityProvider("team-a", "https://login.example.com"),
-		peer("crm", &kapv1alpha1.UsersSpec{IdentityProvider: "corp", Audiences: []string{"crm", "crm-legacy"}, Header: "X-User-Token"}),
+		peer("crm", &kapv1beta1.UsersSpec{IdentityProvider: "corp", Audiences: []string{"crm", "crm-legacy"}, Header: "X-User-Token"}),
 		peer("search", nil),
-		peer("misconfigured", &kapv1alpha1.UsersSpec{IdentityProvider: "absent", Audiences: []string{"x"}}),
+		peer("misconfigured", &kapv1beta1.UsersSpec{IdentityProvider: "absent", Audiences: []string{"x"}}),
 	} {
 		if err := c.Create(ctx, obj); err != nil {
 			t.Fatal(err)

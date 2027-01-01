@@ -1,5 +1,5 @@
 # A CrewAI crew that runs every weekday morning. Each execution is a run.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: runbook-digest

@@ -1,4 +1,4 @@
-package v1alpha1
+package v1beta1
 
 // Money is a non-negative decimal amount in US dollars with at most six
 // fractional digits, for example "2.50" or "0.000150".

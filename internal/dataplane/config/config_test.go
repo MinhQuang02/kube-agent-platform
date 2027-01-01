@@ -8,7 +8,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 	"github.com/MinhQuang02/kube-agent-platform/internal/oidc"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -17,33 +17,33 @@ import (
 func bundle() *Bundle {
 	return &Bundle{
 		Version: "v1",
-		Agent: kapv1alpha1.Agent{
+		Agent: kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a", Labels: map[string]string{"tier": "prod"}},
-			Spec: kapv1alpha1.AgentSpec{
-				Mode:   kapv1alpha1.AgentModeTask,
-				Models: []kapv1alpha1.ModelAccess{{Provider: "openai"}},
-				Tools:  []kapv1alpha1.ToolAccess{{Server: "tickets"}},
-				Limits: &kapv1alpha1.RunLimits{MaxSteps: ptr.To[int32](20), MaxCost: ptr.To(kapv1alpha1.Money("1.00"))},
+			Spec: kapv1beta1.AgentSpec{
+				Mode:   kapv1beta1.AgentModeTask,
+				Models: []kapv1beta1.ModelAccess{{Provider: "openai"}},
+				Tools:  []kapv1beta1.ToolAccess{{Server: "tickets"}},
+				Limits: &kapv1beta1.RunLimits{MaxSteps: ptr.To[int32](20), MaxCost: ptr.To(kapv1beta1.Money("1.00"))},
 			},
 		},
-		Providers: []kapv1alpha1.ModelProvider{{
+		Providers: []kapv1beta1.ModelProvider{{
 			ObjectMeta: metav1.ObjectMeta{Name: "openai"},
-			Spec: kapv1alpha1.ModelProviderSpec{
-				Type:           kapv1alpha1.ProviderTypeOpenAI,
-				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "openai", Key: "api-key"},
-				Models: []kapv1alpha1.ModelDefinition{{
+			Spec: kapv1beta1.ModelProviderSpec{
+				Type:           kapv1beta1.ProviderTypeOpenAI,
+				CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "openai", Key: "api-key"},
+				Models: []kapv1beta1.ModelDefinition{{
 					Name:    "gpt-5-mini",
-					Pricing: &kapv1alpha1.ModelPricing{InputPerMillionTokens: "0.25", OutputPerMillionTokens: "2.00"},
+					Pricing: &kapv1beta1.ModelPricing{InputPerMillionTokens: "0.25", OutputPerMillionTokens: "2.00"},
 				}},
 			},
 		}},
-		ToolServers: []kapv1alpha1.ToolServer{{
+		ToolServers: []kapv1beta1.ToolServer{{
 			ObjectMeta: metav1.ObjectMeta{Name: "tickets"},
-			Spec:       kapv1alpha1.ToolServerSpec{URL: "http://tickets.tools.svc:8080/mcp/"},
+			Spec:       kapv1beta1.ToolServerSpec{URL: "http://tickets.tools.svc:8080/mcp/"},
 		}, {
 			ObjectMeta: metav1.ObjectMeta{Name: "billing"},
-			Spec: kapv1alpha1.ToolServerSpec{URL: "http://billing.tools.svc:8080/mcp",
-				IdentityToken: &kapv1alpha1.IdentityTokenSpec{}},
+			Spec: kapv1beta1.ToolServerSpec{URL: "http://billing.tools.svc:8080/mcp",
+				IdentityToken: &kapv1beta1.IdentityTokenSpec{}},
 		}},
 		Credentials: map[string]string{"openai/api-key": "sk-test"},
 	}
@@ -52,19 +52,19 @@ func bundle() *Bundle {
 func TestBuild(t *testing.T) {
 	c, _ := policy.NewCompiler()
 	b := bundle()
-	b.Policies = []kapv1alpha1.AgentPolicy{
+	b.Policies = []kapv1beta1.AgentPolicy{
 		{
 			ObjectMeta: metav1.ObjectMeta{Name: "prod", Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentPolicySpec{
+			Spec: kapv1beta1.AgentPolicySpec{
 				AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"tier": "prod"}},
-				Rules:         []kapv1alpha1.PolicyRule{{Name: "r", Action: kapv1alpha1.RuleActionDeny, Match: kapv1alpha1.RuleMatch{Tools: []string{"*/delete_*"}}}},
+				Rules:         []kapv1beta1.PolicyRule{{Name: "r", Action: kapv1beta1.RuleActionDeny, Match: kapv1beta1.RuleMatch{Tools: []string{"*/delete_*"}}}},
 			},
 		},
 		{
 			ObjectMeta: metav1.ObjectMeta{Name: "dev", Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentPolicySpec{
+			Spec: kapv1beta1.AgentPolicySpec{
 				AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"tier": "dev"}},
-				Rules:         []kapv1alpha1.PolicyRule{{Name: "r", Action: kapv1alpha1.RuleActionDeny}},
+				Rules:         []kapv1beta1.PolicyRule{{Name: "r", Action: kapv1beta1.RuleActionDeny}},
 			},
 		},
 	}
@@ -72,7 +72,7 @@ func TestBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Agent.Name != "triage" || s.Agent.Mode != kapv1alpha1.AgentModeTask || s.Version != "v1" {
+	if s.Agent.Name != "triage" || s.Agent.Mode != kapv1beta1.AgentModeTask || s.Version != "v1" {
 		t.Errorf("agent = %+v", s.Agent)
 	}
 	if len(s.Policies) != 1 || s.Policies[0].Key != "team-a/prod" {
@@ -82,7 +82,7 @@ func TestBuild(t *testing.T) {
 		t.Errorf("limits = %+v", s.Limits)
 	}
 	p := s.Providers["openai"]
-	if p == nil || p.Credential != "sk-test" || p.BaseURL.String() != kapv1alpha1.DefaultOpenAIBaseURL {
+	if p == nil || p.Credential != "sk-test" || p.BaseURL.String() != kapv1beta1.DefaultOpenAIBaseURL {
 		t.Fatalf("provider = %+v", p)
 	}
 	if p.Pricing("gpt-5-mini").Output != money.MustParse("2.00") || p.Pricing("unknown").Input != 0 {
@@ -94,7 +94,7 @@ func TestBuild(t *testing.T) {
 	if ts := s.ToolServers["billing"]; ts == nil || ts.IdentityHeader != "Authorization" {
 		t.Errorf("tool server with identity tokens = %+v", ts)
 	}
-	if s.PayloadCapture != kapv1alpha1.PayloadCaptureMetadata {
+	if s.PayloadCapture != kapv1beta1.PayloadCaptureMetadata {
 		t.Errorf("payload capture = %q", s.PayloadCapture)
 	}
 }
@@ -102,17 +102,17 @@ func TestBuild(t *testing.T) {
 func TestBuildInvalidPolicyFailsClosed(t *testing.T) {
 	c, _ := policy.NewCompiler()
 	b := bundle()
-	b.Policies = []kapv1alpha1.AgentPolicy{
+	b.Policies = []kapv1beta1.AgentPolicy{
 		{
 			ObjectMeta: metav1.ObjectMeta{Name: "broken", Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{
-				{Name: "r", Action: kapv1alpha1.RuleActionDeny, When: "run.steps >"},
+			Spec: kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{
+				{Name: "r", Action: kapv1beta1.RuleActionDeny, When: "run.steps >"},
 			}},
 		},
 		{
 			ObjectMeta: metav1.ObjectMeta{Name: "broken-dry", Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentPolicySpec{Mode: kapv1alpha1.PolicyModeDryRun, Rules: []kapv1alpha1.PolicyRule{
-				{Name: "r", Action: kapv1alpha1.RuleActionDeny, When: "run.steps >"},
+			Spec: kapv1beta1.AgentPolicySpec{Mode: kapv1beta1.PolicyModeDryRun, Rules: []kapv1beta1.PolicyRule{
+				{Name: "r", Action: kapv1beta1.RuleActionDeny, When: "run.steps >"},
 			}},
 		},
 	}
@@ -125,7 +125,7 @@ func TestBuildInvalidPolicyFailsClosed(t *testing.T) {
 	}
 	d := policy.Authorize(s.Capabilities, s.Policies, policy.Input{
 		Agent:   s.Agent,
-		Request: policy.Request{Operation: kapv1alpha1.OperationModelCall, Provider: "openai", Model: "gpt-5-mini"},
+		Request: policy.Request{Operation: kapv1beta1.OperationModelCall, Provider: "openai", Model: "gpt-5-mini"},
 	})
 	if d.Allowed || !strings.Contains(d.Reason, "team-a/broken is invalid") {
 		t.Errorf("decision = %+v", d)
@@ -142,7 +142,7 @@ func TestBuildErrors(t *testing.T) {
 		t.Errorf("Build() error = %v", err)
 	}
 	b = bundle()
-	b.Agent.Spec.Limits.MaxCost = ptr.To(kapv1alpha1.Money("x"))
+	b.Agent.Spec.Limits.MaxCost = ptr.To(kapv1beta1.Money("x"))
 	if _, err := Build(c, b); err == nil {
 		t.Error("invalid limits accepted")
 	}
@@ -151,11 +151,11 @@ func TestBuildErrors(t *testing.T) {
 func TestBuildUsers(t *testing.T) {
 	c, _ := policy.NewCompiler()
 	b := bundle()
-	b.Agent.Spec.Mode = kapv1alpha1.AgentModeService
-	b.Agent.Spec.Users = &kapv1alpha1.UsersSpec{IdentityProvider: "corp", Audiences: []string{"triage"}, Required: true}
-	b.ToolServers[0].Spec.UserToken = &kapv1alpha1.UserTokenSpec{Audience: "tickets", Resource: "https://tickets", Scopes: []string{"read"}}
+	b.Agent.Spec.Mode = kapv1beta1.AgentModeService
+	b.Agent.Spec.Users = &kapv1beta1.UsersSpec{IdentityProvider: "corp", Audiences: []string{"triage"}, Required: true}
+	b.ToolServers[0].Spec.UserToken = &kapv1beta1.UserTokenSpec{Audience: "tickets", Resource: "https://tickets", Scopes: []string{"read"}}
 	b.Peers = []PeerRef{{Namespace: "team-a", Name: "crm", URL: "http://crm", Users: &PeerUsers{Issuer: "https://login", Audience: "crm", Header: "Authorization"}}}
-	b.Agent.Spec.Agents = []kapv1alpha1.AgentAccess{{Agent: "crm"}}
+	b.Agent.Spec.Agents = []kapv1beta1.AgentAccess{{Agent: "crm"}}
 
 	// The provider does not exist, which must not make users optional.
 	s, err := Build(c, b)
@@ -166,10 +166,10 @@ func TestBuildUsers(t *testing.T) {
 		t.Errorf("users without a provider = %+v", s.Users)
 	}
 
-	b.IdentityProvider = &kapv1alpha1.IdentityProvider{Spec: kapv1alpha1.IdentityProviderSpec{
-		Issuer: "https://login", JWKSURL: "https://login/keys", Claims: &kapv1alpha1.UserClaims{Username: "email", Groups: "groups"},
-		TokenExchange: &kapv1alpha1.TokenExchangeSpec{TokenURL: "https://login/token", ClientID: "kap",
-			ClientSecretRef: kapv1alpha1.SecretKeyReference{Name: "corp", Key: "secret"}, ClientAuthentication: kapv1alpha1.ClientAuthenticationPost},
+	b.IdentityProvider = &kapv1beta1.IdentityProvider{Spec: kapv1beta1.IdentityProviderSpec{
+		Issuer: "https://login", JWKSURL: "https://login/keys", Claims: &kapv1beta1.UserClaims{Username: "email", Groups: "groups"},
+		TokenExchange: &kapv1beta1.TokenExchangeSpec{TokenURL: "https://login/token", ClientID: "kap",
+			ClientSecretRef: kapv1beta1.SecretKeyReference{Name: "corp", Key: "secret"}, ClientAuthentication: kapv1beta1.ClientAuthenticationPost},
 	}}
 	b.Credentials["corp/secret"] = "s3cret"
 	if s, err = Build(c, b); err != nil {

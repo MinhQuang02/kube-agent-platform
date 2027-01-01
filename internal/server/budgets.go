@@ -21,7 +21,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/controller"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/budget"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
@@ -87,7 +87,7 @@ func (h *LeasesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("lease requests are limited to %d claims", maxClaims), http.StatusRequestEntityTooLarge)
 		return
 	}
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := h.Reader.Get(r.Context(), types.NamespacedName{Namespace: caller.Namespace, Name: agentName}, agent); apierrors.IsNotFound(err) {
 		http.Error(w, "the agent does not exist", http.StatusNotFound)
 		return
@@ -103,13 +103,13 @@ func (h *LeasesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-func (h *LeasesHandler) grant(ctx context.Context, log *slog.Logger, caller *Caller, agent *kapv1alpha1.Agent, c budget.Claim) budget.Grant {
+func (h *LeasesHandler) grant(ctx context.Context, log *slog.Logger, caller *Caller, agent *kapv1beta1.Agent, c budget.Claim) budget.Grant {
 	g := budget.Grant{Budget: c.Budget}
 	if h.Ledger == nil {
 		g.Error = "budgets cannot be enforced: the server has no database"
 		return g
 	}
-	ab := &kapv1alpha1.AgentBudget{}
+	ab := &kapv1beta1.AgentBudget{}
 	if err := h.Reader.Get(ctx, types.NamespacedName{Namespace: caller.Namespace, Name: c.Budget}, ab); err != nil {
 		if apierrors.IsNotFound(err) {
 			g.Error = "budget not found"
@@ -175,14 +175,14 @@ func (h *LeasesHandler) grant(ctx context.Context, log *slog.Logger, caller *Cal
 	return g
 }
 
-func budgetSubject(ab *kapv1alpha1.AgentBudget, agent string) string {
-	if ab.Spec.Scope == kapv1alpha1.BudgetScopePerAgent {
+func budgetSubject(ab *kapv1beta1.AgentBudget, agent string) string {
+	if ab.Spec.Scope == kapv1beta1.BudgetScopePerAgent {
 		return agent
 	}
 	return ""
 }
 
-func budgetLimits(ab *kapv1alpha1.AgentBudget) (cost, tokens *int64, err error) {
+func budgetLimits(ab *kapv1beta1.AgentBudget) (cost, tokens *int64, err error) {
 	if c := ab.Spec.Limit.Cost; c != nil {
 		m, err := money.Parse(string(*c))
 		if err != nil {
@@ -259,7 +259,7 @@ func (b *BudgetStatus) log() *slog.Logger {
 
 // Sync updates the status of every AgentBudget.
 func (b *BudgetStatus) Sync(ctx context.Context) error {
-	list := &kapv1alpha1.AgentBudgetList{}
+	list := &kapv1beta1.AgentBudgetList{}
 	if err := b.Client.List(ctx, list); err != nil {
 		return err
 	}
@@ -279,7 +279,7 @@ func (b *BudgetStatus) Sync(ctx context.Context) error {
 	return nil
 }
 
-func (b *BudgetStatus) syncOne(ctx context.Context, ab *kapv1alpha1.AgentBudget) error {
+func (b *BudgetStatus) syncOne(ctx context.Context, ab *kapv1beta1.AgentBudget) error {
 	now := time.Now()
 	if b.now != nil {
 		now = b.now()
@@ -332,7 +332,7 @@ func (b *BudgetStatus) syncOne(ctx context.Context, ab *kapv1alpha1.AgentBudget)
 	if fallbackAt > 0 {
 		conds = append(conds, fallbackCondition(fallbackAt, replaced))
 	}
-	changed := fallbackAt == 0 && meta.FindStatusCondition(ab.Status.Conditions, kapv1alpha1.ConditionFallbackActive) != nil
+	changed := fallbackAt == 0 && meta.FindStatusCondition(ab.Status.Conditions, kapv1beta1.ConditionFallbackActive) != nil
 	applied := make([]any, len(conds))
 	for i := range conds {
 		cond := &conds[i]
@@ -352,14 +352,14 @@ func (b *BudgetStatus) syncOne(ctx context.Context, ab *kapv1alpha1.AgentBudget)
 			"lastTransitionTime": cond.LastTransitionTime.UTC().Format(time.RFC3339),
 		}
 	}
-	usageStatus := kapv1alpha1.BudgetUsage{Cost: kapv1alpha1.Money(money.Micros(total.CostMicros).String()), Tokens: total.Tokens}
+	usageStatus := kapv1beta1.BudgetUsage{Cost: kapv1beta1.Money(money.Micros(total.CostMicros).String()), Tokens: total.Tokens}
 	if !changed && ab.Status.PeriodStart != nil && ab.Status.PeriodStart.Time.Equal(start) && ab.Status.Usage == usageStatus {
 		return nil
 	}
 	// The patch contains only the fields the server owns; the controller
 	// owns the others.
 	patch := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": kapv1alpha1.GroupVersion.String(),
+		"apiVersion": kapv1beta1.GroupVersion.String(),
 		"kind":       "AgentBudget",
 		"metadata":   map[string]any{"name": ab.Name, "namespace": ab.Namespace},
 		"status": map[string]any{
@@ -372,15 +372,15 @@ func (b *BudgetStatus) syncOne(ctx context.Context, ab *kapv1alpha1.AgentBudget)
 	return client.IgnoreNotFound(err)
 }
 
-func exhaustedCondition(ab *kapv1alpha1.AgentBudget, subjects []string) metav1.Condition {
+func exhaustedCondition(ab *kapv1beta1.AgentBudget, subjects []string) metav1.Condition {
 	if len(subjects) == 0 {
-		return metav1.Condition{Type: kapv1alpha1.ConditionExhausted, Status: metav1.ConditionFalse,
+		return metav1.Condition{Type: kapv1beta1.ConditionExhausted, Status: metav1.ConditionFalse,
 			Reason: "WithinLimit", Message: "usage is within the limit"}
 	}
 	slices.Sort(subjects)
-	cond := metav1.Condition{Type: kapv1alpha1.ConditionExhausted, Status: metav1.ConditionTrue,
+	cond := metav1.Condition{Type: kapv1beta1.ConditionExhausted, Status: metav1.ConditionTrue,
 		Reason: "LimitReached", Message: "the limit is reached for " + strings.Join(subjects, ", ")}
-	if ab.Spec.OnExhausted != kapv1alpha1.ExhaustionActionAlert {
+	if ab.Spec.OnExhausted != kapv1beta1.ExhaustionActionAlert {
 		cond.Message += "; model calls are blocked until the period ends"
 	}
 	return cond
@@ -388,23 +388,23 @@ func exhaustedCondition(ab *kapv1alpha1.AgentBudget, subjects []string) metav1.C
 
 func fallbackCondition(percent int, subjects []string) metav1.Condition {
 	if len(subjects) == 0 {
-		return metav1.Condition{Type: kapv1alpha1.ConditionFallbackActive, Status: metav1.ConditionFalse,
+		return metav1.Condition{Type: kapv1beta1.ConditionFallbackActive, Status: metav1.ConditionFalse,
 			Reason: "BelowThreshold", Message: fmt.Sprintf("models are replaced when usage reaches %d%% of the limit", percent)}
 	}
 	slices.Sort(subjects)
-	return metav1.Condition{Type: kapv1alpha1.ConditionFallbackActive, Status: metav1.ConditionTrue,
+	return metav1.Condition{Type: kapv1beta1.ConditionFallbackActive, Status: metav1.ConditionTrue,
 		Reason: "ThresholdReached", Message: fmt.Sprintf("usage reached %d%% of the limit for %s; models are replaced until the period ends", percent, strings.Join(subjects, ", "))}
 }
 
 // fallbackPercent returns the percentage of the limit from which on models are
 // replaced, or 0 if the budget replaces none.
-func fallbackPercent(ab *kapv1alpha1.AgentBudget) int {
+func fallbackPercent(ab *kapv1beta1.AgentBudget) int {
 	f := ab.Spec.ModelFallback
 	switch {
 	case f == nil:
 		return 0
 	case f.AtPercent == 0:
-		return kapv1alpha1.DefaultFallbackPercent
+		return kapv1beta1.DefaultFallbackPercent
 	}
 	return int(f.AtPercent)
 }
@@ -430,7 +430,7 @@ func usageRatio(u store.BudgetUsage, limitCost, limitTokens *int64) float64 {
 
 // alert raises an Event for the highest threshold that usage has crossed and
 // that was not reported yet in the period.
-func (b *BudgetStatus) alert(ctx context.Context, ab *kapv1alpha1.AgentBudget, period time.Time, u store.BudgetUsage, ratio float64) error {
+func (b *BudgetStatus) alert(ctx context.Context, ab *kapv1beta1.AgentBudget, period time.Time, u store.BudgetUsage, ratio float64) error {
 	thresholds := slices.Clone(ab.Spec.AlertThresholds)
 	if !slices.Contains(thresholds, 100) {
 		thresholds = append(thresholds, 100)
@@ -455,7 +455,7 @@ func (b *BudgetStatus) alert(ctx context.Context, ab *kapv1alpha1.AgentBudget, p
 	reason, kind := "BudgetThresholdReached", corev1.EventTypeWarning
 	note := fmt.Sprintf("Usage of %s reached %d%% of the limit", subjectName(u.Subject), crossed)
 	switch {
-	case crossed >= 100 && ab.Spec.OnExhausted != kapv1alpha1.ExhaustionActionAlert:
+	case crossed >= 100 && ab.Spec.OnExhausted != kapv1beta1.ExhaustionActionAlert:
 		note += "; model calls are blocked until the period ends"
 	case fallbackAt > 0 && crossed >= fallbackAt:
 		note += "; models are replaced until the period ends"

@@ -15,22 +15,22 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 var updateGolden = flag.Bool("update", false, "update the golden files in testdata")
 
-func sloTestAgent() *kapv1alpha1.Agent {
-	return &kapv1alpha1.Agent{
+func sloTestAgent() *kapv1beta1.Agent {
+	return &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage"},
-		Spec: kapv1alpha1.AgentSpec{SLOs: []kapv1alpha1.ServiceLevelObjective{
-			{Name: "availability", Indicator: kapv1alpha1.SLIAvailability, Target: "99.5"},
-			{Name: "latency", Indicator: kapv1alpha1.SLILatency, Target: "95", Threshold: "2.5s", WindowDays: 7},
-			{Name: "tool-latency", Indicator: kapv1alpha1.SLILatency, Target: "99", Threshold: "1s",
-				Operation: kapv1alpha1.StepKindToolCall},
-			{Name: "denials", Indicator: kapv1alpha1.SLIDenials, Target: "99.9"},
-			{Name: "tool-errors", Indicator: kapv1alpha1.SLIToolErrors, Target: "98"},
-			{Name: "run-cost", Indicator: kapv1alpha1.SLIRunCost, Target: "90", Threshold: "0.5"},
+		Spec: kapv1beta1.AgentSpec{SLOs: []kapv1beta1.ServiceLevelObjective{
+			{Name: "availability", Indicator: kapv1beta1.SLIAvailability, Target: "99.5"},
+			{Name: "latency", Indicator: kapv1beta1.SLILatency, Target: "95", Threshold: "2.5s", WindowDays: 7},
+			{Name: "tool-latency", Indicator: kapv1beta1.SLILatency, Target: "99", Threshold: "1s",
+				Operation: kapv1beta1.StepKindToolCall},
+			{Name: "denials", Indicator: kapv1beta1.SLIDenials, Target: "99.9"},
+			{Name: "tool-errors", Indicator: kapv1beta1.SLIToolErrors, Target: "98"},
+			{Name: "run-cost", Indicator: kapv1beta1.SLIRunCost, Target: "90", Threshold: "0.5"},
 		}},
 	}
 }
@@ -85,7 +85,7 @@ func findRule(t *testing.T, g ruleGroup, record, alert string, labels map[string
 func TestBurnRateThresholds(t *testing.T) {
 	tests := []struct {
 		name          string
-		slo           kapv1alpha1.ServiceLevelObjective
+		slo           kapv1beta1.ServiceLevelObjective
 		critical      []string
 		warning       []string
 		noCritical    bool
@@ -93,7 +93,7 @@ func TestBurnRateThresholds(t *testing.T) {
 	}{
 		{
 			name:     "99.5 over 28 days",
-			slo:      kapv1alpha1.ServiceLevelObjective{Name: "a", Indicator: kapv1alpha1.SLIAvailability, Target: "99.5"},
+			slo:      kapv1beta1.ServiceLevelObjective{Name: "a", Indicator: kapv1beta1.SLIAvailability, Target: "99.5"},
 			critical: []string{"rate1h{" + `namespace="ns",agent="a",slo="a"} > 0.0672`, `rate6h{namespace="ns",agent="a",slo="a"} > 0.028`},
 			warning: []string{`rate1d{namespace="ns",agent="a",slo="a"} > 0.014`,
 				`rate3d{namespace="ns",agent="a",slo="a"} > 0.005`},
@@ -101,7 +101,7 @@ func TestBurnRateThresholds(t *testing.T) {
 		},
 		{
 			name:     "99.9 over 30 days",
-			slo:      kapv1alpha1.ServiceLevelObjective{Name: "a", Indicator: kapv1alpha1.SLIDenials, Target: "99.9", WindowDays: 30},
+			slo:      kapv1beta1.ServiceLevelObjective{Name: "a", Indicator: kapv1beta1.SLIDenials, Target: "99.9", WindowDays: 30},
 			critical: []string{"> 0.0144", "> 0.006"},
 			warning:  []string{"> 0.003", "> 0.001"},
 			// 1 - 0.999 is not exact in floating point.
@@ -109,27 +109,27 @@ func TestBurnRateThresholds(t *testing.T) {
 		},
 		{
 			name: "7 days raises slow burn factors to 1",
-			slo: kapv1alpha1.ServiceLevelObjective{Name: "a", Indicator: kapv1alpha1.SLIDenials, Target: "95",
+			slo: kapv1beta1.ServiceLevelObjective{Name: "a", Indicator: kapv1beta1.SLIDenials, Target: "95",
 				WindowDays: 7},
 			critical: []string{"> 0.168", "> 0.07"},
 			warning:  []string{"rate1d{" + `namespace="ns",agent="a",slo="a"} > 0.05`, "rate3d{" + `namespace="ns",agent="a",slo="a"} > 0.05`},
 		},
 		{
 			name:     "90 omits windows whose threshold exceeds 1",
-			slo:      kapv1alpha1.ServiceLevelObjective{Name: "a", Indicator: kapv1alpha1.SLIToolErrors, Target: "90"},
+			slo:      kapv1beta1.ServiceLevelObjective{Name: "a", Indicator: kapv1beta1.SLIToolErrors, Target: "90"},
 			critical: []string{"rate6h", "> 0.56"},
 			warning:  []string{"> 0.28", "rate3d{" + `namespace="ns",agent="a",slo="a"} > 0.1`},
 		},
 		{
 			name:       "50 has no critical alert",
-			slo:        kapv1alpha1.ServiceLevelObjective{Name: "a", Indicator: kapv1alpha1.SLIToolErrors, Target: "50"},
+			slo:        kapv1beta1.ServiceLevelObjective{Name: "a", Indicator: kapv1beta1.SLIToolErrors, Target: "50"},
 			noCritical: true,
 			warning:    []string{"rate3d{" + `namespace="ns",agent="a",slo="a"} > 0.5`},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			agent := &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "a"}}
+			agent := &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "a"}}
 			g, err := sloRuleGroup(agent, &tt.slo)
 			if err != nil {
 				t.Fatal(err)
@@ -169,12 +169,12 @@ func TestBurnRateThresholds(t *testing.T) {
 }
 
 func TestSLORuleErrors(t *testing.T) {
-	agent := &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "a"}}
-	for _, slo := range []kapv1alpha1.ServiceLevelObjective{
-		{Name: "a", Indicator: kapv1alpha1.SLILatency, Target: "99", Threshold: "3s"},
-		{Name: "a", Indicator: kapv1alpha1.SLILatency, Target: "99", Threshold: "fast"},
-		{Name: "a", Indicator: kapv1alpha1.SLIRunCost, Target: "99", Threshold: "0.3"},
-		{Name: "a", Indicator: kapv1alpha1.SLIAvailability, Target: "100"},
+	agent := &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "a"}}
+	for _, slo := range []kapv1beta1.ServiceLevelObjective{
+		{Name: "a", Indicator: kapv1beta1.SLILatency, Target: "99", Threshold: "3s"},
+		{Name: "a", Indicator: kapv1beta1.SLILatency, Target: "99", Threshold: "fast"},
+		{Name: "a", Indicator: kapv1beta1.SLIRunCost, Target: "99", Threshold: "0.3"},
+		{Name: "a", Indicator: kapv1beta1.SLIAvailability, Target: "100"},
 		{Name: "a", Indicator: "Throughput", Target: "99"},
 	} {
 		if _, err := sloRuleGroup(agent, &slo); err == nil {
@@ -210,7 +210,7 @@ func TestDesiredSLORule(t *testing.T) {
 		t.Errorf("object = %s %s/%s", u.GroupVersionKind(), u.GetNamespace(), u.GetName())
 	}
 	labels := u.GetLabels()
-	if labels["release"] != "prometheus" || labels[kapv1alpha1.LabelAgent] != "triage" {
+	if labels["release"] != "prometheus" || labels[kapv1beta1.LabelAgent] != "triage" {
 		t.Errorf("labels = %v", labels)
 	}
 	groups, found, err := unstructured.NestedSlice(u.Object, "spec", "groups")
@@ -260,15 +260,15 @@ func TestAgentSLORules(t *testing.T) {
 	requireEnvtest(t)
 	ctx := context.Background()
 	ns := newNamespace(t)
-	agent := createAgent(t, ns, func(a *kapv1alpha1.Agent) {
-		a.Spec.SLOs = []kapv1alpha1.ServiceLevelObjective{
-			{Name: "availability", Indicator: kapv1alpha1.SLIAvailability, Target: "99.5"},
+	agent := createAgent(t, ns, func(a *kapv1beta1.Agent) {
+		a.Spec.SLOs = []kapv1beta1.ServiceLevelObjective{
+			{Name: "availability", Indicator: kapv1beta1.SLIAvailability, Target: "99.5"},
 		}
 	})
 
 	// Without the Prometheus Operator the agent reports why no rules exist.
-	waitForAgentCondition(t, agent, kapv1alpha1.ConditionSLORulesReady, metav1.ConditionFalse,
-		kapv1alpha1.ReasonPrometheusOperatorMissing)
+	waitForAgentCondition(t, agent, kapv1beta1.ConditionSLORulesReady, metav1.ConditionFalse,
+		kapv1beta1.ReasonPrometheusOperatorMissing)
 
 	crd := prometheusRuleCRD()
 	if err := k8sClient.Create(ctx, crd); err != nil {
@@ -284,12 +284,12 @@ func TestAgentSLORules(t *testing.T) {
 	})
 
 	// Changing the SLOs reconciles the agent, which now finds the API.
-	updateAgent(t, agent, func(a *kapv1alpha1.Agent) {
-		a.Spec.SLOs = append(a.Spec.SLOs, kapv1alpha1.ServiceLevelObjective{
-			Name: "latency", Indicator: kapv1alpha1.SLILatency, Target: "95", Threshold: "2.5s",
+	updateAgent(t, agent, func(a *kapv1beta1.Agent) {
+		a.Spec.SLOs = append(a.Spec.SLOs, kapv1beta1.ServiceLevelObjective{
+			Name: "latency", Indicator: kapv1beta1.SLILatency, Target: "95", Threshold: "2.5s",
 		})
 	})
-	waitForAgentCondition(t, agent, kapv1alpha1.ConditionSLORulesReady, metav1.ConditionTrue, kapv1alpha1.ReasonRulesApplied)
+	waitForAgentCondition(t, agent, kapv1beta1.ConditionSLORulesReady, metav1.ConditionTrue, kapv1beta1.ReasonRulesApplied)
 	if err := get(t, ns, SLORuleName(agent), rule); err != nil {
 		t.Fatal(err)
 	}
@@ -302,15 +302,15 @@ func TestAgentSLORules(t *testing.T) {
 	}
 
 	// Removing the SLOs removes the rules and the condition.
-	updateAgent(t, agent, func(a *kapv1alpha1.Agent) { a.Spec.SLOs = nil })
+	updateAgent(t, agent, func(a *kapv1beta1.Agent) { a.Spec.SLOs = nil })
 	waitForAbsent(t, ns, SLORuleName(agent), rule)
 	eventually(t, "condition removal", func() error {
-		current := &kapv1alpha1.Agent{}
+		current := &kapv1beta1.Agent{}
 		if err := get(t, ns, agent.Name, current); err != nil {
 			return err
 		}
-		if status, _ := conditionStatus(current.Status.Conditions, kapv1alpha1.ConditionSLORulesReady); status != "" {
-			return fmt.Errorf("condition %s is still %s", kapv1alpha1.ConditionSLORulesReady, status)
+		if status, _ := conditionStatus(current.Status.Conditions, kapv1beta1.ConditionSLORulesReady); status != "" {
+			return fmt.Errorf("condition %s is still %s", kapv1beta1.ConditionSLORulesReady, status)
 		}
 		return nil
 	})

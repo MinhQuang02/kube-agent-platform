@@ -21,7 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/controller"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -143,7 +143,7 @@ func (a *RecordsAPI) runsAs(ctx context.Context, namespace, name, user string) (
 	if !ok {
 		return false, nil
 	}
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	err := a.Agents.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, agent)
 	if err != nil && !apierrors.IsNotFound(err) {
 		return false, err
@@ -152,7 +152,7 @@ func (a *RecordsAPI) runsAs(ctx context.Context, namespace, name, user string) (
 		return true, nil
 	}
 	pods := &corev1.PodList{}
-	if err := a.Agents.List(ctx, pods, client.InNamespace(namespace), client.MatchingLabels{kapv1alpha1.LabelAgent: name}); err != nil {
+	if err := a.Agents.List(ctx, pods, client.InNamespace(namespace), client.MatchingLabels{kapv1beta1.LabelAgent: name}); err != nil {
 		return false, err
 	}
 	return slices.ContainsFunc(pods.Items, func(p corev1.Pod) bool { return p.Spec.ServiceAccountName == account }), nil

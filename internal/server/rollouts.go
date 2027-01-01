@@ -17,7 +17,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -97,7 +97,7 @@ func (a *RolloutAnalyzer) log() *slog.Logger {
 
 // Sync analyzes the candidates of all agents.
 func (a *RolloutAnalyzer) Sync(ctx context.Context) error {
-	agents := &kapv1alpha1.AgentList{}
+	agents := &kapv1beta1.AgentList{}
 	if err := a.Client.List(ctx, agents); err != nil {
 		return err
 	}
@@ -124,9 +124,9 @@ func (a *RolloutAnalyzer) Sync(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (a *RolloutAnalyzer) analyze(ctx context.Context, agent *kapv1alpha1.Agent) error {
+func (a *RolloutAnalyzer) analyze(ctx context.Context, agent *kapv1beta1.Agent) error {
 	ro, spec := agent.Status.Rollout, agent.Spec.Rollout
-	needsRuns := len(spec.Gates) > 0 || slices.ContainsFunc(spec.Steps, func(s kapv1alpha1.RolloutStep) bool { return s.MinRuns != nil })
+	needsRuns := len(spec.Gates) > 0 || slices.ContainsFunc(spec.Steps, func(s kapv1beta1.RolloutStep) bool { return s.MinRuns != nil })
 	if a.Runs == nil || !needsRuns {
 		return nil
 	}
@@ -158,7 +158,7 @@ func (a *RolloutAnalyzer) analyze(ctx context.Context, agent *kapv1alpha1.Agent)
 		}
 	}
 
-	analysis := &kapv1alpha1.RevisionAnalysis{ObservedAt: metav1.NewTime(now), Step: ro.Step,
+	analysis := &kapv1beta1.RevisionAnalysis{ObservedAt: metav1.NewTime(now), Step: ro.Step,
 		Runs: candidate.Runs, StepRuns: candidate.StepRuns, StableRuns: stable.Runs}
 	minRuns := int64(1)
 	if len(spec.Steps) > 0 {
@@ -168,7 +168,7 @@ func (a *RolloutAnalyzer) analyze(ctx context.Context, agent *kapv1alpha1.Agent)
 		status := evaluateGate(&spec.Gates[i], candidate, stable, minRuns)
 		analysis.Gates = append(analysis.Gates, status)
 		if a.gate != nil {
-			v := map[kapv1alpha1.GateResult]float64{kapv1alpha1.GatePassed: 1, kapv1alpha1.GateFailed: 0, kapv1alpha1.GatePending: -1}
+			v := map[kapv1beta1.GateResult]float64{kapv1beta1.GatePassed: 1, kapv1beta1.GateFailed: 0, kapv1beta1.GatePending: -1}
 			a.gate.WithLabelValues(agent.Namespace, agent.Name, status.Name).Set(v[status.Result])
 		}
 	}
@@ -189,12 +189,12 @@ func (a *RolloutAnalyzer) analyze(ctx context.Context, agent *kapv1alpha1.Agent)
 
 // evaluateGate decides whether a candidate passes a gate. minRuns is the number of
 // runs the gate needs unless it sets its own.
-func evaluateGate(g *kapv1alpha1.RolloutGate, candidate, stable *store.RevisionStats, minRuns int64) kapv1alpha1.GateStatus {
+func evaluateGate(g *kapv1beta1.RolloutGate, candidate, stable *store.RevisionStats, minRuns int64) kapv1beta1.GateStatus {
 	if g.MinRuns != nil {
 		minRuns = int64(*g.MinRuns)
 	}
-	st := kapv1alpha1.GateStatus{Name: g.Name, Result: kapv1alpha1.GatePending}
-	higher := g.Measure == kapv1alpha1.MeasureScore
+	st := kapv1beta1.GateStatus{Name: g.Name, Result: kapv1beta1.GatePending}
+	higher := g.Measure == kapv1beta1.MeasureScore
 	runs, value := measure(g, candidate)
 	noun := "runs"
 	if higher {
@@ -233,13 +233,13 @@ func evaluateGate(g *kapv1alpha1.RolloutGate, candidate, stable *store.RevisionS
 	}
 	switch worse := (higher && value < limit-tolerance) || (!higher && value > limit+tolerance); {
 	case limited && worse:
-		st.Result = kapv1alpha1.GateFailed
+		st.Result = kapv1beta1.GateFailed
 		st.Message = fmt.Sprintf("%s is %s, and must be at %s %s", describe(g), st.Value, map[bool]string{true: "least", false: "most"}[higher], st.Limit)
 		if st.StableValue != "" {
 			st.Message += fmt.Sprintf(" (%s for the stable revision)", st.StableValue)
 		}
 	case baseline:
-		st.Result = kapv1alpha1.GatePassed
+		st.Result = kapv1beta1.GatePassed
 	}
 	return st
 }
@@ -254,17 +254,17 @@ func stricter(a, b float64, higher bool) float64 {
 	return min(a, b)
 }
 
-func isRate(m kapv1alpha1.RolloutMeasure) bool {
-	return m == kapv1alpha1.MeasureErrorRate || m == kapv1alpha1.MeasureToolErrorRate || m == kapv1alpha1.MeasureDenialRate
+func isRate(m kapv1beta1.RolloutMeasure) bool {
+	return m == kapv1beta1.MeasureErrorRate || m == kapv1beta1.MeasureToolErrorRate || m == kapv1beta1.MeasureDenialRate
 }
 
 // regressionLimit returns the worst value that is at most the given regression
 // worse than that of the stable revision.
-func regressionLimit(m kapv1alpha1.RolloutMeasure, stable, regression float64) float64 {
+func regressionLimit(m kapv1beta1.RolloutMeasure, stable, regression float64) float64 {
 	switch {
 	case isRate(m):
 		return stable + regression
-	case m == kapv1alpha1.MeasureScore:
+	case m == kapv1beta1.MeasureScore:
 		return stable * (1 - regression/100)
 	default:
 		return stable * (1 + regression/100)
@@ -273,7 +273,7 @@ func regressionLimit(m kapv1alpha1.RolloutMeasure, stable, regression float64) f
 
 // measure returns the value of a gate's measure and the number of runs that it is
 // based on.
-func measure(g *kapv1alpha1.RolloutGate, s *store.RevisionStats) (int64, float64) {
+func measure(g *kapv1beta1.RolloutGate, s *store.RevisionStats) (int64, float64) {
 	percent := func(part, total int64) float64 {
 		if total == 0 {
 			return 0
@@ -287,21 +287,21 @@ func measure(g *kapv1alpha1.RolloutGate, s *store.RevisionStats) (int64, float64
 		return total / float64(s.Runs)
 	}
 	switch g.Measure {
-	case kapv1alpha1.MeasureErrorRate:
+	case kapv1beta1.MeasureErrorRate:
 		return s.Runs, percent(s.Errors, s.Calls)
-	case kapv1alpha1.MeasureToolErrorRate:
+	case kapv1beta1.MeasureToolErrorRate:
 		return s.Runs, percent(s.ToolErrors, s.ToolCalls)
-	case kapv1alpha1.MeasureDenialRate:
+	case kapv1beta1.MeasureDenialRate:
 		return s.Runs, percent(s.Denials, s.Steps)
-	case kapv1alpha1.MeasureCostPerRun:
+	case kapv1beta1.MeasureCostPerRun:
 		return s.Runs, perRun(float64(s.CostMicros) / 1e6)
-	case kapv1alpha1.MeasureTokensPerRun:
+	case kapv1beta1.MeasureTokensPerRun:
 		return s.Runs, perRun(float64(s.Tokens))
-	case kapv1alpha1.MeasureStepsPerRun:
+	case kapv1beta1.MeasureStepsPerRun:
 		return s.Runs, perRun(float64(s.Steps))
-	case kapv1alpha1.MeasureDurationPerRun:
+	case kapv1beta1.MeasureDurationPerRun:
 		return s.Runs, perRun(s.Seconds)
-	case kapv1alpha1.MeasureScore:
+	case kapv1beta1.MeasureScore:
 		score := s.Scores[g.Score]
 		if score.Runs == 0 {
 			return 0, 0
@@ -311,21 +311,21 @@ func measure(g *kapv1alpha1.RolloutGate, s *store.RevisionStats) (int64, float64
 	return 0, 0
 }
 
-func describe(g *kapv1alpha1.RolloutGate) string {
+func describe(g *kapv1beta1.RolloutGate) string {
 	switch g.Measure {
-	case kapv1alpha1.MeasureErrorRate:
+	case kapv1beta1.MeasureErrorRate:
 		return "the percentage of failed calls"
-	case kapv1alpha1.MeasureToolErrorRate:
+	case kapv1beta1.MeasureToolErrorRate:
 		return "the percentage of tool calls with an error"
-	case kapv1alpha1.MeasureDenialRate:
+	case kapv1beta1.MeasureDenialRate:
 		return "the percentage of denied requests"
-	case kapv1alpha1.MeasureCostPerRun:
+	case kapv1beta1.MeasureCostPerRun:
 		return "the cost per run in US dollars"
-	case kapv1alpha1.MeasureTokensPerRun:
+	case kapv1beta1.MeasureTokensPerRun:
 		return "the number of tokens per run"
-	case kapv1alpha1.MeasureStepsPerRun:
+	case kapv1beta1.MeasureStepsPerRun:
 		return "the number of steps per run"
-	case kapv1alpha1.MeasureDurationPerRun:
+	case kapv1beta1.MeasureDurationPerRun:
 		return "the duration per run in seconds"
 	default:
 		return "the mean score " + g.Score

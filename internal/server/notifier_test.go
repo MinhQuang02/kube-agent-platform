@@ -16,7 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 )
 
@@ -63,26 +63,26 @@ func notifierObjects() []client.Object {
 		return metav1.ObjectMeta{Namespace: ns, Name: name, UID: types.UID(ns + "/" + name), Generation: 1}
 	}
 	pod := meta("team-a", "caller-0")
-	pod.Labels = map[string]string{kapv1alpha1.LabelAgent: "caller"}
-	oidc := kapv1alpha1.IdentityProviderSpec{Issuer: "https://login.example.com"}
+	pod.Labels = map[string]string{kapv1beta1.LabelAgent: "caller"}
+	oidc := kapv1beta1.IdentityProviderSpec{Issuer: "https://login.example.com"}
 	return []client.Object{
 		&corev1.Pod{ObjectMeta: pod, Spec: corev1.PodSpec{ServiceAccountName: "kap-agent-caller"}},
-		&kapv1alpha1.Agent{ObjectMeta: meta("team-a", "caller"), Spec: kapv1alpha1.AgentSpec{
-			Models: []kapv1alpha1.ModelAccess{{Provider: "models"}},
-			Tools:  []kapv1alpha1.ToolAccess{{Server: "tools"}},
-			Agents: []kapv1alpha1.AgentAccess{{Namespace: "team-b", Agent: "callee"}},
+		&kapv1beta1.Agent{ObjectMeta: meta("team-a", "caller"), Spec: kapv1beta1.AgentSpec{
+			Models: []kapv1beta1.ModelAccess{{Provider: "models"}},
+			Tools:  []kapv1beta1.ToolAccess{{Server: "tools"}},
+			Agents: []kapv1beta1.AgentAccess{{Namespace: "team-b", Agent: "callee"}},
 		}},
-		&kapv1alpha1.Agent{ObjectMeta: meta("team-b", "callee"), Spec: kapv1alpha1.AgentSpec{
-			A2A:   &kapv1alpha1.A2ASpec{URL: "http://callee.team-b", Callers: []kapv1alpha1.A2ACaller{{Namespace: "team-a"}}},
-			Users: &kapv1alpha1.UsersSpec{IdentityProvider: "login", Audiences: []string{"callee"}},
+		&kapv1beta1.Agent{ObjectMeta: meta("team-b", "callee"), Spec: kapv1beta1.AgentSpec{
+			A2A:   &kapv1beta1.A2ASpec{URL: "http://callee.team-b", Callers: []kapv1beta1.A2ACaller{{Namespace: "team-a"}}},
+			Users: &kapv1beta1.UsersSpec{IdentityProvider: "login", Audiences: []string{"callee"}},
 		}},
-		&kapv1alpha1.Agent{ObjectMeta: meta("team-a", "other")},
-		&kapv1alpha1.AgentPolicy{ObjectMeta: meta("team-a", "policy")},
-		&kapv1alpha1.AgentPolicy{ObjectMeta: meta("team-b", "policy")},
-		&kapv1alpha1.AgentBudget{ObjectMeta: meta("team-a", "budget")},
-		&kapv1alpha1.ModelProvider{ObjectMeta: meta("team-a", "models")},
-		&kapv1alpha1.ToolServer{ObjectMeta: meta("team-a", "tools")},
-		&kapv1alpha1.IdentityProvider{ObjectMeta: meta("team-b", "login"), Spec: oidc},
+		&kapv1beta1.Agent{ObjectMeta: meta("team-a", "other")},
+		&kapv1beta1.AgentPolicy{ObjectMeta: meta("team-a", "policy")},
+		&kapv1beta1.AgentPolicy{ObjectMeta: meta("team-b", "policy")},
+		&kapv1beta1.AgentBudget{ObjectMeta: meta("team-a", "budget")},
+		&kapv1beta1.ModelProvider{ObjectMeta: meta("team-a", "models")},
+		&kapv1beta1.ToolServer{ObjectMeta: meta("team-a", "tools")},
+		&kapv1beta1.IdentityProvider{ObjectMeta: meta("team-b", "login"), Spec: oidc},
 	}
 }
 
@@ -117,35 +117,35 @@ func TestConfigHandlerEvaluatesRelevantChanges(t *testing.T) {
 		change  func(client.Object) client.Object
 		changes bool
 	}{
-		{"spec of the agent", &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "caller"}},
-			spec(func(o client.Object) { o.(*kapv1alpha1.Agent).Spec.Tools = nil }), true},
-		{"labels of the agent", &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "caller"}},
+		{"spec of the agent", &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "caller"}},
+			spec(func(o client.Object) { o.(*kapv1beta1.Agent).Spec.Tools = nil }), true},
+		{"labels of the agent", &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "caller"}},
 			updated(func(o client.Object) { o.SetLabels(map[string]string{"tier": "prod"}) }), true},
-		{"stopped run", &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "caller"}},
+		{"stopped run", &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "caller"}},
 			updated(func(o client.Object) {
-				o.SetAnnotations(map[string]string{kapv1alpha1.AnnotationStopRunPrefix + "run-1": ""})
+				o.SetAnnotations(map[string]string{kapv1beta1.AnnotationStopRunPrefix + "run-1": ""})
 			}), true},
-		{"status of the agent", &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "caller"}},
-			updated(func(o client.Object) { o.(*kapv1alpha1.Agent).Status.ObservedGeneration = 7 }), false},
-		{"other agent", &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "other"}},
-			spec(func(o client.Object) { o.(*kapv1alpha1.Agent).Spec.Owner = "someone" }), false},
-		{"policy", &kapv1alpha1.AgentPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "policy"}},
-			spec(func(o client.Object) { o.(*kapv1alpha1.AgentPolicy).Spec.Mode = kapv1alpha1.PolicyModeDryRun }), true},
-		{"deleted policy", &kapv1alpha1.AgentPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "policy"}}, deleted, true},
-		{"policy of another namespace", &kapv1alpha1.AgentPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "policy"}}, deleted, false},
-		{"spec of a budget", &kapv1alpha1.AgentBudget{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "budget"}},
+		{"status of the agent", &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "caller"}},
+			updated(func(o client.Object) { o.(*kapv1beta1.Agent).Status.ObservedGeneration = 7 }), false},
+		{"other agent", &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "other"}},
+			spec(func(o client.Object) { o.(*kapv1beta1.Agent).Spec.Owner = "someone" }), false},
+		{"policy", &kapv1beta1.AgentPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "policy"}},
+			spec(func(o client.Object) { o.(*kapv1beta1.AgentPolicy).Spec.Mode = kapv1beta1.PolicyModeDryRun }), true},
+		{"deleted policy", &kapv1beta1.AgentPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "policy"}}, deleted, true},
+		{"policy of another namespace", &kapv1beta1.AgentPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "policy"}}, deleted, false},
+		{"spec of a budget", &kapv1beta1.AgentBudget{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "budget"}},
 			spec(func(o client.Object) {
-				o.(*kapv1alpha1.AgentBudget).Spec.OnExhausted = kapv1alpha1.ExhaustionActionAlert
+				o.(*kapv1beta1.AgentBudget).Spec.OnExhausted = kapv1beta1.ExhaustionActionAlert
 			}), true},
-		{"usage of a budget", &kapv1alpha1.AgentBudget{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "budget"}},
-			updated(func(o client.Object) { o.(*kapv1alpha1.AgentBudget).Status.Usage.Tokens = 100 }), false},
-		{"provider", &kapv1alpha1.ModelProvider{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "models"}},
-			spec(func(o client.Object) { o.(*kapv1alpha1.ModelProvider).Spec.BaseURL = "https://new.example.com" }), true},
-		{"tool server", &kapv1alpha1.ToolServer{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "tools"}}, deleted, true},
-		{"called agent", &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "callee"}},
-			spec(func(o client.Object) { o.(*kapv1alpha1.Agent).Spec.A2A.URL = "http://new.team-b" }), true},
-		{"identity provider of the called agent", &kapv1alpha1.IdentityProvider{ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "login"}},
-			spec(func(o client.Object) { o.(*kapv1alpha1.IdentityProvider).Spec.Issuer = "https://new.example.com" }), true},
+		{"usage of a budget", &kapv1beta1.AgentBudget{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "budget"}},
+			updated(func(o client.Object) { o.(*kapv1beta1.AgentBudget).Status.Usage.Tokens = 100 }), false},
+		{"provider", &kapv1beta1.ModelProvider{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "models"}},
+			spec(func(o client.Object) { o.(*kapv1beta1.ModelProvider).Spec.BaseURL = "https://new.example.com" }), true},
+		{"tool server", &kapv1beta1.ToolServer{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "tools"}}, deleted, true},
+		{"called agent", &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "callee"}},
+			spec(func(o client.Object) { o.(*kapv1beta1.Agent).Spec.A2A.URL = "http://new.team-b" }), true},
+		{"identity provider of the called agent", &kapv1beta1.IdentityProvider{ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "login"}},
+			spec(func(o client.Object) { o.(*kapv1beta1.IdentityProvider).Spec.Issuer = "https://new.example.com" }), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -197,33 +197,33 @@ func TestConfigHandlerEvaluatesRelevantChanges(t *testing.T) {
 }
 
 func TestAffectsSidecars(t *testing.T) {
-	agent := func(change func(*kapv1alpha1.Agent)) *kapv1alpha1.Agent {
-		a := &kapv1alpha1.Agent{Status: kapv1alpha1.AgentStatus{StableRevision: "r1", CandidateRevision: "r2",
-			Rollout: &kapv1alpha1.RolloutStatus{Step: 1}}}
+	agent := func(change func(*kapv1beta1.Agent)) *kapv1beta1.Agent {
+		a := &kapv1beta1.Agent{Status: kapv1beta1.AgentStatus{StableRevision: "r1", CandidateRevision: "r2",
+			Rollout: &kapv1beta1.RolloutStatus{Step: 1}}}
 		change(a)
 		return a
 	}
 	for name, tt := range map[string]struct {
-		change func(*kapv1alpha1.Agent)
+		change func(*kapv1beta1.Agent)
 		want   bool
 	}{
-		"stable revision":    {func(a *kapv1alpha1.Agent) { a.Status.StableRevision = "r2" }, true},
-		"candidate revision": {func(a *kapv1alpha1.Agent) { a.Status.CandidateRevision = "" }, true},
-		"replaced revision":  {func(a *kapv1alpha1.Agent) { a.Status.Rollout.ReplacedRevision = "r0" }, true},
-		"step of a rollout":  {func(a *kapv1alpha1.Agent) { a.Status.Rollout.Step = 2 }, false},
-		"replaced agent":     {func(a *kapv1alpha1.Agent) { a.UID = "other" }, true},
-		"nothing":            {func(*kapv1alpha1.Agent) {}, false},
+		"stable revision":    {func(a *kapv1beta1.Agent) { a.Status.StableRevision = "r2" }, true},
+		"candidate revision": {func(a *kapv1beta1.Agent) { a.Status.CandidateRevision = "" }, true},
+		"replaced revision":  {func(a *kapv1beta1.Agent) { a.Status.Rollout.ReplacedRevision = "r0" }, true},
+		"step of a rollout":  {func(a *kapv1beta1.Agent) { a.Status.Rollout.Step = 2 }, false},
+		"replaced agent":     {func(a *kapv1beta1.Agent) { a.UID = "other" }, true},
+		"nothing":            {func(*kapv1beta1.Agent) {}, false},
 	} {
-		if got := affectsSidecars(agent(func(*kapv1alpha1.Agent) {}), agent(tt.change)); got != tt.want {
+		if got := affectsSidecars(agent(func(*kapv1beta1.Agent) {}), agent(tt.change)); got != tt.want {
 			t.Errorf("%s: %v, want %v", name, got, tt.want)
 		}
 	}
-	pending, assigned := &kapv1alpha1.AgentTask{}, &kapv1alpha1.AgentTask{Status: kapv1alpha1.AgentTaskStatus{RunID: "uid"}}
+	pending, assigned := &kapv1beta1.AgentTask{}, &kapv1beta1.AgentTask{Status: kapv1beta1.AgentTaskStatus{RunID: "uid"}}
 	if !affectsSidecars(pending, assigned) || affectsSidecars(assigned, assigned) {
 		t.Error("only the assignment of a task to a pod must be reported")
 	}
-	if got := objectTopics(&kapv1alpha1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage-1"},
-		Spec: kapv1alpha1.AgentRevisionSpec{Agent: "triage"}}); !slices.Equal(got, []topic{agentTopic("team-a", "triage")}) {
+	if got := objectTopics(&kapv1beta1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage-1"},
+		Spec: kapv1beta1.AgentRevisionSpec{Agent: "triage"}}); !slices.Equal(got, []topic{agentTopic("team-a", "triage")}) {
 		t.Errorf("topics of a revision = %v", got)
 	}
 }

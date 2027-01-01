@@ -12,7 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 const bypassReport = `{"kind":"Bypass","message":"a container of the pod runs as the sidecar's user 15337 and opened 1 socket(s) around the sidecar, the first tcp 10.244.0.27:41160 -> 10.96.0.10:443 ESTABLISHED",
@@ -38,7 +38,7 @@ func TestViolationsHandlerQuarantinesTheAgent(t *testing.T) {
 	if w := postViolation(h, "agent", bypassReport); w.Code != http.StatusNoContent {
 		t.Fatalf("status = %d %s", w.Code, w.Body)
 	}
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestViolationsHandlerWithoutQuarantine(t *testing.T) {
 	if w := postViolation(h, "agent", bypassReport); w.Code != http.StatusNoContent {
 		t.Fatalf("status = %d", w.Code)
 	}
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent)
 	if agent.Spec.Quarantine != nil {
 		t.Errorf("quarantined without the option: %+v", agent.Spec.Quarantine)
@@ -111,7 +111,7 @@ func TestViolationsHandlerRejections(t *testing.T) {
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("GET: status = %d", w.Code)
 	}
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent)
 	if agent.Spec.Quarantine != nil {
 		t.Error("a rejected report quarantined the agent")

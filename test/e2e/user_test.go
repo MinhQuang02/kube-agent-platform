@@ -16,7 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
@@ -105,8 +105,8 @@ func TestActForUsers(t *testing.T) {
 	issuer := fmt.Sprintf("http://mockllm.%s.svc:8080/oidc", ns)
 	governedMocks(t, ns, corev1.EnvVar{Name: "OIDC_ISSUER", Value: issuer})
 	toolsURL := fmt.Sprintf("http://mockllm.%s.svc:8080/mcp", ns)
-	users := func(audience string, required bool) *kapv1alpha1.UsersSpec {
-		return &kapv1alpha1.UsersSpec{IdentityProvider: "login", Audiences: []string{audience}, Required: required}
+	users := func(audience string, required bool) *kapv1beta1.UsersSpec {
+		return &kapv1beta1.UsersSpec{IdentityProvider: "login", Audiences: []string{audience}, Required: required}
 	}
 	for _, obj := range []client.Object{
 		&corev1.Secret{
@@ -114,29 +114,29 @@ func TestActForUsers(t *testing.T) {
 			StringData: map[string]string{"secret": "e2e-client-secret"},
 		},
 		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "client", Namespace: ns}},
-		&kapv1alpha1.IdentityProvider{
+		&kapv1beta1.IdentityProvider{
 			ObjectMeta: metav1.ObjectMeta{Name: "login", Namespace: ns},
-			Spec: kapv1alpha1.IdentityProviderSpec{
+			Spec: kapv1beta1.IdentityProviderSpec{
 				Issuer: issuer,
-				Claims: &kapv1alpha1.UserClaims{Username: "preferred_username", Groups: "groups"},
-				TokenExchange: &kapv1alpha1.TokenExchangeSpec{
-					ClientID: "agents", ClientSecretRef: kapv1alpha1.SecretKeyReference{Name: "login-client", Key: "secret"},
+				Claims: &kapv1beta1.UserClaims{Username: "preferred_username", Groups: "groups"},
+				TokenExchange: &kapv1beta1.TokenExchangeSpec{
+					ClientID: "agents", ClientSecretRef: kapv1beta1.SecretKeyReference{Name: "login-client", Key: "secret"},
 				},
 			},
 		},
-		&kapv1alpha1.ToolServer{
+		&kapv1beta1.ToolServer{
 			ObjectMeta: metav1.ObjectMeta{Name: "crm", Namespace: ns},
-			Spec:       kapv1alpha1.ToolServerSpec{URL: toolsURL, UserToken: &kapv1alpha1.UserTokenSpec{Audience: "crm", Scopes: []string{"crm.read"}}},
+			Spec:       kapv1beta1.ToolServerSpec{URL: toolsURL, UserToken: &kapv1beta1.UserTokenSpec{Audience: "crm", Scopes: []string{"crm.read"}}},
 		},
-		&kapv1alpha1.ToolServer{
+		&kapv1beta1.ToolServer{
 			ObjectMeta: metav1.ObjectMeta{Name: "payroll", Namespace: ns},
-			Spec:       kapv1alpha1.ToolServerSpec{URL: toolsURL, UserToken: &kapv1alpha1.UserTokenSpec{Audience: "refused"}},
+			Spec:       kapv1beta1.ToolServerSpec{URL: toolsURL, UserToken: &kapv1beta1.UserTokenSpec{Audience: "refused"}},
 		},
-		&kapv1alpha1.AgentPolicy{
+		&kapv1beta1.AgentPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "repositories", Namespace: ns},
-			Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{{
-				Name: "admins-only", Action: kapv1alpha1.RuleActionDeny, Message: "only admins may delete repositories",
-				Match: kapv1alpha1.RuleMatch{Tools: []string{"crm/delete_repo"}},
+			Spec: kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{{
+				Name: "admins-only", Action: kapv1beta1.RuleActionDeny, Message: "only admins may delete repositories",
+				Match: kapv1beta1.RuleMatch{Tools: []string{"crm/delete_repo"}},
 				When:  `!("admins" in run.user.groups)`,
 			}}},
 		},
@@ -145,16 +145,16 @@ func TestActForUsers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	deployA2AAgent(t, ns, "analyst", kapv1alpha1.AgentSpec{
-		Models: []kapv1alpha1.ModelAccess{{Provider: "mock"}},
+	deployA2AAgent(t, ns, "analyst", kapv1beta1.AgentSpec{
+		Models: []kapv1beta1.ModelAccess{{Provider: "mock"}},
 		Users:  users("analysts", true),
-		A2A:    &kapv1alpha1.A2ASpec{Callers: []kapv1alpha1.A2ACaller{{Agent: "assistant"}}},
+		A2A:    &kapv1beta1.A2ASpec{Callers: []kapv1beta1.A2ACaller{{Agent: "assistant"}}},
 	})
-	deployA2AAgent(t, ns, "assistant", kapv1alpha1.AgentSpec{
+	deployA2AAgent(t, ns, "assistant", kapv1beta1.AgentSpec{
 		Users:  users("assistants", false),
-		Tools:  []kapv1alpha1.ToolAccess{{Server: "crm"}, {Server: "payroll"}},
-		Agents: []kapv1alpha1.AgentAccess{{Agent: "analyst"}},
-		A2A:    &kapv1alpha1.A2ASpec{},
+		Tools:  []kapv1beta1.ToolAccess{{Server: "crm"}, {Server: "payroll"}},
+		Agents: []kapv1beta1.AgentAccess{{Agent: "analyst"}},
+		A2A:    &kapv1beta1.A2ASpec{},
 	}, corev1.EnvVar{Name: "A2A_DELEGATE_TO", Value: "KAP_A2A_ANALYST_URL"})
 	waitForDeployment(t, ns, "analyst")
 	waitForDeployment(t, ns, "assistant")

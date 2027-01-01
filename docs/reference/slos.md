@@ -7,7 +7,7 @@ SLOs of every agent into a PrometheusRule with recording rules for the error
 ratio and the remaining error budget, and multi-window, multi-burn-rate alerts.
 
 ```yaml
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: support-assistant

@@ -1,6 +1,6 @@
 # An agent that executes AgentTasks to completion. Each task runs in its own
 # sandboxed pod and is recorded as one run.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: ticket-triage
@@ -30,7 +30,7 @@ spec:
   observability:
     payloadCapture: Metadata
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentTask
 metadata:
   name: triage-ticket-4711

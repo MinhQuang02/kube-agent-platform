@@ -1,6 +1,6 @@
 # An assistant that acts for the employee who asks, and the MCP server whose
 # records it reads on their behalf.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: IdentityProvider
 metadata:
   name: company-login
@@ -16,7 +16,7 @@ spec:
       name: login
       key: client-secret
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: ToolServer
 metadata:
   name: time-off
@@ -33,7 +33,7 @@ spec:
     - name: request_time_off
     - name: approve_time_off
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: hr-assistant
@@ -101,7 +101,7 @@ spec:
       targetPort: http
 ---
 # The assistant approves requests only for managers.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentPolicy
 metadata:
   name: time-off-approvals

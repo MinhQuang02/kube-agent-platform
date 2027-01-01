@@ -10,7 +10,7 @@ import (
 
 	"k8s.io/utils/ptr"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/mcp"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -127,7 +127,7 @@ func TestToolCallForwarded(t *testing.T) {
 func TestToolCallResultErrorFromStream(t *testing.T) {
 	srv := fakeMCP(t)
 	b := testBundle("http://llm.invalid", srv.URL)
-	b.Agent.Spec.Observability = &kapv1alpha1.ObservabilitySpec{PayloadCapture: kapv1alpha1.PayloadCaptureFull}
+	b.Agent.Spec.Observability = &kapv1beta1.ObservabilitySpec{PayloadCapture: kapv1beta1.PayloadCaptureFull}
 	p, rec := newTestProxy(t, b)
 
 	w := serve(p.Handler(), http.MethodPost, "/mcp/tickets", toolCall(2, "create_ticket", `{"title":"x"}`), mcpHeaders("run-1", true))
@@ -167,9 +167,9 @@ func TestToolCallDenials(t *testing.T) {
 		{
 			name: "guardrail on arguments",
 			mutate: func(b *config.Bundle) {
-				b.Policies = append(b.Policies, denyPolicy(kapv1alpha1.PolicyRule{
-					Name: "no-p0", Action: kapv1alpha1.RuleActionDeny,
-					Match:   kapv1alpha1.RuleMatch{Tools: []string{"tickets/search_*"}},
+				b.Policies = append(b.Policies, denyPolicy(kapv1beta1.PolicyRule{
+					Name: "no-p0", Action: kapv1beta1.RuleActionDeny,
+					Match:   kapv1beta1.RuleMatch{Tools: []string{"tickets/search_*"}},
 					When:    `request.tool.arguments.q == "secret"`,
 					Message: "searching for secrets is not allowed",
 				}))
@@ -180,7 +180,7 @@ func TestToolCallDenials(t *testing.T) {
 		{
 			name: "quarantined agent",
 			mutate: func(b *config.Bundle) {
-				b.Agent.Spec.Quarantine = &kapv1alpha1.QuarantineSpec{}
+				b.Agent.Spec.Quarantine = &kapv1beta1.QuarantineSpec{}
 			},
 			target: "/mcp/tickets", body: toolCall(3, "search_tickets", `{}`),
 			code: "kap_denied", source: policy.SourceAgentState, reasonPart: "quarantined",
@@ -224,7 +224,7 @@ func TestToolCallDenials(t *testing.T) {
 func TestToolCallLimit(t *testing.T) {
 	srv := fakeMCP(t)
 	b := testBundle("http://llm.invalid", srv.URL)
-	b.Agent.Spec.Limits = &kapv1alpha1.RunLimits{MaxToolCalls: ptr.To[int32](1)}
+	b.Agent.Spec.Limits = &kapv1beta1.RunLimits{MaxToolCalls: ptr.To[int32](1)}
 	p, rec := newTestProxy(t, b)
 
 	serve(p.Handler(), http.MethodPost, "/mcp/tickets", toolCall(1, "search_tickets", `{"q":"a"}`), mcpHeaders("run-t", false))
@@ -240,7 +240,7 @@ func TestToolCallLimit(t *testing.T) {
 func TestToolCallLoopDetection(t *testing.T) {
 	srv := fakeMCP(t)
 	b := testBundle("http://llm.invalid", srv.URL)
-	b.Agent.Spec.Limits = &kapv1alpha1.RunLimits{LoopDetection: &kapv1alpha1.LoopDetection{MaxIdenticalToolCalls: 2}}
+	b.Agent.Spec.Limits = &kapv1beta1.RunLimits{LoopDetection: &kapv1beta1.LoopDetection{MaxIdenticalToolCalls: 2}}
 	p, rec := newTestProxy(t, b)
 
 	call := toolCall(4, "search_tickets", `{"q":"same"}`)

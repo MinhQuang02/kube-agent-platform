@@ -1,5 +1,5 @@
 # One execution of the coordinator. Create it when the expert is available.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentTask
 metadata:
   name: disk-pressure-plan

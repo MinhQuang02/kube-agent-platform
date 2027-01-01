@@ -14,7 +14,7 @@ import (
 
 	sandboxextv1beta1 "sigs.k8s.io/agent-sandbox/extensions/api/v1beta1"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // TestTasksStartWithTheCurrentAgent checks that a task which is created right after
@@ -22,35 +22,35 @@ import (
 // still hold.
 func TestTasksStartWithTheCurrentAgent(t *testing.T) {
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, kapv1alpha1.AddToScheme, sandboxextv1beta1.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, kapv1beta1.AddToScheme, sandboxextv1beta1.AddToScheme} {
 		if err := add(scheme); err != nil {
 			t.Fatal(err)
 		}
 	}
-	version := func(image string, generation, observed int64, pool *kapv1alpha1.WarmPoolSpec) *kapv1alpha1.Agent {
-		a := &kapv1alpha1.Agent{
+	version := func(image string, generation, observed int64, pool *kapv1beta1.WarmPoolSpec) *kapv1beta1.Agent {
+		a := &kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: "team-a", UID: "agent-uid", Generation: generation},
-			Spec: kapv1alpha1.AgentSpec{
-				Mode: kapv1alpha1.AgentModeTask,
-				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+			Spec: kapv1beta1.AgentSpec{
+				Mode: kapv1beta1.AgentModeTask,
+				Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 					Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Image: image}}},
 				}},
 			},
-			Status: kapv1alpha1.AgentStatus{ObservedGeneration: observed},
+			Status: kapv1beta1.AgentStatus{ObservedGeneration: observed},
 		}
 		if pool != nil {
-			a.Spec.Runtime = &kapv1alpha1.RuntimeSpec{WarmPool: pool}
-			a.Status.WarmPool = &kapv1alpha1.WarmPoolStatus{Name: "worker-old", Size: pool.Size}
+			a.Spec.Runtime = &kapv1beta1.RuntimeSpec{WarmPool: pool}
+			a.Status.WarmPool = &kapv1beta1.WarmPoolStatus{Name: "worker-old", Size: pool.Size}
 		}
 		return a
 	}
 	sandboxes := &Sandboxes{}
 	sandboxes.installed.Store(true)
-	start := func(t *testing.T, cached, current *kapv1alpha1.Agent) (*kapv1alpha1.AgentTask, client.Client) {
+	start := func(t *testing.T, cached, current *kapv1beta1.Agent) (*kapv1beta1.AgentTask, client.Client) {
 		t.Helper()
-		task := &kapv1alpha1.AgentTask{
+		task := &kapv1beta1.AgentTask{
 			ObjectMeta: metav1.ObjectMeta{Name: "task", Namespace: "team-a", UID: "task-uid"},
-			Spec:       kapv1alpha1.AgentTaskSpec{Agent: "worker"},
+			Spec:       kapv1beta1.AgentTaskSpec{Agent: "worker"},
 		}
 		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cached, task).Build()
 		r := &AgentTaskReconciler{Client: c, Sandboxes: sandboxes,
@@ -62,7 +62,7 @@ func TestTasksStartWithTheCurrentAgent(t *testing.T) {
 	}
 
 	t.Run("in a warm pool", func(t *testing.T) {
-		pool := &kapv1alpha1.WarmPoolSpec{Size: 1}
+		pool := &kapv1beta1.WarmPoolSpec{Size: 1}
 		task, c := start(t, version("worker:1", 1, 1, pool), version("worker:2", 2, 1, pool))
 		if task.Status.SandboxClaimName != "" {
 			t.Errorf("the task claimed a sandbox of the earlier settings: %+v", task.Status)
@@ -72,7 +72,7 @@ func TestTasksStartWithTheCurrentAgent(t *testing.T) {
 			t.Errorf("claims = %+v, %v", claims.Items, err)
 		}
 		ready := task.Status.Conditions[0]
-		if ready.Status != metav1.ConditionFalse || ready.Reason != kapv1alpha1.ReasonWaitingForSandboxes {
+		if ready.Status != metav1.ConditionFalse || ready.Reason != kapv1beta1.ReasonWaitingForSandboxes {
 			t.Errorf("condition = %+v", ready)
 		}
 	})

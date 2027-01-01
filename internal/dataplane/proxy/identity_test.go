@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
@@ -55,7 +55,7 @@ func TestToolCallsCarryIdentityTokens(t *testing.T) {
 
 	// With the platform's credential, the token goes in its own header.
 	b := testBundle("http://llm.invalid", srv.URL)
-	b.ToolServers[0].Spec.IdentityToken = &kapv1alpha1.IdentityTokenSpec{Header: "X-Agent-Identity"}
+	b.ToolServers[0].Spec.IdentityToken = &kapv1beta1.IdentityTokenSpec{Header: "X-Agent-Identity"}
 	p, rec := newTestProxy(t, b, withTokens(tokens))
 	w := serve(p.Handler(), http.MethodPost, "/mcp/tickets", toolCall(1, "search_tickets", `{}`), mcpHeaders("run-1", false))
 	if w.Code != http.StatusOK {
@@ -73,7 +73,7 @@ func TestToolCallsCarryIdentityTokens(t *testing.T) {
 	// not tool calls carry the token of their run, or no run outside one.
 	b = testBundle("http://llm.invalid", srv.URL)
 	b.ToolServers[0].Spec.CredentialsRef = nil
-	b.ToolServers[0].Spec.IdentityToken = &kapv1alpha1.IdentityTokenSpec{}
+	b.ToolServers[0].Spec.IdentityToken = &kapv1beta1.IdentityTokenSpec{}
 	p, _ = newTestProxy(t, b, withTokens(tokens))
 	serve(p.Handler(), http.MethodPost, "/mcp/tickets", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`, mcpHeaders("", false))
 	if got := srv.lastRequest(t); got.Header.Get("Authorization") != "Bearer token-tickets-" {
@@ -97,7 +97,7 @@ func TestToolCallsCarryIdentityTokens(t *testing.T) {
 func TestToolCallsFailWithoutIdentityTokens(t *testing.T) {
 	srv := fakeMCP(t)
 	b := testBundle("http://llm.invalid", srv.URL)
-	b.ToolServers[0].Spec.IdentityToken = &kapv1alpha1.IdentityTokenSpec{Header: "X-Agent-Identity"}
+	b.ToolServers[0].Spec.IdentityToken = &kapv1beta1.IdentityTokenSpec{Header: "X-Agent-Identity"}
 
 	for name, tokens := range map[string]IdentityTokens{
 		"server refuses":  &fakeTokens{err: errors.New("server responded 503")},

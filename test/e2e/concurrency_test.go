@@ -19,7 +19,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
@@ -59,17 +59,17 @@ func TestRunsPerPod(t *testing.T) {
 		ProbeHandler:  corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/healthz", Port: intstr.FromInt32(8080)}},
 		PeriodSeconds: 1,
 	}
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "chat", Namespace: ns},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode:     kapv1alpha1.AgentModeService,
+		Spec: kapv1beta1.AgentSpec{
+			Mode:     kapv1beta1.AgentModeService,
 			Replicas: ptr.To[int32](1),
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{Containers: []corev1.Container{ctr}},
 			}},
-			Models:      []kapv1alpha1.ModelAccess{{Provider: "mock"}},
-			Limits:      &kapv1alpha1.RunLimits{MaxSteps: ptr.To[int32](3)},
-			Concurrency: &kapv1alpha1.ConcurrencySpec{MaxRunsPerPod: 1, MaxWait: &metav1.Duration{Duration: time.Minute}},
+			Models:      []kapv1beta1.ModelAccess{{Provider: "mock"}},
+			Limits:      &kapv1beta1.RunLimits{MaxSteps: ptr.To[int32](3)},
+			Concurrency: &kapv1beta1.ConcurrencySpec{MaxRunsPerPod: 1, MaxWait: &metav1.Duration{Duration: time.Minute}},
 		},
 	}
 	for _, obj := range []client.Object{
@@ -77,7 +77,7 @@ func TestRunsPerPod(t *testing.T) {
 		&corev1.Service{
 			ObjectMeta: metav1.ObjectMeta{Name: "chat", Namespace: ns},
 			Spec: corev1.ServiceSpec{
-				Selector: map[string]string{kapv1alpha1.LabelAgent: "chat"},
+				Selector: map[string]string{kapv1beta1.LabelAgent: "chat"},
 				Ports:    []corev1.ServicePort{{Port: 8080, TargetPort: intstr.FromInt32(8080)}},
 			},
 		},
@@ -195,7 +195,7 @@ wait
 func agentPodIPs(t *testing.T, ns, name string) string {
 	t.Helper()
 	pods := &corev1.PodList{}
-	if err := c.List(context.Background(), pods, client.InNamespace(ns), client.MatchingLabels{kapv1alpha1.LabelAgent: name}); err != nil {
+	if err := c.List(context.Background(), pods, client.InNamespace(ns), client.MatchingLabels{kapv1beta1.LabelAgent: name}); err != nil {
 		t.Fatal(err)
 	}
 	var ips []string

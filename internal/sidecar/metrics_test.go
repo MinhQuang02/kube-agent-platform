@@ -12,7 +12,7 @@ import (
 	"github.com/prometheus/common/model"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 )
 
@@ -58,9 +58,9 @@ func TestMetrics(t *testing.T) {
 		t.Errorf("metrics without a configuration = %v", f)
 	}
 
-	agent := kapv1alpha1.Agent{
+	agent := kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage"},
-		Spec:       kapv1alpha1.AgentSpec{Mode: kapv1alpha1.AgentModeService},
+		Spec:       kapv1beta1.AgentSpec{Mode: kapv1beta1.AgentModeService},
 	}
 	if err := s.apply(&config.Bundle{Version: "1", Agent: agent}); err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestMetrics(t *testing.T) {
 		t.Errorf("metrics of an agent without a limit = %v", f)
 	}
 
-	agent.Spec.Concurrency = &kapv1alpha1.ConcurrencySpec{MaxRunsPerPod: 1, MaxWait: &metav1.Duration{}}
+	agent.Spec.Concurrency = &kapv1beta1.ConcurrencySpec{MaxRunsPerPod: 1, MaxWait: &metav1.Duration{}}
 	if err := s.apply(&config.Bundle{Version: "2", Agent: agent}); err != nil {
 		t.Fatal(err)
 	}

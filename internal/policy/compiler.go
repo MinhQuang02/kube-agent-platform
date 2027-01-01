@@ -11,7 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // costLimit bounds the runtime cost of a single CEL condition so that a rule
@@ -72,39 +72,39 @@ type CompiledPolicy struct {
 // CompiledRule is a policy rule prepared for evaluation.
 type CompiledRule struct {
 	Name      string
-	Action    kapv1alpha1.RuleAction
-	Match     kapv1alpha1.RuleMatch
+	Action    kapv1beta1.RuleAction
+	Match     kapv1beta1.RuleMatch
 	Condition cel.Program // nil when the rule has no condition
 	Message   string
 }
 
 // ApprovalTimeout returns how long a tool call held by a RequireApproval rule
 // waits for a decision.
-func ApprovalTimeout(r *kapv1alpha1.PolicyRule) time.Duration {
+func ApprovalTimeout(r *kapv1beta1.PolicyRule) time.Duration {
 	if r.Approval == nil || r.Approval.Timeout == nil {
-		return kapv1alpha1.DefaultApprovalTimeout
+		return kapv1beta1.DefaultApprovalTimeout
 	}
 	return r.Approval.Timeout.Duration
 }
 
 // validateApproval checks the constraints of RequireApproval rules that the
 // API server validates, for policies that do not come from it.
-func validateApproval(r *kapv1alpha1.PolicyRule) error {
-	if r.Action != kapv1alpha1.RuleActionRequireApproval {
+func validateApproval(r *kapv1beta1.PolicyRule) error {
+	if r.Action != kapv1beta1.RuleActionRequireApproval {
 		if r.Approval != nil {
 			return errors.New("approval is only valid with the RequireApproval action")
 		}
 		return nil
 	}
 	toolsOnly := len(r.Match.Tools) > 0 ||
-		(len(r.Match.Operations) > 0 && !slices.ContainsFunc(r.Match.Operations, func(o kapv1alpha1.Operation) bool {
-			return o != kapv1alpha1.OperationToolCall
+		(len(r.Match.Operations) > 0 && !slices.ContainsFunc(r.Match.Operations, func(o kapv1beta1.Operation) bool {
+			return o != kapv1beta1.OperationToolCall
 		}))
 	if !toolsOnly {
 		return errors.New("RequireApproval rules apply to tool calls only: set match.tools, or match.operations to [ToolCall]")
 	}
-	if t := ApprovalTimeout(r); t < kapv1alpha1.MinApprovalTimeout || t > kapv1alpha1.MaxApprovalTimeout {
-		return fmt.Errorf("approval.timeout must be between %s and %s", kapv1alpha1.MinApprovalTimeout, kapv1alpha1.MaxApprovalTimeout)
+	if t := ApprovalTimeout(r); t < kapv1beta1.MinApprovalTimeout || t > kapv1beta1.MaxApprovalTimeout {
+		return fmt.Errorf("approval.timeout must be between %s and %s", kapv1beta1.MinApprovalTimeout, kapv1beta1.MaxApprovalTimeout)
 	}
 	return nil
 }
@@ -116,7 +116,7 @@ func (p *CompiledPolicy) Selects(agentLabels map[string]string) bool {
 
 // Compile compiles every rule of the policy. All rule errors are reported
 // together so that users can fix them in one pass.
-func (c *Compiler) Compile(p *kapv1alpha1.AgentPolicy) (*CompiledPolicy, error) {
+func (c *Compiler) Compile(p *kapv1beta1.AgentPolicy) (*CompiledPolicy, error) {
 	selector, err := metav1.LabelSelectorAsSelector(&p.Spec.AgentSelector)
 	if err != nil {
 		return nil, fmt.Errorf("spec.agentSelector: %w", err)
@@ -124,7 +124,7 @@ func (c *Compiler) Compile(p *kapv1alpha1.AgentPolicy) (*CompiledPolicy, error) 
 	cp := &CompiledPolicy{
 		Key:      p.Namespace + "/" + p.Name,
 		Selector: selector,
-		DryRun:   p.Spec.Mode == kapv1alpha1.PolicyModeDryRun,
+		DryRun:   p.Spec.Mode == kapv1beta1.PolicyModeDryRun,
 		Rules:    make([]CompiledRule, 0, len(p.Spec.Rules)),
 	}
 	var errs []error

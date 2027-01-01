@@ -29,7 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // AgentReconciler reconciles Agent objects. For managed agents it maintains the
@@ -81,7 +81,7 @@ const sloRetryInterval = 10 * time.Minute
 
 // Reconcile brings the resources of an Agent to the desired state.
 func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := r.Get(ctx, req.NamespacedName, agent); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -125,9 +125,9 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 
 	r.computeStatus(agent, reconcileErr, missing, waiting, pods)
 	if slo != nil {
-		setCondition(&agent.Status.Conditions, agent.Generation, kapv1alpha1.ConditionSLORulesReady, slo.ready, slo.reason, slo.message)
+		setCondition(&agent.Status.Conditions, agent.Generation, kapv1beta1.ConditionSLORulesReady, slo.ready, slo.reason, slo.message)
 	} else if sloErr == nil {
-		meta.RemoveStatusCondition(&agent.Status.Conditions, kapv1alpha1.ConditionSLORulesReady)
+		meta.RemoveStatusCondition(&agent.Status.Conditions, kapv1beta1.ConditionSLORulesReady)
 	}
 	if err := r.Status().Patch(ctx, agent, client.MergeFrom(original)); err != nil && !apierrors.IsNotFound(err) {
 		return ctrl.Result{}, errors.Join(reconcileErr, sloErr, fmt.Errorf("updating status: %w", err))
@@ -145,7 +145,7 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	return result, errors.Join(reconcileErr, sloErr, refErr, podErr, waitErr)
 }
 
-func (r *AgentReconciler) reconcileResources(ctx context.Context, agent *kapv1alpha1.Agent, ro *rollout) error {
+func (r *AgentReconciler) reconcileResources(ctx context.Context, agent *kapv1beta1.Agent, ro *rollout) error {
 	managed := agent.Spec.Workload.Template != nil
 	_, ownSA := effectiveServiceAccount(agent)
 
@@ -158,8 +158,8 @@ func (r *AgentReconciler) reconcileResources(ctx context.Context, agent *kapv1al
 		return err
 	}
 
-	wantDeployment := managed && agent.Spec.Mode == kapv1alpha1.AgentModeService
-	wantCronJob := managed && agent.Spec.Mode == kapv1alpha1.AgentModeScheduled && agent.Spec.Schedule != nil
+	wantDeployment := managed && agent.Spec.Mode == kapv1beta1.AgentModeService
+	wantCronJob := managed && agent.Spec.Mode == kapv1beta1.AgentModeScheduled && agent.Spec.Schedule != nil
 	switch {
 	case wantDeployment && ro != nil:
 		if err := r.applyRevisions(ctx, agent, ro); err != nil {
@@ -194,7 +194,7 @@ func (r *AgentReconciler) reconcileResources(ctx context.Context, agent *kapv1al
 	return deleteIfOwned(ctx, r.Client, agent, np)
 }
 
-func (r *AgentReconciler) applyOwned(ctx context.Context, agent *kapv1alpha1.Agent, obj client.Object) error {
+func (r *AgentReconciler) applyOwned(ctx context.Context, agent *kapv1beta1.Agent, obj client.Object) error {
 	if err := controllerutil.SetControllerReference(agent, obj, r.Scheme()); err != nil {
 		return err
 	}
@@ -203,11 +203,11 @@ func (r *AgentReconciler) applyOwned(ctx context.Context, agent *kapv1alpha1.Age
 
 // missingReferences returns the ModelProviders, ToolServers, IdentityProvider and
 // callable Agents referenced by the agent that do not exist.
-func (r *AgentReconciler) missingReferences(ctx context.Context, agent *kapv1alpha1.Agent) ([]string, error) {
+func (r *AgentReconciler) missingReferences(ctx context.Context, agent *kapv1beta1.Agent) ([]string, error) {
 	var missing []string
 	for _, m := range agent.Spec.Models {
 		key := types.NamespacedName{Namespace: agent.Namespace, Name: m.Provider}
-		if err := r.Get(ctx, key, &kapv1alpha1.ModelProvider{}); err != nil {
+		if err := r.Get(ctx, key, &kapv1beta1.ModelProvider{}); err != nil {
 			if !apierrors.IsNotFound(err) {
 				return nil, err
 			}
@@ -216,7 +216,7 @@ func (r *AgentReconciler) missingReferences(ctx context.Context, agent *kapv1alp
 	}
 	for _, t := range agent.Spec.Tools {
 		key := types.NamespacedName{Namespace: agent.Namespace, Name: t.Server}
-		if err := r.Get(ctx, key, &kapv1alpha1.ToolServer{}); err != nil {
+		if err := r.Get(ctx, key, &kapv1beta1.ToolServer{}); err != nil {
 			if !apierrors.IsNotFound(err) {
 				return nil, err
 			}
@@ -225,7 +225,7 @@ func (r *AgentReconciler) missingReferences(ctx context.Context, agent *kapv1alp
 	}
 	if u := agent.Spec.Users; u != nil {
 		key := types.NamespacedName{Namespace: agent.Namespace, Name: u.IdentityProvider}
-		if err := r.Get(ctx, key, &kapv1alpha1.IdentityProvider{}); err != nil {
+		if err := r.Get(ctx, key, &kapv1beta1.IdentityProvider{}); err != nil {
 			if !apierrors.IsNotFound(err) {
 				return nil, err
 			}
@@ -235,7 +235,7 @@ func (r *AgentReconciler) missingReferences(ctx context.Context, agent *kapv1alp
 	for i := range agent.Spec.Agents {
 		a := &agent.Spec.Agents[i]
 		key := types.NamespacedName{Namespace: a.NamespaceOr(agent.Namespace), Name: a.Agent}
-		callee := &kapv1alpha1.Agent{}
+		callee := &kapv1beta1.Agent{}
 		if err := r.Get(ctx, key, callee); err != nil && !apierrors.IsNotFound(err) {
 			return nil, err
 		}
@@ -248,7 +248,7 @@ func (r *AgentReconciler) missingReferences(ctx context.Context, agent *kapv1alp
 	return missing, nil
 }
 
-func (r *AgentReconciler) countPods(ctx context.Context, agent *kapv1alpha1.Agent) (int32, error) {
+func (r *AgentReconciler) countPods(ctx context.Context, agent *kapv1beta1.Agent) (int32, error) {
 	pods := &corev1.PodList{}
 	if err := r.List(ctx, pods, client.InNamespace(agent.Namespace), client.MatchingLabels(agentSelectorLabels(agent))); err != nil {
 		return 0, err
@@ -266,8 +266,8 @@ func (r *AgentReconciler) countPods(ctx context.Context, agent *kapv1alpha1.Agen
 // waitingForPods describes the pods that the Deployment of a managed service agent
 // lacks to be available, and returns an empty string if it is available or the
 // agent has none.
-func (r *AgentReconciler) waitingForPods(ctx context.Context, agent *kapv1alpha1.Agent) (string, error) {
-	if agent.Spec.Workload.Template == nil || agent.Spec.Mode != kapv1alpha1.AgentModeService {
+func (r *AgentReconciler) waitingForPods(ctx context.Context, agent *kapv1beta1.Agent) (string, error) {
+	if agent.Spec.Workload.Template == nil || agent.Spec.Mode != kapv1beta1.AgentModeService {
 		return "", nil
 	}
 	d := &appsv1.Deployment{}
@@ -289,7 +289,7 @@ func (r *AgentReconciler) waitingForPods(ctx context.Context, agent *kapv1alpha1
 	return fmt.Sprintf("%d of %d pods of the Deployment are available", d.Status.AvailableReplicas, want), nil
 }
 
-func (r *AgentReconciler) computeStatus(agent *kapv1alpha1.Agent, reconcileErr error, missing []string, waiting string, pods int32) {
+func (r *AgentReconciler) computeStatus(agent *kapv1beta1.Agent, reconcileErr error, missing []string, waiting string, pods int32) {
 	st := &agent.Status
 	gen := agent.Generation
 	st.ObservedGeneration = gen
@@ -298,66 +298,66 @@ func (r *AgentReconciler) computeStatus(agent *kapv1alpha1.Agent, reconcileErr e
 	st.Workload = nil
 	st.Selector = ""
 	if agent.Spec.Workload.Template != nil {
-		if agent.Spec.Mode == kapv1alpha1.AgentModeService {
+		if agent.Spec.Mode == kapv1beta1.AgentModeService {
 			st.Selector = labels.SelectorFromSet(agentSelectorLabels(agent)).String()
 		}
 		st.ServiceAccountName, _ = effectiveServiceAccount(agent)
 		switch agent.Spec.Mode {
-		case kapv1alpha1.AgentModeService:
-			st.Workload = &kapv1alpha1.WorkloadReference{Kind: "Deployment", Name: agent.Name}
-		case kapv1alpha1.AgentModeScheduled:
-			st.Workload = &kapv1alpha1.WorkloadReference{Kind: "CronJob", Name: agent.Name}
+		case kapv1beta1.AgentModeService:
+			st.Workload = &kapv1beta1.WorkloadReference{Kind: "Deployment", Name: agent.Name}
+		case kapv1beta1.AgentModeScheduled:
+			st.Workload = &kapv1beta1.WorkloadReference{Kind: "CronJob", Name: agent.Name}
 		}
 	}
 
 	switch {
 	case reconcileErr != nil:
-		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionReady, false, kapv1alpha1.ReasonReconcileFailed, reconcileErr.Error())
+		setCondition(&st.Conditions, gen, kapv1beta1.ConditionReady, false, kapv1beta1.ReasonReconcileFailed, reconcileErr.Error())
 	case len(missing) > 0:
-		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionReady, false, kapv1alpha1.ReasonInvalidReferences,
+		setCondition(&st.Conditions, gen, kapv1beta1.ConditionReady, false, kapv1beta1.ReasonInvalidReferences,
 			"referenced objects not found: "+strings.Join(missing, ", "))
 	case waiting != "":
-		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionReady, false, kapv1alpha1.ReasonWaitingForPods, waiting)
+		setCondition(&st.Conditions, gen, kapv1beta1.ConditionReady, false, kapv1beta1.ReasonWaitingForPods, waiting)
 	default:
-		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionReady, true, kapv1alpha1.ReasonReconciled, "")
+		setCondition(&st.Conditions, gen, kapv1beta1.ConditionReady, true, kapv1beta1.ReasonReconciled, "")
 	}
 
 	if agent.Spec.Suspend {
-		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionSuspended, true, kapv1alpha1.ReasonSuspended, "agent is suspended")
+		setCondition(&st.Conditions, gen, kapv1beta1.ConditionSuspended, true, kapv1beta1.ReasonSuspended, "agent is suspended")
 	} else {
-		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionSuspended, false, kapv1alpha1.ReasonActive, "")
+		setCondition(&st.Conditions, gen, kapv1beta1.ConditionSuspended, false, kapv1beta1.ReasonActive, "")
 	}
 	if q := agent.Spec.Quarantine; q != nil {
-		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionQuarantined, true, kapv1alpha1.ReasonQuarantined, q.Reason)
+		setCondition(&st.Conditions, gen, kapv1beta1.ConditionQuarantined, true, kapv1beta1.ReasonQuarantined, q.Reason)
 	} else {
-		setCondition(&st.Conditions, gen, kapv1alpha1.ConditionQuarantined, false, kapv1alpha1.ReasonActive, "")
+		setCondition(&st.Conditions, gen, kapv1beta1.ConditionQuarantined, false, kapv1beta1.ReasonActive, "")
 	}
 }
 
-func objectMetaFor(agent *kapv1alpha1.Agent, name string) metav1.ObjectMeta {
+func objectMetaFor(agent *kapv1beta1.Agent, name string) metav1.ObjectMeta {
 	return metav1.ObjectMeta{Namespace: agent.Namespace, Name: name}
 }
 
 // SetupWithManager registers the reconciler with the manager.
 func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	podToAgent := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []reconcile.Request {
-		name := obj.GetLabels()[kapv1alpha1.LabelAgent]
+		name := obj.GetLabels()[kapv1beta1.LabelAgent]
 		if name == "" {
 			return nil
 		}
 		return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: name}}}
 	})
 	providerToAgents := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
-		return requestsForIndex(ctx, r.Client, &kapv1alpha1.AgentList{}, indexAgentProviders, obj)
+		return requestsForIndex(ctx, r.Client, &kapv1beta1.AgentList{}, indexAgentProviders, obj)
 	})
 	serverToAgents := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
-		return requestsForIndex(ctx, r.Client, &kapv1alpha1.AgentList{}, indexAgentToolServers, obj)
+		return requestsForIndex(ctx, r.Client, &kapv1beta1.AgentList{}, indexAgentToolServers, obj)
 	})
 	identityToAgents := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
-		return requestsForIndex(ctx, r.Client, &kapv1alpha1.AgentList{}, indexAgentIdentityProvider, obj)
+		return requestsForIndex(ctx, r.Client, &kapv1beta1.AgentList{}, indexAgentIdentityProvider, obj)
 	})
 	calleeToAgents := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
-		list := &kapv1alpha1.AgentList{}
+		list := &kapv1beta1.AgentList{}
 		if err := r.List(ctx, list, client.MatchingFields{indexAgentCallees: client.ObjectKeyFromObject(obj).String()}); err != nil {
 			return nil
 		}
@@ -371,23 +371,23 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 
 	c, err := ctrl.NewControllerManagedBy(mgr).
-		For(&kapv1alpha1.Agent{}).
-		Owns(&kapv1alpha1.AgentRevision{}).
+		For(&kapv1beta1.Agent{}).
+		Owns(&kapv1beta1.AgentRevision{}).
 		Owns(&corev1.ServiceAccount{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&batchv1.CronJob{}).
 		Owns(&networkingv1.NetworkPolicy{}).
 		Watches(&corev1.Pod{}, podToAgent, builder.WithPredicates(podPhaseChanged())).
-		Watches(&kapv1alpha1.ModelProvider{}, providerToAgents, builder.WithPredicates(createOrDelete)).
-		Watches(&kapv1alpha1.ToolServer{}, serverToAgents, builder.WithPredicates(createOrDelete)).
-		Watches(&kapv1alpha1.IdentityProvider{}, identityToAgents, builder.WithPredicates(createOrDelete)).
-		Watches(&kapv1alpha1.Agent{}, calleeToAgents, builder.WithPredicates(a2aChanged())).
+		Watches(&kapv1beta1.ModelProvider{}, providerToAgents, builder.WithPredicates(createOrDelete)).
+		Watches(&kapv1beta1.ToolServer{}, serverToAgents, builder.WithPredicates(createOrDelete)).
+		Watches(&kapv1beta1.IdentityProvider{}, identityToAgents, builder.WithPredicates(createOrDelete)).
+		Watches(&kapv1beta1.Agent{}, calleeToAgents, builder.WithPredicates(a2aChanged())).
 		Named("agent").
 		Build(r)
 	if err != nil {
 		return err
 	}
-	r.Sandboxes.watch(c, &sandboxextv1beta1.SandboxWarmPool{}, &kapv1alpha1.Agent{})
+	r.Sandboxes.watch(c, &sandboxextv1beta1.SandboxWarmPool{}, &kapv1beta1.Agent{})
 	return nil
 }
 
@@ -396,8 +396,8 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 func a2aChanged() predicate.Predicate {
 	return predicate.Funcs{
 		UpdateFunc: func(e event.UpdateEvent) bool {
-			oldAgent, ok1 := e.ObjectOld.(*kapv1alpha1.Agent)
-			newAgent, ok2 := e.ObjectNew.(*kapv1alpha1.Agent)
+			oldAgent, ok1 := e.ObjectOld.(*kapv1beta1.Agent)
+			newAgent, ok2 := e.ObjectNew.(*kapv1beta1.Agent)
 			return !ok1 || !ok2 || !equality.Semantic.DeepEqual(oldAgent.Spec.A2A, newAgent.Spec.A2A)
 		},
 	}

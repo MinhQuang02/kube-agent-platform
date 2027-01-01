@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/match"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 )
@@ -81,7 +81,7 @@ type Budget struct {
 	// budget only tracks usage.
 	Enforce bool
 	// Fallback replaces models once usage comes close to the limit.
-	Fallback *kapv1alpha1.ModelFallback
+	Fallback *kapv1beta1.ModelFallback
 }
 
 // replacement returns the model that the budget's fallback names for a model.
@@ -155,7 +155,7 @@ func (s *state) fallbackActive(now time.Time) bool {
 	}
 	percent := s.budget.Fallback.AtPercent
 	if percent == 0 {
-		percent = kapv1alpha1.DefaultFallbackPercent
+		percent = kapv1beta1.DefaultFallbackPercent
 	}
 	reached := func(limit *int64, used int64) bool {
 		return limit != nil && float64(used)*100 >= float64(*limit)*float64(percent)

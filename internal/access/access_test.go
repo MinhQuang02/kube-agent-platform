@@ -11,7 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 	"github.com/MinhQuang02/kube-agent-platform/internal/webhook"
 )
@@ -77,32 +77,32 @@ func testInputs() *Inputs {
 		},
 	}
 	return &Inputs{
-		Agent: &kapv1alpha1.Agent{
+		Agent: &kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage", CreationTimestamp: metav1.NewTime(now.Add(-30 * 24 * time.Hour))},
-			Spec: kapv1alpha1.AgentSpec{
-				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{Spec: podSpec}},
-				Models: []kapv1alpha1.ModelAccess{
+			Spec: kapv1beta1.AgentSpec{
+				Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{Spec: podSpec}},
+				Models: []kapv1beta1.ModelAccess{
 					{Provider: "openai", Allow: []string{"gpt-5*", "o3"}},
 					{Provider: "anthropic"},
 				},
-				Tools:  []kapv1alpha1.ToolAccess{{Server: "tickets", Allow: []string{"search", "close"}}},
-				Agents: []kapv1alpha1.AgentAccess{{Agent: "researcher", Namespace: "team-b"}, {Agent: "writer"}},
-				Egress: &kapv1alpha1.EgressSpec{AllowedHosts: []string{"*.example.com", "api.github.com"}},
+				Tools:  []kapv1beta1.ToolAccess{{Server: "tickets", Allow: []string{"search", "close"}}},
+				Agents: []kapv1beta1.AgentAccess{{Agent: "researcher", Namespace: "team-b"}, {Agent: "writer"}},
+				Egress: &kapv1beta1.EgressSpec{AllowedHosts: []string{"*.example.com", "api.github.com"}},
 			},
-			Status: kapv1alpha1.AgentStatus{ServiceAccountName: "kap-agent-triage"},
+			Status: kapv1beta1.AgentStatus{ServiceAccountName: "kap-agent-triage"},
 		},
-		Providers: map[string]*kapv1alpha1.ModelProvider{
-			"openai": {Spec: kapv1alpha1.ModelProviderSpec{Type: kapv1alpha1.ProviderTypeOpenAI,
-				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "openai-key", Key: "apiKey"}}},
-			"anthropic": {Spec: kapv1alpha1.ModelProviderSpec{Type: kapv1alpha1.ProviderTypeAnthropic, BaseURL: "https://llm.internal/anthropic"}},
+		Providers: map[string]*kapv1beta1.ModelProvider{
+			"openai": {Spec: kapv1beta1.ModelProviderSpec{Type: kapv1beta1.ProviderTypeOpenAI,
+				CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "openai-key", Key: "apiKey"}}},
+			"anthropic": {Spec: kapv1beta1.ModelProviderSpec{Type: kapv1beta1.ProviderTypeAnthropic, BaseURL: "https://llm.internal/anthropic"}},
 		},
-		ToolServers: map[string]*kapv1alpha1.ToolServer{
-			"tickets": {Spec: kapv1alpha1.ToolServerSpec{URL: "http://tickets.team-a.svc/mcp",
-				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "tickets-token", Key: "token"}}},
+		ToolServers: map[string]*kapv1beta1.ToolServer{
+			"tickets": {Spec: kapv1beta1.ToolServerSpec{URL: "http://tickets.team-a.svc/mcp",
+				CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "tickets-token", Key: "token"}}},
 		},
-		Agents: map[client.ObjectKey]*kapv1alpha1.Agent{
+		Agents: map[client.ObjectKey]*kapv1beta1.Agent{
 			{Namespace: "team-b", Name: "researcher"}: {ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "researcher"},
-				Spec: kapv1alpha1.AgentSpec{A2A: &kapv1alpha1.A2ASpec{URL: "http://researcher", Callers: []kapv1alpha1.A2ACaller{{Namespace: "team-a"}}}}},
+				Spec: kapv1beta1.AgentSpec{A2A: &kapv1beta1.A2ASpec{URL: "http://researcher", Callers: []kapv1beta1.A2ACaller{{Namespace: "team-a"}}}}},
 			{Namespace: "team-a", Name: "writer"}: {ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "writer"}},
 		},
 		Pods: []corev1.Pod{{ObjectMeta: metav1.ObjectMeta{Name: "triage-abc"}, Spec: podSpec}},
@@ -134,7 +134,7 @@ func TestComputeGrants(t *testing.T) {
 	if got := grantNames(a.Models); got != "openai/gpt-5*,openai/o3,anthropic/*" {
 		t.Errorf("models = %s", got)
 	}
-	if a.Models[0].Endpoint != kapv1alpha1.DefaultOpenAIBaseURL || a.Models[2].Endpoint != "https://llm.internal/anthropic" {
+	if a.Models[0].Endpoint != kapv1beta1.DefaultOpenAIBaseURL || a.Models[2].Endpoint != "https://llm.internal/anthropic" {
 		t.Errorf("model endpoints = %s, %s", a.Models[0].Endpoint, a.Models[2].Endpoint)
 	}
 	if a.Models[0].Allowed != 40 || a.Models[0].LastAllowed == nil || a.Models[1].Allowed != 0 {
@@ -227,7 +227,7 @@ func TestComputeFindings(t *testing.T) {
 
 func TestComputeAttachedAgent(t *testing.T) {
 	in := testInputs()
-	in.Agent.Spec.Workload = kapv1alpha1.AgentWorkload{Selector: &metav1.LabelSelector{}}
+	in.Agent.Spec.Workload = kapv1beta1.AgentWorkload{Selector: &metav1.LabelSelector{}}
 	in.Agent.Status.ServiceAccountName = ""
 	in.Pods = []corev1.Pod{{ObjectMeta: metav1.ObjectMeta{Name: "helm-pod"}}}
 	a := Compute(in)

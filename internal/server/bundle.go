@@ -19,7 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 )
@@ -50,7 +50,7 @@ type cachedSecret struct {
 // is empty unless the agent has a rollout. It returns a NotFound error if the agent
 // does not exist.
 func (b *BundleBuilder) Build(ctx context.Context, namespace, name, podRevision string) (*config.Bundle, error) {
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := b.Reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, agent); err != nil {
 		return nil, err
 	}
@@ -59,9 +59,9 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name, podRevision 
 		return nil, err
 	}
 	agent.Spec.Rollout = nil
-	bundle := &config.Bundle{Agent: kapv1alpha1.Agent{ObjectMeta: trimMeta(&agent.ObjectMeta), Spec: agent.Spec}}
+	bundle := &config.Bundle{Agent: kapv1beta1.Agent{ObjectMeta: trimMeta(&agent.ObjectMeta), Spec: agent.Spec}}
 	for key, reason := range agent.Annotations {
-		if id, ok := strings.CutPrefix(key, kapv1alpha1.AnnotationStopRunPrefix); ok && id != "" {
+		if id, ok := strings.CutPrefix(key, kapv1beta1.AnnotationStopRunPrefix); ok && id != "" {
 			if bundle.StoppedRuns == nil {
 				bundle.StoppedRuns = map[string]string{}
 			}
@@ -72,24 +72,24 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name, podRevision 
 		}
 	}
 
-	policies := &kapv1alpha1.AgentPolicyList{}
+	policies := &kapv1beta1.AgentPolicyList{}
 	if err := b.Reader.List(ctx, policies, client.InNamespace(namespace)); err != nil {
 		return nil, fmt.Errorf("listing agent policies: %w", err)
 	}
 	agentLabels := labels.Set(agent.Labels)
 	// Informer caches list objects in no particular order; the bundle's
 	// version must only change with its content.
-	slices.SortFunc(policies.Items, func(a, b kapv1alpha1.AgentPolicy) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(policies.Items, func(a, b kapv1beta1.AgentPolicy) int { return strings.Compare(a.Name, b.Name) })
 	for i := range policies.Items {
 		p := &policies.Items[i]
 		selector, err := metav1.LabelSelectorAsSelector(&p.Spec.AgentSelector)
 		// Invalid selectors are passed on so that the data plane fails closed.
 		if err != nil || selector.Matches(agentLabels) {
-			bundle.Policies = append(bundle.Policies, kapv1alpha1.AgentPolicy{ObjectMeta: trimMeta(&p.ObjectMeta), Spec: p.Spec})
+			bundle.Policies = append(bundle.Policies, kapv1beta1.AgentPolicy{ObjectMeta: trimMeta(&p.ObjectMeta), Spec: p.Spec})
 		}
 	}
 
-	budgets := &kapv1alpha1.AgentBudgetList{}
+	budgets := &kapv1beta1.AgentBudgetList{}
 	if err := b.Reader.List(ctx, budgets, client.InNamespace(namespace)); err != nil {
 		return nil, fmt.Errorf("listing agent budgets: %w", err)
 	}
@@ -100,34 +100,34 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name, podRevision 
 		if selected, err := BudgetSelects(ab, agent); selected || err != nil {
 			bundle.Budgets = append(bundle.Budgets, config.BudgetRef{
 				Name:     ab.Name,
-				Enforce:  ab.Spec.OnExhausted != kapv1alpha1.ExhaustionActionAlert,
+				Enforce:  ab.Spec.OnExhausted != kapv1beta1.ExhaustionActionAlert,
 				Fallback: ab.Spec.ModelFallback,
 			})
 		}
 	}
 	slices.SortFunc(bundle.Budgets, func(a, b config.BudgetRef) int { return strings.Compare(a.Name, b.Name) })
 
-	var refs []*kapv1alpha1.SecretKeyReference
+	var refs []*kapv1beta1.SecretKeyReference
 	for _, m := range agent.Spec.Models {
-		mp := &kapv1alpha1.ModelProvider{}
+		mp := &kapv1beta1.ModelProvider{}
 		if err := b.Reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: m.Provider}, mp); err != nil {
 			if apierrors.IsNotFound(err) {
 				continue
 			}
 			return nil, fmt.Errorf("reading model provider %s: %w", m.Provider, err)
 		}
-		bundle.Providers = append(bundle.Providers, kapv1alpha1.ModelProvider{ObjectMeta: trimMeta(&mp.ObjectMeta), Spec: mp.Spec})
+		bundle.Providers = append(bundle.Providers, kapv1beta1.ModelProvider{ObjectMeta: trimMeta(&mp.ObjectMeta), Spec: mp.Spec})
 		refs = append(refs, mp.Spec.CredentialsRef)
 	}
 	for _, t := range agent.Spec.Tools {
-		ts := &kapv1alpha1.ToolServer{}
+		ts := &kapv1beta1.ToolServer{}
 		if err := b.Reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: t.Server}, ts); err != nil {
 			if apierrors.IsNotFound(err) {
 				continue
 			}
 			return nil, fmt.Errorf("reading tool server %s: %w", t.Server, err)
 		}
-		bundle.ToolServers = append(bundle.ToolServers, kapv1alpha1.ToolServer{ObjectMeta: trimMeta(&ts.ObjectMeta), Spec: ts.Spec})
+		bundle.ToolServers = append(bundle.ToolServers, kapv1beta1.ToolServer{ObjectMeta: trimMeta(&ts.ObjectMeta), Spec: ts.Spec})
 		refs = append(refs, ts.Spec.CredentialsRef)
 	}
 
@@ -137,14 +137,14 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name, podRevision 
 			return nil, err
 		}
 		if ip != nil {
-			bundle.IdentityProvider = &kapv1alpha1.IdentityProvider{ObjectMeta: trimMeta(&ip.ObjectMeta), Spec: ip.Spec}
+			bundle.IdentityProvider = &kapv1beta1.IdentityProvider{ObjectMeta: trimMeta(&ip.ObjectMeta), Spec: ip.Spec}
 			refs = append(refs, ip.Spec.ClientSecretRef())
 		}
 	}
 
 	for i := range agent.Spec.Agents {
 		a := &agent.Spec.Agents[i]
-		peer := &kapv1alpha1.Agent{}
+		peer := &kapv1beta1.Agent{}
 		if err := b.Reader.Get(ctx, types.NamespacedName{Namespace: a.NamespaceOr(namespace), Name: a.Agent}, peer); err != nil {
 			if apierrors.IsNotFound(err) {
 				continue
@@ -193,8 +193,8 @@ func (b *BundleBuilder) Build(ctx context.Context, namespace, name, podRevision 
 }
 
 // identityProvider returns an IdentityProvider, or nil if it does not exist.
-func (b *BundleBuilder) identityProvider(ctx context.Context, namespace, name string) (*kapv1alpha1.IdentityProvider, error) {
-	ip := &kapv1alpha1.IdentityProvider{}
+func (b *BundleBuilder) identityProvider(ctx context.Context, namespace, name string) (*kapv1beta1.IdentityProvider, error) {
+	ip := &kapv1beta1.IdentityProvider{}
 	switch err := b.Reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, ip); {
 	case apierrors.IsNotFound(err):
 		return nil, nil
@@ -247,7 +247,7 @@ func trimMeta(m *metav1.ObjectMeta) metav1.ObjectMeta {
 }
 
 // BudgetSelects reports whether an AgentBudget applies to an agent.
-func BudgetSelects(b *kapv1alpha1.AgentBudget, agent *kapv1alpha1.Agent) (bool, error) {
+func BudgetSelects(b *kapv1beta1.AgentBudget, agent *kapv1beta1.Agent) (bool, error) {
 	if b.Namespace != agent.Namespace {
 		return false, nil
 	}

@@ -12,29 +12,29 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
-func testAgent() *kapv1alpha1.Agent {
-	return &kapv1alpha1.Agent{
+func testAgent() *kapv1beta1.Agent {
+	return &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage"},
-		Spec: kapv1alpha1.AgentSpec{
+		Spec: kapv1beta1.AgentSpec{
 			Owner: "payments",
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Image: "triage:1"}}},
 			}},
-			Models:  []kapv1alpha1.ModelAccess{{Provider: "openai", Allow: []string{"gpt-*"}}},
-			Tools:   []kapv1alpha1.ToolAccess{{Server: "github"}, {Server: "jira", Allow: []string{"get_issue", "add_comment"}}},
-			Agents:  []kapv1alpha1.AgentAccess{{Agent: "research"}},
-			Egress:  &kapv1alpha1.EgressSpec{AllowedHosts: []string{"example.com", "example.org"}},
-			Limits:  &kapv1alpha1.RunLimits{MaxSteps: ptr.To[int32](10)},
-			Rollout: &kapv1alpha1.RolloutSpec{},
+			Models:  []kapv1beta1.ModelAccess{{Provider: "openai", Allow: []string{"gpt-*"}}},
+			Tools:   []kapv1beta1.ToolAccess{{Server: "github"}, {Server: "jira", Allow: []string{"get_issue", "add_comment"}}},
+			Agents:  []kapv1beta1.AgentAccess{{Agent: "research"}},
+			Egress:  &kapv1beta1.EgressSpec{AllowedHosts: []string{"example.com", "example.org"}},
+			Limits:  &kapv1beta1.RunLimits{MaxSteps: ptr.To[int32](10)},
+			Rollout: &kapv1beta1.RolloutSpec{},
 		},
 	}
 }
 
-func revisionOf(agent *kapv1alpha1.Agent, name string, mutate func(*kapv1alpha1.AgentRevisionSpec)) *kapv1alpha1.AgentRevision {
-	rev := &kapv1alpha1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Namespace: agent.Namespace, Name: name}, Spec: Snapshot(&agent.Spec)}
+func revisionOf(agent *kapv1beta1.Agent, name string, mutate func(*kapv1beta1.AgentRevisionSpec)) *kapv1beta1.AgentRevision {
+	rev := &kapv1beta1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Namespace: agent.Namespace, Name: name}, Spec: Snapshot(&agent.Spec)}
 	rev.Spec.Agent = agent.Name
 	if mutate != nil {
 		mutate(&rev.Spec)
@@ -43,7 +43,7 @@ func revisionOf(agent *kapv1alpha1.Agent, name string, mutate func(*kapv1alpha1.
 }
 
 func TestHash(t *testing.T) {
-	hash := func(a *kapv1alpha1.Agent) string {
+	hash := func(a *kapv1beta1.Agent) string {
 		t.Helper()
 		s := Snapshot(&a.Spec)
 		h, err := Hash(&s)
@@ -54,13 +54,13 @@ func TestHash(t *testing.T) {
 	}
 	base := hash(testAgent())
 
-	same := map[string]func(*kapv1alpha1.Agent){
-		"owner":    func(a *kapv1alpha1.Agent) { a.Spec.Owner = "platform" },
-		"replicas": func(a *kapv1alpha1.Agent) { a.Spec.Replicas = ptr.To[int32](5) },
-		"suspend":  func(a *kapv1alpha1.Agent) { a.Spec.Suspend = true },
-		"rollout":  func(a *kapv1alpha1.Agent) { a.Spec.Rollout.Steps = []kapv1alpha1.RolloutStep{{Weight: 10}} },
-		"warm pool": func(a *kapv1alpha1.Agent) {
-			a.Spec.Runtime = &kapv1alpha1.RuntimeSpec{WarmPool: &kapv1alpha1.WarmPoolSpec{Size: 3}}
+	same := map[string]func(*kapv1beta1.Agent){
+		"owner":    func(a *kapv1beta1.Agent) { a.Spec.Owner = "platform" },
+		"replicas": func(a *kapv1beta1.Agent) { a.Spec.Replicas = ptr.To[int32](5) },
+		"suspend":  func(a *kapv1beta1.Agent) { a.Spec.Suspend = true },
+		"rollout":  func(a *kapv1beta1.Agent) { a.Spec.Rollout.Steps = []kapv1beta1.RolloutStep{{Weight: 10}} },
+		"warm pool": func(a *kapv1beta1.Agent) {
+			a.Spec.Runtime = &kapv1beta1.RuntimeSpec{WarmPool: &kapv1beta1.WarmPoolSpec{Size: 3}}
 		},
 	}
 	for name, mutate := range same {
@@ -70,18 +70,18 @@ func TestHash(t *testing.T) {
 			t.Errorf("%s changes the revision", name)
 		}
 	}
-	different := map[string]func(*kapv1alpha1.Agent){
-		"image":  func(a *kapv1alpha1.Agent) { a.Spec.Workload.Template.Spec.Containers[0].Image = "triage:2" },
-		"model":  func(a *kapv1alpha1.Agent) { a.Spec.Models[0].Allow = []string{"o4"} },
-		"tool":   func(a *kapv1alpha1.Agent) { a.Spec.Tools = a.Spec.Tools[:1] },
-		"agent":  func(a *kapv1alpha1.Agent) { a.Spec.Agents = nil },
-		"egress": func(a *kapv1alpha1.Agent) { a.Spec.Egress.AllowedHosts = nil },
-		"limits": func(a *kapv1alpha1.Agent) { a.Spec.Limits.MaxSteps = ptr.To[int32](11) },
-		"concurrency": func(a *kapv1alpha1.Agent) {
-			a.Spec.Concurrency = &kapv1alpha1.ConcurrencySpec{MaxRunsPerPod: 1}
+	different := map[string]func(*kapv1beta1.Agent){
+		"image":  func(a *kapv1beta1.Agent) { a.Spec.Workload.Template.Spec.Containers[0].Image = "triage:2" },
+		"model":  func(a *kapv1beta1.Agent) { a.Spec.Models[0].Allow = []string{"o4"} },
+		"tool":   func(a *kapv1beta1.Agent) { a.Spec.Tools = a.Spec.Tools[:1] },
+		"agent":  func(a *kapv1beta1.Agent) { a.Spec.Agents = nil },
+		"egress": func(a *kapv1beta1.Agent) { a.Spec.Egress.AllowedHosts = nil },
+		"limits": func(a *kapv1beta1.Agent) { a.Spec.Limits.MaxSteps = ptr.To[int32](11) },
+		"concurrency": func(a *kapv1beta1.Agent) {
+			a.Spec.Concurrency = &kapv1beta1.ConcurrencySpec{MaxRunsPerPod: 1}
 		},
-		"runtime": func(a *kapv1alpha1.Agent) {
-			a.Spec.Runtime = &kapv1alpha1.RuntimeSpec{RuntimeClassName: ptr.To("gvisor"), WarmPool: &kapv1alpha1.WarmPoolSpec{Size: 3}}
+		"runtime": func(a *kapv1beta1.Agent) {
+			a.Spec.Runtime = &kapv1beta1.RuntimeSpec{RuntimeClassName: ptr.To("gvisor"), WarmPool: &kapv1beta1.WarmPoolSpec{Size: 3}}
 		},
 	}
 	for name, mutate := range different {
@@ -105,9 +105,9 @@ func TestApplyRestoresTheSnapshot(t *testing.T) {
 	changed := agent.DeepCopy()
 	changed.Spec.Workload.Template.Spec.Containers[0].Image = "triage:2"
 	changed.Spec.Tools, changed.Spec.Limits, changed.Spec.Egress = nil, nil, nil
-	changed.Spec.Concurrency = &kapv1alpha1.ConcurrencySpec{MaxRunsPerPod: 1}
+	changed.Spec.Concurrency = &kapv1beta1.ConcurrencySpec{MaxRunsPerPod: 1}
 	changed.Spec.Suspend = true
-	changed.Spec.Runtime = &kapv1alpha1.RuntimeSpec{RuntimeClassName: ptr.To("gvisor"), WarmPool: &kapv1alpha1.WarmPoolSpec{Size: 3}}
+	changed.Spec.Runtime = &kapv1beta1.RuntimeSpec{RuntimeClassName: ptr.To("gvisor"), WarmPool: &kapv1beta1.WarmPoolSpec{Size: 3}}
 
 	got := Apply(changed, rev)
 	if rt := got.Spec.Runtime; rt == nil || rt.RuntimeClassName != nil || rt.WarmPool == nil || rt.WarmPool.Size != 3 {
@@ -129,9 +129,9 @@ func TestGoverning(t *testing.T) {
 	if got := Governing(agent, "triage-9"); got != "" {
 		t.Errorf("without a stable revision = %q, want the spec", got)
 	}
-	agent.Status = kapv1alpha1.AgentStatus{
+	agent.Status = kapv1beta1.AgentStatus{
 		StableRevision: "triage-2", CandidateRevision: "triage-3",
-		Rollout: &kapv1alpha1.RolloutStatus{ReplacedRevision: "triage-1"},
+		Rollout: &kapv1beta1.RolloutStatus{ReplacedRevision: "triage-1"},
 	}
 	for pod, want := range map[string]string{
 		"":         "triage-2",
@@ -153,19 +153,19 @@ func TestGoverning(t *testing.T) {
 
 func TestEffectiveAndUnion(t *testing.T) {
 	scheme := runtime.NewScheme()
-	if err := kapv1alpha1.AddToScheme(scheme); err != nil {
+	if err := kapv1beta1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
 	agent := testAgent()
-	stable := revisionOf(agent, "triage-1", func(s *kapv1alpha1.AgentRevisionSpec) {
-		s.Tools = []kapv1alpha1.ToolAccess{{Server: "jira", Allow: []string{"get_issue"}}}
+	stable := revisionOf(agent, "triage-1", func(s *kapv1beta1.AgentRevisionSpec) {
+		s.Tools = []kapv1beta1.ToolAccess{{Server: "jira", Allow: []string{"get_issue"}}}
 		s.Egress = nil
 	})
 	candidate := revisionOf(agent, "triage-2", nil)
-	foreign := revisionOf(agent, "triage-3", func(s *kapv1alpha1.AgentRevisionSpec) { s.Agent = "other" })
+	foreign := revisionOf(agent, "triage-3", func(s *kapv1beta1.AgentRevisionSpec) { s.Agent = "other" })
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(stable, candidate, foreign).Build()
 	ctx := context.Background()
-	agent.Status = kapv1alpha1.AgentStatus{StableRevision: "triage-1", CandidateRevision: "triage-2"}
+	agent.Status = kapv1beta1.AgentStatus{StableRevision: "triage-1", CandidateRevision: "triage-2"}
 
 	got, err := Effective(ctx, c, agent, "")
 	if err != nil || len(got.Spec.Tools) != 1 || got.Spec.Egress != nil {
@@ -207,33 +207,33 @@ func TestUnionOfUnrestrictedGrant(t *testing.T) {
 
 func TestOnlyRevokes(t *testing.T) {
 	tests := map[string]struct {
-		mutate func(*kapv1alpha1.AgentSpec)
+		mutate func(*kapv1beta1.AgentSpec)
 		want   bool
 	}{
-		"no change":           {func(*kapv1alpha1.AgentSpec) {}, true},
-		"tool server removed": {func(s *kapv1alpha1.AgentSpec) { s.Tools = s.Tools[1:] }, true},
-		"tool removed":        {func(s *kapv1alpha1.AgentSpec) { s.Tools[1].Allow = []string{"get_issue"} }, true},
-		"all tools narrowed":  {func(s *kapv1alpha1.AgentSpec) { s.Tools[0].Allow = []string{"get_repo"} }, true},
-		"list to all tools":   {func(s *kapv1alpha1.AgentSpec) { s.Tools[1].Allow = nil }, false},
-		"tool added":          {func(s *kapv1alpha1.AgentSpec) { s.Tools[1].Allow = append(s.Tools[1].Allow, "delete_issue") }, false},
-		"provider added": {func(s *kapv1alpha1.AgentSpec) {
-			s.Models = append(s.Models, kapv1alpha1.ModelAccess{Provider: "anthropic"})
+		"no change":           {func(*kapv1beta1.AgentSpec) {}, true},
+		"tool server removed": {func(s *kapv1beta1.AgentSpec) { s.Tools = s.Tools[1:] }, true},
+		"tool removed":        {func(s *kapv1beta1.AgentSpec) { s.Tools[1].Allow = []string{"get_issue"} }, true},
+		"all tools narrowed":  {func(s *kapv1beta1.AgentSpec) { s.Tools[0].Allow = []string{"get_repo"} }, true},
+		"list to all tools":   {func(s *kapv1beta1.AgentSpec) { s.Tools[1].Allow = nil }, false},
+		"tool added":          {func(s *kapv1beta1.AgentSpec) { s.Tools[1].Allow = append(s.Tools[1].Allow, "delete_issue") }, false},
+		"provider added": {func(s *kapv1beta1.AgentSpec) {
+			s.Models = append(s.Models, kapv1beta1.ModelAccess{Provider: "anthropic"})
 		}, false},
-		"host removed":   {func(s *kapv1alpha1.AgentSpec) { s.Egress.AllowedHosts = s.Egress.AllowedHosts[:1] }, true},
-		"egress removed": {func(s *kapv1alpha1.AgentSpec) { s.Egress = nil }, true},
-		"host replaced":  {func(s *kapv1alpha1.AgentSpec) { s.Egress.AllowedHosts[0] = "example.net" }, false},
-		"agent removed":  {func(s *kapv1alpha1.AgentSpec) { s.Agents = nil }, true},
-		"same agent with its namespace": {func(s *kapv1alpha1.AgentSpec) {
-			s.Agents = []kapv1alpha1.AgentAccess{{Agent: "research", Namespace: "team-a"}}
+		"host removed":   {func(s *kapv1beta1.AgentSpec) { s.Egress.AllowedHosts = s.Egress.AllowedHosts[:1] }, true},
+		"egress removed": {func(s *kapv1beta1.AgentSpec) { s.Egress = nil }, true},
+		"host replaced":  {func(s *kapv1beta1.AgentSpec) { s.Egress.AllowedHosts[0] = "example.net" }, false},
+		"agent removed":  {func(s *kapv1beta1.AgentSpec) { s.Agents = nil }, true},
+		"same agent with its namespace": {func(s *kapv1beta1.AgentSpec) {
+			s.Agents = []kapv1beta1.AgentAccess{{Agent: "research", Namespace: "team-a"}}
 		}, true},
-		"agent of another namespace": {func(s *kapv1alpha1.AgentSpec) {
-			s.Agents = []kapv1alpha1.AgentAccess{{Agent: "research", Namespace: "team-b"}}
+		"agent of another namespace": {func(s *kapv1beta1.AgentSpec) {
+			s.Agents = []kapv1beta1.AgentAccess{{Agent: "research", Namespace: "team-b"}}
 		}, false},
-		"image with a removed tool": {func(s *kapv1alpha1.AgentSpec) {
+		"image with a removed tool": {func(s *kapv1beta1.AgentSpec) {
 			s.Tools = nil
 			s.Workload.Template.Spec.Containers[0].Image = "triage:2"
 		}, false},
-		"higher limit": {func(s *kapv1alpha1.AgentSpec) { s.Limits.MaxSteps = ptr.To[int32](100) }, false},
+		"higher limit": {func(s *kapv1beta1.AgentSpec) { s.Limits.MaxSteps = ptr.To[int32](100) }, false},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

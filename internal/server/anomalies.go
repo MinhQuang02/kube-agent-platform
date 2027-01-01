@@ -11,7 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -63,7 +63,7 @@ func (d *AnomalyDetector) report(ctx context.Context, a *store.Anomaly) {
 	if d.Recorder == nil || d.Reader == nil {
 		return
 	}
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := d.Reader.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: a.Agent}, agent); err != nil {
 		if d.Logger != nil {
 			d.Logger.Warn("an anomaly could not be reported on its agent", "namespace", a.Namespace, "agent", a.Agent, "error", err)

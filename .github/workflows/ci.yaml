@@ -53,6 +53,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The CRDs are compared with those of the last release.
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -60,6 +62,8 @@ jobs:
         run: make tidy
       - name: Check generated code and manifests are up to date
         run: make verify-generated
+      - name: Check the CRDs are compatible with the last release
+        run: make verify-crds
       - name: Render install manifests
         run: make build-installer
       - name: Build binaries and kubectl plugin archives

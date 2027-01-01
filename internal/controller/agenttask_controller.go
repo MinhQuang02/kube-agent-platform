@@ -21,7 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 )
 
@@ -61,7 +61,7 @@ type AgentTaskReconciler struct {
 
 // Reconcile drives an AgentTask through its lifecycle.
 func (r *AgentTaskReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	task := &kapv1alpha1.AgentTask{}
+	task := &kapv1beta1.AgentTask{}
 	if err := r.Get(ctx, req.NamespacedName, task); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -83,7 +83,7 @@ func (r *AgentTaskReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 // reconcileTask returns when to reconcile the task again, or zero if a change of
 // its objects does so.
-func (r *AgentTaskReconciler) reconcileTask(ctx context.Context, task *kapv1alpha1.AgentTask) (time.Duration, error) {
+func (r *AgentTaskReconciler) reconcileTask(ctx context.Context, task *kapv1beta1.AgentTask) (time.Duration, error) {
 	key := client.ObjectKeyFromObject(task)
 	job, claim := &batchv1.Job{}, &sandboxextv1beta1.SandboxClaim{}
 	jobErr := r.Get(ctx, key, job)
@@ -113,7 +113,7 @@ func (r *AgentTaskReconciler) reconcileTask(ctx context.Context, task *kapv1alph
 		if reason == "" {
 			reason = "terminated by request"
 		}
-		r.finish(task, kapv1alpha1.AgentTaskTerminated, kapv1alpha1.ReasonRunTerminated, reason)
+		r.finish(task, kapv1beta1.AgentTaskTerminated, kapv1beta1.ReasonRunTerminated, reason)
 		return 0, nil
 	}
 
@@ -124,32 +124,32 @@ func (r *AgentTaskReconciler) reconcileTask(ctx context.Context, task *kapv1alph
 		return 0, r.observeJob(ctx, task, job)
 	case task.Status.RunID != "" && task.Status.SandboxClaimName != "":
 		// The task has started, so it is not started a second time.
-		r.finish(task, kapv1alpha1.AgentTaskFailed, kapv1alpha1.ReasonSandboxFailed, "the sandbox of the task was deleted")
+		r.finish(task, kapv1beta1.AgentTaskFailed, kapv1beta1.ReasonSandboxFailed, "the sandbox of the task was deleted")
 		return 0, nil
 	}
 	return r.start(ctx, task)
 }
 
-func (r *AgentTaskReconciler) start(ctx context.Context, task *kapv1alpha1.AgentTask) (time.Duration, error) {
+func (r *AgentTaskReconciler) start(ctx context.Context, task *kapv1beta1.AgentTask) (time.Duration, error) {
 	// The cache may hold an older version of the agent than the one that the task was
 	// created for, whose settings and warm pool the task must not run with.
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: task.Namespace, Name: task.Spec.Agent}, agent); err != nil {
 		if apierrors.IsNotFound(err) {
-			r.pending(task, kapv1alpha1.ReasonAgentNotFound, fmt.Sprintf("agent %q not found", task.Spec.Agent))
+			r.pending(task, kapv1beta1.ReasonAgentNotFound, fmt.Sprintf("agent %q not found", task.Spec.Agent))
 			return 0, nil
 		}
 		return 0, err
 	}
 	switch {
-	case agent.Spec.Mode != kapv1alpha1.AgentModeTask:
-		r.pending(task, kapv1alpha1.ReasonAgentNotTask, fmt.Sprintf("agent %q is not in Task mode", agent.Name))
+	case agent.Spec.Mode != kapv1beta1.AgentModeTask:
+		r.pending(task, kapv1beta1.ReasonAgentNotTask, fmt.Sprintf("agent %q is not in Task mode", agent.Name))
 		return 0, nil
 	case agent.Spec.Workload.Template == nil:
-		r.pending(task, kapv1alpha1.ReasonInvalidTemplate, fmt.Sprintf("agent %q has no pod template", agent.Name))
+		r.pending(task, kapv1beta1.ReasonInvalidTemplate, fmt.Sprintf("agent %q has no pod template", agent.Name))
 		return 0, nil
 	case agent.Spec.Suspend:
-		r.pending(task, kapv1alpha1.ReasonAgentSuspended, fmt.Sprintf("agent %q is suspended", agent.Name))
+		r.pending(task, kapv1beta1.ReasonAgentSuspended, fmt.Sprintf("agent %q is suspended", agent.Name))
 		return 0, nil
 	}
 
@@ -157,7 +157,7 @@ func (r *AgentTaskReconciler) start(ctx context.Context, task *kapv1alpha1.Agent
 	if hasRollout(agent) {
 		name := taskRevision(agent, task.UID)
 		if name == "" {
-			r.pending(task, kapv1alpha1.ReasonNoRevision, fmt.Sprintf("agent %q has no stable revision yet", agent.Name))
+			r.pending(task, kapv1beta1.ReasonNoRevision, fmt.Sprintf("agent %q has no stable revision yet", agent.Name))
 			return 0, nil
 		}
 		rev, err := revision.Get(ctx, r.Client, agent, name)
@@ -170,7 +170,7 @@ func (r *AgentTaskReconciler) start(ctx context.Context, task *kapv1alpha1.Agent
 
 	pool, ready := r.poolFor(declared, task.Status.Revision)
 	if !ready {
-		r.pending(task, kapv1alpha1.ReasonWaitingForSandboxes, fmt.Sprintf("the warm pool of agent %q is being updated", agent.Name))
+		r.pending(task, kapv1beta1.ReasonWaitingForSandboxes, fmt.Sprintf("the warm pool of agent %q is being updated", agent.Name))
 		return 0, nil
 	}
 	if pool != "" {
@@ -181,13 +181,13 @@ func (r *AgentTaskReconciler) start(ctx context.Context, task *kapv1alpha1.Agent
 		if err := r.Create(ctx, claim, client.FieldOwner(FieldOwner)); err != nil {
 			if apierrors.IsAlreadyExists(err) {
 				// The claim is not cached yet, or belongs to something else.
-				r.pending(task, kapv1alpha1.ReasonSandboxClaimed, fmt.Sprintf("a SandboxClaim named %q exists", claim.Name))
+				r.pending(task, kapv1beta1.ReasonSandboxClaimed, fmt.Sprintf("a SandboxClaim named %q exists", claim.Name))
 				return sandboxRetryInterval, nil
 			}
 			return 0, fmt.Errorf("creating the sandbox claim: %w", err)
 		}
 		task.Status.SandboxClaimName, task.Status.JobName = claim.Name, ""
-		r.pending(task, kapv1alpha1.ReasonSandboxClaimed, "")
+		r.pending(task, kapv1beta1.ReasonSandboxClaimed, "")
 		return 0, nil
 	}
 
@@ -199,14 +199,14 @@ func (r *AgentTaskReconciler) start(ctx context.Context, task *kapv1alpha1.Agent
 		return 0, err
 	}
 	task.Status.JobName, task.Status.SandboxClaimName = job.Name, ""
-	r.pending(task, kapv1alpha1.ReasonJobCreated, "")
+	r.pending(task, kapv1beta1.ReasonJobCreated, "")
 	return 0, nil
 }
 
 // poolFor returns the warm pool whose sandboxes execute the tasks of a revision of
 // the agent, or an empty string if they start pods of their own. It reports false
 // while the pool does not match the agent's current settings.
-func (r *AgentTaskReconciler) poolFor(agent *kapv1alpha1.Agent, taskRevision string) (string, bool) {
+func (r *AgentTaskReconciler) poolFor(agent *kapv1beta1.Agent, taskRevision string) (string, bool) {
 	if warmPool(agent) == nil || !r.Sandboxes.Installed() || taskRevision != agent.Status.StableRevision && hasRollout(agent) {
 		return "", true
 	}
@@ -218,7 +218,7 @@ func (r *AgentTaskReconciler) poolFor(agent *kapv1alpha1.Agent, taskRevision str
 }
 
 // observeClaim reports the progress of a task that a sandbox executes.
-func (r *AgentTaskReconciler) observeClaim(ctx context.Context, task *kapv1alpha1.AgentTask, claim *sandboxextv1beta1.SandboxClaim) (time.Duration, error) {
+func (r *AgentTaskReconciler) observeClaim(ctx context.Context, task *kapv1beta1.AgentTask, claim *sandboxextv1beta1.SandboxClaim) (time.Duration, error) {
 	task.Status.SandboxClaimName = claim.Name
 	finished := meta.FindStatusCondition(claim.Status.Conditions, string(sandboxv1beta1.SandboxConditionFinished))
 	ended := finished != nil && finished.Status == metav1.ConditionTrue
@@ -228,7 +228,7 @@ func (r *AgentTaskReconciler) observeClaim(ctx context.Context, task *kapv1alpha
 		if task.Status.RunID == "" {
 			message = "no sandbox became available within the maximum run duration"
 		}
-		r.finish(task, kapv1alpha1.AgentTaskTerminated, kapv1alpha1.ReasonRunTerminated, message)
+		r.finish(task, kapv1beta1.AgentTaskTerminated, kapv1beta1.ReasonRunTerminated, message)
 		return 0, nil
 	}
 
@@ -243,15 +243,15 @@ func (r *AgentTaskReconciler) observeClaim(ctx context.Context, task *kapv1alpha
 	}
 	// The pod has the name of its sandbox. A pod of another agent, or one that
 	// something else created, does not receive the task.
-	found := err == nil && pod.Labels[kapv1alpha1.LabelAgent] == task.Spec.Agent && isSandboxPod(pod, sandbox)
+	found := err == nil && pod.Labels[kapv1beta1.LabelAgent] == task.Spec.Agent && isSandboxPod(pod, sandbox)
 	switch {
 	case task.Status.RunID == "" && !found:
-		r.pending(task, kapv1alpha1.ReasonSandboxClaimed, "waiting for the pod of the sandbox")
+		r.pending(task, kapv1beta1.ReasonSandboxClaimed, "waiting for the pod of the sandbox")
 		return podRetryInterval, nil
 	case task.Status.RunID == "":
 		task.Status.RunID, task.Status.PodName = string(pod.UID), pod.Name
 		if task.Status.Revision == "" {
-			task.Status.Revision = pod.Labels[kapv1alpha1.LabelRevision]
+			task.Status.Revision = pod.Labels[kapv1beta1.LabelRevision]
 		}
 	case !ended && (!found || string(pod.UID) != task.Status.RunID):
 		// A sandbox replaces its pod if it is deleted. That would be a second run
@@ -259,7 +259,7 @@ func (r *AgentTaskReconciler) observeClaim(ctx context.Context, task *kapv1alpha
 		if err := deleteIfOwned(ctx, r.Client, task, claim); err != nil {
 			return 0, err
 		}
-		r.finish(task, kapv1alpha1.AgentTaskFailed, kapv1alpha1.ReasonSandboxFailed, "the pod of the task was deleted")
+		r.finish(task, kapv1beta1.AgentTaskFailed, kapv1beta1.ReasonSandboxFailed, "the pod of the task was deleted")
 		return 0, nil
 	}
 
@@ -273,19 +273,19 @@ func (r *AgentTaskReconciler) observeClaim(ctx context.Context, task *kapv1alpha
 	}
 	switch {
 	case ended && finished.Reason == sandboxv1beta1.SandboxReasonPodSucceeded:
-		r.finish(task, kapv1alpha1.AgentTaskSucceeded, kapv1alpha1.ReasonSandboxSucceeded, "")
+		r.finish(task, kapv1beta1.AgentTaskSucceeded, kapv1beta1.ReasonSandboxSucceeded, "")
 	case ended:
 		message := finished.Message
 		if found {
 			message = failureMessage(pod, message)
 		}
-		r.finish(task, kapv1alpha1.AgentTaskFailed, kapv1alpha1.ReasonSandboxFailed, message)
+		r.finish(task, kapv1beta1.AgentTaskFailed, kapv1beta1.ReasonSandboxFailed, message)
 	case task.Status.StartTime != nil:
-		task.Status.Phase = kapv1alpha1.AgentTaskRunning
+		task.Status.Phase = kapv1beta1.AgentTaskRunning
 		task.Status.Message = ""
-		setCondition(&task.Status.Conditions, task.Generation, kapv1alpha1.ConditionReady, true, kapv1alpha1.ReasonSandboxClaimed, "")
+		setCondition(&task.Status.Conditions, task.Generation, kapv1beta1.ConditionReady, true, kapv1beta1.ReasonSandboxClaimed, "")
 	default:
-		r.pending(task, kapv1alpha1.ReasonSandboxClaimed, "")
+		r.pending(task, kapv1beta1.ReasonSandboxClaimed, "")
 	}
 	return 0, nil
 }
@@ -293,8 +293,8 @@ func (r *AgentTaskReconciler) observeClaim(ctx context.Context, task *kapv1alpha
 // awaitSandbox handles a claim that has no sandbox yet. If the agent's warm pool
 // was replaced in the meantime, the claim is deleted, and the task starts again
 // when it is gone.
-func (r *AgentTaskReconciler) awaitSandbox(ctx context.Context, task *kapv1alpha1.AgentTask, claim *sandboxextv1beta1.SandboxClaim) error {
-	agent := &kapv1alpha1.Agent{}
+func (r *AgentTaskReconciler) awaitSandbox(ctx context.Context, task *kapv1beta1.AgentTask, claim *sandboxextv1beta1.SandboxClaim) error {
+	agent := &kapv1beta1.Agent{}
 	err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: task.Namespace, Name: task.Spec.Agent}, agent)
 	if client.IgnoreNotFound(err) != nil {
 		return err
@@ -305,7 +305,7 @@ func (r *AgentTaskReconciler) awaitSandbox(ctx context.Context, task *kapv1alpha
 		}
 		task.Status.SandboxClaimName, task.Status.Revision = "", ""
 	}
-	r.pending(task, kapv1alpha1.ReasonSandboxClaimed, "waiting for a sandbox")
+	r.pending(task, kapv1beta1.ReasonSandboxClaimed, "waiting for a sandbox")
 	return nil
 }
 
@@ -337,7 +337,7 @@ func (r *AgentTaskReconciler) now() time.Time {
 	return time.Now()
 }
 
-func (r *AgentTaskReconciler) observeJob(ctx context.Context, task *kapv1alpha1.AgentTask, job *batchv1.Job) error {
+func (r *AgentTaskReconciler) observeJob(ctx context.Context, task *kapv1beta1.AgentTask, job *batchv1.Job) error {
 	task.Status.JobName = job.Name
 	if task.Status.RunID == "" {
 		if err := r.recordPod(ctx, task, job); err != nil {
@@ -345,7 +345,7 @@ func (r *AgentTaskReconciler) observeJob(ctx context.Context, task *kapv1alpha1.
 		}
 	}
 	if task.Status.Revision == "" {
-		task.Status.Revision = job.Spec.Template.Labels[kapv1alpha1.LabelRevision]
+		task.Status.Revision = job.Spec.Template.Labels[kapv1beta1.LabelRevision]
 	}
 	if task.Status.StartTime == nil && job.Status.StartTime != nil {
 		task.Status.StartTime = job.Status.StartTime.DeepCopy()
@@ -357,30 +357,30 @@ func (r *AgentTaskReconciler) observeJob(ctx context.Context, task *kapv1alpha1.
 		}
 		switch c.Type {
 		case batchv1.JobComplete:
-			r.finish(task, kapv1alpha1.AgentTaskSucceeded, kapv1alpha1.ReasonJobSucceeded, "")
+			r.finish(task, kapv1beta1.AgentTaskSucceeded, kapv1beta1.ReasonJobSucceeded, "")
 			return nil
 		case batchv1.JobFailed:
 			if c.Reason == batchv1.JobReasonDeadlineExceeded {
-				r.finish(task, kapv1alpha1.AgentTaskTerminated, kapv1alpha1.ReasonRunTerminated, "maximum run duration exceeded")
+				r.finish(task, kapv1beta1.AgentTaskTerminated, kapv1beta1.ReasonRunTerminated, "maximum run duration exceeded")
 			} else {
-				r.finish(task, kapv1alpha1.AgentTaskFailed, kapv1alpha1.ReasonJobFailed, c.Message)
+				r.finish(task, kapv1beta1.AgentTaskFailed, kapv1beta1.ReasonJobFailed, c.Message)
 			}
 			return nil
 		}
 	}
 	if job.Status.Active > 0 && ptr.Deref(job.Status.Ready, 0) > 0 {
-		task.Status.Phase = kapv1alpha1.AgentTaskRunning
+		task.Status.Phase = kapv1beta1.AgentTaskRunning
 		task.Status.Message = ""
-		setCondition(&task.Status.Conditions, task.Generation, kapv1alpha1.ConditionReady, true, kapv1alpha1.ReasonJobCreated, "")
+		setCondition(&task.Status.Conditions, task.Generation, kapv1beta1.ConditionReady, true, kapv1beta1.ReasonJobCreated, "")
 		return nil
 	}
-	r.pending(task, kapv1alpha1.ReasonJobCreated, "")
+	r.pending(task, kapv1beta1.ReasonJobCreated, "")
 	return nil
 }
 
 // recordPod records the pod of the task's Job, whose UID identifies the run, once
 // it exists.
-func (r *AgentTaskReconciler) recordPod(ctx context.Context, task *kapv1alpha1.AgentTask, job *batchv1.Job) error {
+func (r *AgentTaskReconciler) recordPod(ctx context.Context, task *kapv1beta1.AgentTask, job *batchv1.Job) error {
 	pods := &corev1.PodList{}
 	if err := r.List(ctx, pods, client.InNamespace(job.Namespace), client.MatchingLabels{jobNameLabel: job.Name}); err != nil {
 		return err
@@ -391,34 +391,34 @@ func (r *AgentTaskReconciler) recordPod(ctx context.Context, task *kapv1alpha1.A
 	return nil
 }
 
-func (r *AgentTaskReconciler) pending(task *kapv1alpha1.AgentTask, reason, message string) {
-	task.Status.Phase = kapv1alpha1.AgentTaskPending
+func (r *AgentTaskReconciler) pending(task *kapv1beta1.AgentTask, reason, message string) {
+	task.Status.Phase = kapv1beta1.AgentTaskPending
 	task.Status.Message = message
-	setCondition(&task.Status.Conditions, task.Generation, kapv1alpha1.ConditionReady, false, reason, message)
+	setCondition(&task.Status.Conditions, task.Generation, kapv1beta1.ConditionReady, false, reason, message)
 }
 
-func (r *AgentTaskReconciler) finish(task *kapv1alpha1.AgentTask, phase kapv1alpha1.AgentTaskPhase, reason, message string) {
+func (r *AgentTaskReconciler) finish(task *kapv1beta1.AgentTask, phase kapv1beta1.AgentTaskPhase, reason, message string) {
 	task.Status.Phase = phase
 	task.Status.Message = message
 	now := metav1.Now()
 	task.Status.CompletionTime = &now
-	setCondition(&task.Status.Conditions, task.Generation, kapv1alpha1.ConditionReady, false, reason, message)
+	setCondition(&task.Status.Conditions, task.Generation, kapv1beta1.ConditionReady, false, reason, message)
 }
 
 // SetupWithManager registers the reconciler with the manager.
 func (r *AgentTaskReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	agentToTasks := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
-		return requestsForIndex(ctx, r.Client, &kapv1alpha1.AgentTaskList{}, indexTaskAgent, obj)
+		return requestsForIndex(ctx, r.Client, &kapv1beta1.AgentTaskList{}, indexTaskAgent, obj)
 	})
 	c, err := ctrl.NewControllerManagedBy(mgr).
-		For(&kapv1alpha1.AgentTask{}).
+		For(&kapv1beta1.AgentTask{}).
 		Owns(&batchv1.Job{}).
-		Watches(&kapv1alpha1.Agent{}, agentToTasks).
+		Watches(&kapv1beta1.Agent{}, agentToTasks).
 		Named("agenttask").
 		Build(r)
 	if err != nil {
 		return err
 	}
-	r.Sandboxes.watch(c, &sandboxextv1beta1.SandboxClaim{}, &kapv1alpha1.AgentTask{})
+	r.Sandboxes.watch(c, &sandboxextv1beta1.SandboxClaim{}, &kapv1beta1.AgentTask{})
 	return nil
 }

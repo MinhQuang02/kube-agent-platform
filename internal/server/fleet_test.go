@@ -12,7 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
@@ -36,37 +36,37 @@ func (f *fakeFleet) RecentActivity(_ context.Context, ns, agent string) ([]store
 	return out, nil
 }
 
-func fleetAgents() []*kapv1alpha1.Agent {
-	triage := &kapv1alpha1.Agent{
+func fleetAgents() []*kapv1beta1.Agent {
+	triage := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage", Labels: map[string]string{"tier": "production"},
 			Generation: 3, CreationTimestamp: metav1.NewTime(now.Add(-48 * time.Hour))},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode: kapv1alpha1.AgentModeService, Owner: "team-support", Description: "Triages tickets.",
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{}},
-			Models: []kapv1alpha1.ModelAccess{
+		Spec: kapv1beta1.AgentSpec{
+			Mode: kapv1beta1.AgentModeService, Owner: "team-support", Description: "Triages tickets.",
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{}},
+			Models: []kapv1beta1.ModelAccess{
 				{Provider: "openai", Allow: []string{"gpt-5-mini", "gpt-5*"}},
 				{Provider: "anthropic"},
 			},
-			Tools:  []kapv1alpha1.ToolAccess{{Server: "tickets", Allow: []string{"search"}}},
-			Egress: &kapv1alpha1.EgressSpec{AllowedHosts: []string{"*.example.com"}},
-			SLOs:   []kapv1alpha1.ServiceLevelObjective{{Name: "availability", Indicator: kapv1alpha1.SLIAvailability, Target: "99"}},
+			Tools:  []kapv1beta1.ToolAccess{{Server: "tickets", Allow: []string{"search"}}},
+			Egress: &kapv1beta1.EgressSpec{AllowedHosts: []string{"*.example.com"}},
+			SLOs:   []kapv1beta1.ServiceLevelObjective{{Name: "availability", Indicator: kapv1beta1.SLIAvailability, Target: "99"}},
 		},
-		Status: kapv1alpha1.AgentStatus{
+		Status: kapv1beta1.AgentStatus{
 			Pods:       2,
-			Rollout:    &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutAwaitingPromotion},
-			Conditions: []metav1.Condition{{Type: kapv1alpha1.ConditionReady, Status: metav1.ConditionTrue}},
+			Rollout:    &kapv1beta1.RolloutStatus{Phase: kapv1beta1.RolloutAwaitingPromotion},
+			Conditions: []metav1.Condition{{Type: kapv1beta1.ConditionReady, Status: metav1.ConditionTrue}},
 		},
 	}
-	billing := &kapv1alpha1.Agent{
+	billing := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "billing", CreationTimestamp: metav1.NewTime(now.Add(-time.Hour))},
-		Spec: kapv1alpha1.AgentSpec{Mode: kapv1alpha1.AgentModeTask, Suspend: true,
-			Quarantine: &kapv1alpha1.QuarantineSpec{Reason: "investigation"}},
+		Spec: kapv1beta1.AgentSpec{Mode: kapv1beta1.AgentModeTask, Suspend: true,
+			Quarantine: &kapv1beta1.QuarantineSpec{Reason: "investigation"}},
 	}
-	writer := &kapv1alpha1.Agent{
+	writer := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "writer", CreationTimestamp: metav1.NewTime(now.Add(-time.Hour))},
-		Spec:       kapv1alpha1.AgentSpec{Mode: kapv1alpha1.AgentModeScheduled, Suspend: true},
+		Spec:       kapv1beta1.AgentSpec{Mode: kapv1beta1.AgentModeScheduled, Suspend: true},
 	}
-	return []*kapv1alpha1.Agent{triage, billing, writer}
+	return []*kapv1beta1.Agent{triage, billing, writer}
 }
 
 func newFleetAPI(t *testing.T, fleet FleetStore) (*http.ServeMux, *rbac) {

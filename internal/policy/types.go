@@ -9,7 +9,7 @@ package policy
 import (
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 )
 
@@ -17,7 +17,7 @@ import (
 type Agent struct {
 	Name      string
 	Namespace string
-	Mode      kapv1alpha1.AgentMode
+	Mode      kapv1beta1.AgentMode
 	Labels    map[string]string
 }
 
@@ -64,7 +64,7 @@ func (r AgentRef) String() string { return r.Namespace + "/" + r.Name }
 // Request describes a single operation issued by an agent. Only the fields
 // relevant to the operation are set.
 type Request struct {
-	Operation kapv1alpha1.Operation
+	Operation kapv1beta1.Operation
 
 	// Provider and Model identify the target of a ModelCall.
 	Provider string
@@ -138,7 +138,7 @@ type RuleMatch struct {
 	// Rule is the name of the matching rule.
 	Rule string
 	// Action is the action of the rule.
-	Action kapv1alpha1.RuleAction
+	Action kapv1beta1.RuleAction
 	// DryRun is true when the policy is in DryRun mode, so the action was not applied.
 	DryRun bool
 	// Error is set when the rule's condition failed to evaluate. Such rules are

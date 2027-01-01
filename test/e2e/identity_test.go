@@ -14,7 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
 )
 
@@ -42,26 +42,26 @@ func TestAgentIdentityTokens(t *testing.T) {
 	toolsURL := fmt.Sprintf("http://mockllm.%s.svc:8080/mcp", ns)
 
 	objs := []client.Object{
-		&kapv1alpha1.ToolServer{
+		&kapv1beta1.ToolServer{
 			ObjectMeta: metav1.ObjectMeta{Name: "mock-tools", Namespace: ns},
-			Spec: kapv1alpha1.ToolServerSpec{
+			Spec: kapv1beta1.ToolServerSpec{
 				URL:           toolsURL,
-				IdentityToken: &kapv1alpha1.IdentityTokenSpec{},
+				IdentityToken: &kapv1beta1.IdentityTokenSpec{},
 			},
 		},
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "caller", Namespace: ns},
-			Spec: kapv1alpha1.AgentSpec{
-				Mode:  kapv1alpha1.AgentModeTask,
-				Tools: []kapv1alpha1.ToolAccess{{Server: "mock-tools"}},
-				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+			Spec: kapv1beta1.AgentSpec{
+				Mode:  kapv1beta1.AgentModeTask,
+				Tools: []kapv1beta1.ToolAccess{{Server: "mock-tools"}},
+				Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 					Spec: corev1.PodSpec{Containers: []corev1.Container{container(curlImage, "sh", "-c", whoamiScript)}},
 				}},
 			},
 		},
-		&kapv1alpha1.AgentTask{
+		&kapv1beta1.AgentTask{
 			ObjectMeta: metav1.ObjectMeta{Name: "whoami", Namespace: ns},
-			Spec:       kapv1alpha1.AgentTaskSpec{Agent: "caller"},
+			Spec:       kapv1beta1.AgentTaskSpec{Agent: "caller"},
 		},
 	}
 	for _, obj := range objs {
@@ -130,7 +130,7 @@ func waitForTask(t *testing.T, ns, name string) *corev1.Pod {
 	t.Helper()
 	var pod *corev1.Pod
 	eventually(t, "task "+name+" to finish", func(ctx context.Context) error {
-		task := &kapv1alpha1.AgentTask{}
+		task := &kapv1beta1.AgentTask{}
 		if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, task); err != nil {
 			return err
 		}
@@ -138,14 +138,14 @@ func waitForTask(t *testing.T, ns, name string) *corev1.Pod {
 			return fmt.Errorf("phase = %q", task.Status.Phase)
 		}
 		pods := &corev1.PodList{}
-		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1alpha1.LabelAgentTask: name}); err != nil {
+		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1beta1.LabelAgentTask: name}); err != nil {
 			return err
 		}
 		if len(pods.Items) == 0 {
 			return fmt.Errorf("task pod not found")
 		}
 		pod = &pods.Items[0]
-		if task.Status.Phase != kapv1alpha1.AgentTaskSucceeded {
+		if task.Status.Phase != kapv1beta1.AgentTaskSucceeded {
 			logs, _ := podLogs(ctx, ns, pod.Name, "agent")
 			sidecarLogs, _ := podLogs(ctx, ns, pod.Name, "kap-sidecar")
 			t.Fatalf("task phase %q: %s\nagent logs:\n%s\nsidecar logs:\n%s", task.Status.Phase, task.Status.Message, logs, sidecarLogs)

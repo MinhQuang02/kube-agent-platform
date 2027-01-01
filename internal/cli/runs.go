@@ -20,7 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 )
@@ -454,7 +454,7 @@ Stopping requires patch on the agent.`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			runID := args[0]
-			if msgs := validation.IsQualifiedName(kapv1alpha1.AnnotationStopRunPrefix + runID); len(msgs) > 0 {
+			if msgs := validation.IsQualifiedName(kapv1beta1.AnnotationStopRunPrefix + runID); len(msgs) > 0 {
 				return fmt.Errorf("run ID %q cannot be stopped by annotation: %s", runID, strings.Join(msgs, "; "))
 			}
 			ctx := cmd.Context()
@@ -466,7 +466,7 @@ Stopping requires patch on the agent.`,
 				return err
 			}
 			patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{
-				"annotations": map[string]string{kapv1alpha1.AnnotationStopRunPrefix + runID: reason},
+				"annotations": map[string]string{kapv1beta1.AnnotationStopRunPrefix + runID: reason},
 			}})
 			if err := s.patchAgent(ctx, agent, patch); err != nil {
 				return err
@@ -482,7 +482,7 @@ Stopping requires patch on the agent.`,
 
 // patchAgent applies a JSON merge patch to an agent.
 func (s *session) patchAgent(ctx context.Context, name string, patch []byte) error {
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	agent.Name, agent.Namespace = name, s.namespace
 	return s.kube.Patch(ctx, agent, client.RawPatch(types.MergePatchType, patch))
 }

@@ -20,14 +20,14 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // Snapshot returns the versioned settings of an agent, without the name of the
 // agent and the number of the revision.
-func Snapshot(spec *kapv1alpha1.AgentSpec) kapv1alpha1.AgentRevisionSpec {
+func Snapshot(spec *kapv1beta1.AgentSpec) kapv1beta1.AgentRevisionSpec {
 	s := spec.DeepCopy()
-	return kapv1alpha1.AgentRevisionSpec{
+	return kapv1beta1.AgentRevisionSpec{
 		Template: s.Workload.Template,
 		Runtime:  versionedRuntime(s.Runtime),
 		Models:   s.Models,
@@ -42,13 +42,13 @@ func Snapshot(spec *kapv1alpha1.AgentSpec) kapv1alpha1.AgentRevisionSpec {
 
 // versionedRuntime returns the runtime settings without those that do not change
 // what the agent does: the size of its warm pool.
-func versionedRuntime(rt *kapv1alpha1.RuntimeSpec) *kapv1alpha1.RuntimeSpec {
+func versionedRuntime(rt *kapv1beta1.RuntimeSpec) *kapv1beta1.RuntimeSpec {
 	if rt == nil {
 		return nil
 	}
 	out := *rt
 	out.WarmPool = nil
-	if out == (kapv1alpha1.RuntimeSpec{}) {
+	if out == (kapv1beta1.RuntimeSpec{}) {
 		return nil
 	}
 	return &out
@@ -56,7 +56,7 @@ func versionedRuntime(rt *kapv1alpha1.RuntimeSpec) *kapv1alpha1.RuntimeSpec {
 
 // Hash identifies the settings of a revision. Revisions with the same settings
 // have the same hash, regardless of their agent and number.
-func Hash(spec *kapv1alpha1.AgentRevisionSpec) (string, error) {
+func Hash(spec *kapv1beta1.AgentRevisionSpec) (string, error) {
 	s := *spec
 	s.Agent, s.Revision = "", 0
 	s.Runtime = versionedRuntime(s.Runtime)
@@ -69,13 +69,13 @@ func Hash(spec *kapv1alpha1.AgentRevisionSpec) (string, error) {
 }
 
 // Apply returns a copy of the agent with the settings of a revision.
-func Apply(agent *kapv1alpha1.Agent, rev *kapv1alpha1.AgentRevision) *kapv1alpha1.Agent {
+func Apply(agent *kapv1beta1.Agent, rev *kapv1beta1.AgentRevision) *kapv1beta1.Agent {
 	out, s := agent.DeepCopy(), rev.Spec.DeepCopy()
 	out.Spec.Workload.Template = s.Template
 	out.Spec.Runtime = s.Runtime
 	if rt := agent.Spec.Runtime; rt != nil && rt.WarmPool != nil {
 		if out.Spec.Runtime == nil {
-			out.Spec.Runtime = &kapv1alpha1.RuntimeSpec{}
+			out.Spec.Runtime = &kapv1beta1.RuntimeSpec{}
 		}
 		out.Spec.Runtime.WarmPool = ptr.To(*rt.WarmPool)
 	}
@@ -95,7 +95,7 @@ func Apply(agent *kapv1alpha1.Agent, rev *kapv1alpha1.AgentRevision) *kapv1alpha
 // Only the candidate, and the replaced revision while its pods still run, govern
 // their own pods. Every other pod is governed by the stable revision, so that a
 // pod cannot regain the grants of an earlier revision by naming it.
-func Governing(agent *kapv1alpha1.Agent, podRevision string) string {
+func Governing(agent *kapv1beta1.Agent, podRevision string) string {
 	st := &agent.Status
 	if agent.Spec.Rollout == nil || st.StableRevision == "" {
 		return ""
@@ -108,7 +108,7 @@ func Governing(agent *kapv1alpha1.Agent, podRevision string) string {
 
 // Effective returns the agent as it governs a pod with the given revision label:
 // with the settings of the revision that Governing returns.
-func Effective(ctx context.Context, r client.Reader, agent *kapv1alpha1.Agent, podRevision string) (*kapv1alpha1.Agent, error) {
+func Effective(ctx context.Context, r client.Reader, agent *kapv1beta1.Agent, podRevision string) (*kapv1beta1.Agent, error) {
 	name := Governing(agent, podRevision)
 	if name == "" {
 		return agent, nil
@@ -121,8 +121,8 @@ func Effective(ctx context.Context, r client.Reader, agent *kapv1alpha1.Agent, p
 }
 
 // Get returns a revision of an agent.
-func Get(ctx context.Context, r client.Reader, agent *kapv1alpha1.Agent, name string) (*kapv1alpha1.AgentRevision, error) {
-	rev := &kapv1alpha1.AgentRevision{}
+func Get(ctx context.Context, r client.Reader, agent *kapv1beta1.Agent, name string) (*kapv1beta1.AgentRevision, error) {
+	rev := &kapv1beta1.AgentRevision{}
 	if err := r.Get(ctx, types.NamespacedName{Namespace: agent.Namespace, Name: name}, rev); err != nil {
 		// The error is not that of a missing agent, which callers distinguish.
 		if apierrors.IsNotFound(err) {
@@ -138,7 +138,7 @@ func Get(ctx context.Context, r client.Reader, agent *kapv1alpha1.Agent, name st
 
 // Union returns the agent with the grants of every revision that governs pods of
 // it, for answering what the agent may reach during a rollout.
-func Union(ctx context.Context, r client.Reader, agent *kapv1alpha1.Agent) (*kapv1alpha1.Agent, error) {
+func Union(ctx context.Context, r client.Reader, agent *kapv1beta1.Agent) (*kapv1beta1.Agent, error) {
 	out, err := Effective(ctx, r, agent, "")
 	if err != nil {
 		return nil, err
@@ -160,16 +160,16 @@ func Union(ctx context.Context, r client.Reader, agent *kapv1alpha1.Agent) (*kap
 	return out, nil
 }
 
-func addGrants(spec *kapv1alpha1.AgentSpec, s *kapv1alpha1.AgentRevisionSpec, namespace string) {
+func addGrants(spec *kapv1beta1.AgentSpec, s *kapv1beta1.AgentRevisionSpec, namespace string) {
 	for _, m := range s.Models {
-		if i := slices.IndexFunc(spec.Models, func(o kapv1alpha1.ModelAccess) bool { return o.Provider == m.Provider }); i >= 0 {
+		if i := slices.IndexFunc(spec.Models, func(o kapv1beta1.ModelAccess) bool { return o.Provider == m.Provider }); i >= 0 {
 			spec.Models[i].Allow = unionPatterns(spec.Models[i].Allow, m.Allow)
 		} else {
 			spec.Models = append(spec.Models, m)
 		}
 	}
 	for _, t := range s.Tools {
-		if i := slices.IndexFunc(spec.Tools, func(o kapv1alpha1.ToolAccess) bool { return o.Server == t.Server }); i >= 0 {
+		if i := slices.IndexFunc(spec.Tools, func(o kapv1beta1.ToolAccess) bool { return o.Server == t.Server }); i >= 0 {
 			spec.Tools[i].Allow = unionPatterns(spec.Tools[i].Allow, t.Allow)
 		} else {
 			spec.Tools = append(spec.Tools, t)
@@ -182,7 +182,7 @@ func addGrants(spec *kapv1alpha1.AgentSpec, s *kapv1alpha1.AgentRevisionSpec, na
 	}
 	if s.Egress != nil {
 		if spec.Egress == nil {
-			spec.Egress = &kapv1alpha1.EgressSpec{}
+			spec.Egress = &kapv1beta1.EgressSpec{}
 		}
 		for _, h := range s.Egress.AllowedHosts {
 			if !slices.Contains(spec.Egress.AllowedHosts, h) {
@@ -207,8 +207,8 @@ func unionPatterns(a, b []string) []string {
 	return out
 }
 
-func grantsAgent(agents []kapv1alpha1.AgentAccess, a *kapv1alpha1.AgentAccess, namespace string) bool {
-	return slices.ContainsFunc(agents, func(o kapv1alpha1.AgentAccess) bool {
+func grantsAgent(agents []kapv1beta1.AgentAccess, a *kapv1beta1.AgentAccess, namespace string) bool {
+	return slices.ContainsFunc(agents, func(o kapv1beta1.AgentAccess) bool {
 		return o.Agent == a.Agent && o.NamespaceOr(namespace) == a.NamespaceOr(namespace)
 	})
 }
@@ -216,7 +216,7 @@ func grantsAgent(agents []kapv1alpha1.AgentAccess, a *kapv1alpha1.AgentAccess, n
 // OnlyRevokes reports whether the only difference of a revision from an earlier one
 // is that it lacks some of its grants. The comparison is literal: a grant that
 // replaces a pattern with a narrower one counts as a new grant.
-func OnlyRevokes(from, to *kapv1alpha1.AgentRevisionSpec, namespace string) (bool, error) {
+func OnlyRevokes(from, to *kapv1beta1.AgentRevisionSpec, namespace string) (bool, error) {
 	f, t := *from, *to
 	f.Models, f.Tools, f.Agents, f.Egress = nil, nil, nil, nil
 	t.Models, t.Tools, t.Agents, t.Egress = nil, nil, nil, nil
@@ -229,14 +229,14 @@ func OnlyRevokes(from, to *kapv1alpha1.AgentRevisionSpec, namespace string) (boo
 		return false, err
 	}
 	for _, m := range to.Models {
-		if !slices.ContainsFunc(from.Models, func(o kapv1alpha1.ModelAccess) bool {
+		if !slices.ContainsFunc(from.Models, func(o kapv1beta1.ModelAccess) bool {
 			return o.Provider == m.Provider && covers(o.Allow, m.Allow)
 		}) {
 			return false, nil
 		}
 	}
 	for _, a := range to.Tools {
-		if !slices.ContainsFunc(from.Tools, func(o kapv1alpha1.ToolAccess) bool {
+		if !slices.ContainsFunc(from.Tools, func(o kapv1beta1.ToolAccess) bool {
 			return o.Server == a.Server && covers(o.Allow, a.Allow)
 		}) {
 			return false, nil

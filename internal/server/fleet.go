@@ -23,7 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -84,12 +84,12 @@ func (c agentCursor) String() string {
 
 // sortedAgents lists the agents of a namespace, or of all namespaces, that
 // match a label selector, ordered by namespace and name.
-func (a *RecordsAPI) sortedAgents(ctx context.Context, ns string, sel labels.Selector) ([]kapv1alpha1.Agent, error) {
-	agents := &kapv1alpha1.AgentList{}
+func (a *RecordsAPI) sortedAgents(ctx context.Context, ns string, sel labels.Selector) ([]kapv1beta1.Agent, error) {
+	agents := &kapv1beta1.AgentList{}
 	if err := a.Agents.List(ctx, agents, client.InNamespace(ns), client.MatchingLabelsSelector{Selector: sel}); err != nil {
 		return nil, err
 	}
-	slices.SortFunc(agents.Items, func(x, y kapv1alpha1.Agent) int {
+	slices.SortFunc(agents.Items, func(x, y kapv1beta1.Agent) int {
 		return cmp.Or(cmp.Compare(x.Namespace, y.Namespace), cmp.Compare(x.Name, y.Name))
 	})
 	return agents.Items, nil
@@ -132,7 +132,7 @@ func (a *RecordsAPI) listSummaries(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "agents could not be read")
 		return
 	}
-	items = slices.DeleteFunc(items, func(ag kapv1alpha1.Agent) bool {
+	items = slices.DeleteFunc(items, func(ag kapv1beta1.Agent) bool {
 		return !fieldSel.Matches(fields.Set{"metadata.name": ag.Name, "metadata.namespace": ag.Namespace}) ||
 			!after.beyond(ag.Namespace, ag.Name)
 	})
@@ -166,7 +166,7 @@ func (a *RecordsAPI) getSummary(w http.ResponseWriter, r *http.Request) {
 	if !a.authorize(w, r, attrs) {
 		return
 	}
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := a.Agents.Get(r.Context(), client.ObjectKey{Namespace: ns, Name: name}, agent); err != nil {
 		if apierrors.IsNotFound(err) {
 			writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound,
@@ -211,7 +211,7 @@ func (a *RecordsAPI) activity(ctx context.Context, w http.ResponseWriter, ns, ag
 
 // toSummary describes an agent with its activity. A nil activity map means
 // that recording is not configured.
-func toSummary(agent *kapv1alpha1.Agent, activity map[client.ObjectKey]*store.AgentActivity) recordsv1alpha1.AgentSummary {
+func toSummary(agent *kapv1beta1.Agent, activity map[client.ObjectKey]*store.AgentActivity) recordsv1alpha1.AgentSummary {
 	s := recordsv1alpha1.AgentSummary{
 		TypeMeta: metav1.TypeMeta{Kind: "AgentSummary", APIVersion: recordsv1alpha1.GroupVersion.String()},
 		ObjectMeta: metav1.ObjectMeta{
@@ -227,7 +227,7 @@ func toSummary(agent *kapv1alpha1.Agent, activity map[client.ObjectKey]*store.Ag
 		Mode:        string(agent.Spec.Mode),
 		Workload:    recordsv1alpha1.WorkloadAttached,
 		State:       recordsv1alpha1.StateActive,
-		Ready:       meta.IsStatusConditionTrue(agent.Status.Conditions, kapv1alpha1.ConditionReady),
+		Ready:       meta.IsStatusConditionTrue(agent.Status.Conditions, kapv1beta1.ConditionReady),
 		Pods:        agent.Status.Pods,
 	}
 	if agent.Spec.Workload.Template != nil {

@@ -29,6 +29,9 @@ spec:
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
+    deprecated: true
+    deprecationWarning: kap.dev/v1alpha1 AgentRevision is deprecated; use kap.dev/v1beta1
+      AgentRevision
     name: v1alpha1
     schema:
       openAPIV3Schema:
@@ -379,5 +382,370 @@ spec:
         type: object
     served: true
     storage: true
+    subresources:
+      status: {}
+  - additionalPrinterColumns:
+    - jsonPath: .spec.agent
+      name: Agent
+      type: string
+    - jsonPath: .spec.revision
+      name: Revision
+      type: integer
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          AgentRevision is an immutable snapshot of the settings that determine what an
+          agent does. The platform creates one whenever these settings of an Agent with a
+          rollout change, and records which revision executed each run.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              AgentRevisionSpec is the snapshot of an agent's settings that a revision
+              consists of.
+            properties:
+              agent:
+                description: Agent is the name of the Agent in the same namespace.
+                maxLength: 253
+                minLength: 1
+                type: string
+              agents:
+                description: Agents are the agents that the agent may call.
+                items:
+                  description: AgentAccess grants calls to another agent.
+                  properties:
+                    agent:
+                      description: Agent is the name of the Agent that may be called.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    namespace:
+                      description: |-
+                        Namespace of the called agent. Defaults to the namespace of the calling
+                        agent. An agent in another namespace must admit the caller in
+                        spec.a2a.callers.
+                      maxLength: 63
+                      type: string
+                  required:
+                  - agent
+                  type: object
+                maxItems: 64
+                type: array
+              concurrency:
+                description: Concurrency bounds the runs that a pod works on at a
+                  time.
+                properties:
+                  maxRunsPerPod:
+                    description: |-
+                      MaxRunsPerPod is the maximum number of runs that a pod works on at a time.
+                      With 1, every model, tool and agent call of the pod during a run counts
+                      toward the limits of that run, even if the agent does not pass the run on or
+                      names another one.
+                    format: int32
+                    maximum: 1000
+                    minimum: 1
+                    type: integer
+                  maxWait:
+                    description: |-
+                      MaxWait is how long a request waits for the pod to finish a run before it is
+                      rejected with status 503. With 0s, it is rejected at once. Defaults to 30s.
+                    type: string
+                    x-kubernetes-validations:
+                    - message: maxWait must be between 0s and 1h
+                      rule: duration(self) >= duration('0s') && duration(self) <=
+                        duration('1h')
+                required:
+                - maxRunsPerPod
+                type: object
+              egress:
+                description: Egress lists the hosts the agent may connect to directly.
+                properties:
+                  allowedHosts:
+                    description: |-
+                      AllowedHosts lists host names the agent may connect to. Entries are exact
+                      host names or wildcards with a leading "*." that match any subdomain.
+                    items:
+                      pattern: ^(\*\.)?[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                      type: string
+                    maxItems: 256
+                    type: array
+                type: object
+              limits:
+                description: Limits are the limits of a run.
+                properties:
+                  loopDetection:
+                    description: |-
+                      LoopDetection stops runs that repeat the same tool call or send the same
+                      message to an agent.
+                    properties:
+                      maxIdenticalToolCalls:
+                        description: |-
+                          MaxIdenticalToolCalls is the number of calls with the same tool and the same
+                          arguments, or to the same agent with the same message content, allowed in a
+                          run. The next identical call is rejected.
+                        format: int32
+                        minimum: 2
+                        type: integer
+                    required:
+                    - maxIdenticalToolCalls
+                    type: object
+                  maxCost:
+                    description: MaxCost is the maximum model cost of a run in US
+                      dollars.
+                    maxLength: 24
+                    pattern: ^[0-9]+(\.[0-9]{1,6})?$
+                    type: string
+                  maxDelegationDepth:
+                    description: |-
+                      MaxDelegationDepth is the maximum number of agent calls in a chain of
+                      delegation that a call of this agent may extend. A run started by a user, a
+                      task or a schedule has depth 0, and the run that an agent call starts is one
+                      deeper than the caller's. Defaults to 8.
+                    format: int32
+                    maximum: 64
+                    minimum: 1
+                    type: integer
+                  maxDuration:
+                    description: MaxDuration is the maximum wall-clock duration of
+                      a run.
+                    type: string
+                  maxSteps:
+                    description: MaxSteps is the maximum number of model, tool and
+                      agent calls in a run.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  maxTokens:
+                    description: MaxTokens is the maximum number of input and output
+                      tokens in a run.
+                    format: int64
+                    minimum: 1
+                    type: integer
+                  maxToolCalls:
+                    description: MaxToolCalls is the maximum number of tool calls
+                      in a run.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                type: object
+              models:
+                description: Models are the model providers and models granted to
+                  the agent.
+                items:
+                  description: ModelAccess grants access to a ModelProvider.
+                  properties:
+                    allow:
+                      description: |-
+                        Allow lists the model names the agent may use. Glob patterns such as
+                        "gpt-5*" are supported. When empty, all models of the provider are allowed.
+                      items:
+                        type: string
+                      maxItems: 64
+                      type: array
+                    provider:
+                      description: Provider is the name of a ModelProvider in the
+                        agent's namespace.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                  required:
+                  - provider
+                  type: object
+                maxItems: 32
+                type: array
+              revision:
+                description: Revision is the number of the revision, starting at 1.
+                format: int64
+                minimum: 1
+                type: integer
+              runtime:
+                description: Runtime is the workload isolation of the agent.
+                properties:
+                  runtimeClassName:
+                    description: |-
+                      RuntimeClassName selects the RuntimeClass, for example a gVisor or Kata
+                      Containers runtime, used for the agent's pods.
+                    type: string
+                  warmPool:
+                    description: |-
+                      WarmPool keeps pods of a Task agent running before their task exists, so
+                      that tasks start without waiting for a pod. It requires agent-sandbox in the
+                      cluster; without it, each task starts a pod of its own. The agent reads its
+                      task from the URL in the KAP_TASK_URL environment variable, because
+                      KAP_TASK_INPUT is not set in these pods.
+                    properties:
+                      size:
+                        description: |-
+                          Size is the number of sandboxes that wait for a task. A sandbox that
+                          receives a task is replaced.
+                        format: int32
+                        maximum: 500
+                        minimum: 1
+                        type: integer
+                    required:
+                    - size
+                    type: object
+                type: object
+              template:
+                description: Template is the agent's pod template.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              tools:
+                description: Tools are the tool servers and tools granted to the agent.
+                items:
+                  description: ToolAccess grants access to a ToolServer.
+                  properties:
+                    allow:
+                      description: |-
+                        Allow lists the tool names the agent may call. Glob patterns are supported.
+                        When empty, all tools of the server are allowed.
+                      items:
+                        type: string
+                      maxItems: 256
+                      type: array
+                    server:
+                      description: Server is the name of a ToolServer in the agent's
+                        namespace.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                  required:
+                  - server
+                  type: object
+                maxItems: 64
+                type: array
+            required:
+            - agent
+            - revision
+            type: object
+            x-kubernetes-validations:
+            - message: revisions are immutable
+              rule: self == oldSelf
+          status:
+            description: AgentRevisionStatus is the observed state of a revision.
+            properties:
+              analysis:
+                description: Analysis compares the runs of a candidate with those
+                  of the stable revision.
+                properties:
+                  gates:
+                    description: Gates are the outcomes of the rollout's gates.
+                    items:
+                      description: GateStatus is the outcome of a gate for a candidate.
+                      properties:
+                        limit:
+                          description: |-
+                            Limit is the worst value that passes. Until the stable revision has enough
+                            runs to compare with, it is the threshold of the gate.
+                          type: string
+                        message:
+                          description: Message describes the outcome.
+                          type: string
+                        name:
+                          description: Name is the name of the gate.
+                          type: string
+                        result:
+                          description: Result is the outcome.
+                          enum:
+                          - Pending
+                          - Passed
+                          - Failed
+                          type: string
+                        stableValue:
+                          description: |-
+                            StableValue is the measured value of the stable revision, if it has runs to
+                            measure.
+                          type: string
+                        value:
+                          description: Value is the measured value of the candidate.
+                          type: string
+                      required:
+                      - name
+                      - result
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  observedAt:
+                    description: ObservedAt is when the runs were analyzed.
+                    format: date-time
+                    type: string
+                  runs:
+                    description: |-
+                      Runs is the number of runs of the candidate that ended since the rollout
+                      started, and StepRuns of those that ended since the step started.
+                    format: int64
+                    type: integer
+                  stableRuns:
+                    description: |-
+                      StableRuns is the number of runs of the stable revision that ended since one
+                      day before the rollout. It is only counted if the rollout has gates.
+                    format: int64
+                    type: integer
+                  step:
+                    description: Step is the step of the rollout during which they
+                      were analyzed.
+                    format: int32
+                    type: integer
+                  stepRuns:
+                    format: int64
+                    type: integer
+                required:
+                - observedAt
+                - runs
+                - stableRuns
+                - step
+                - stepRuns
+                type: object
+              message:
+                description: Message explains why the revision was rejected.
+                type: string
+              phase:
+                description: Phase is the role of the revision.
+                enum:
+                - Candidate
+                - Stable
+                - Superseded
+                - Rejected
+                type: string
+              promotedAt:
+                description: PromotedAt is when the revision first became the stable
+                  one.
+                format: date-time
+                type: string
+              rejectedAt:
+                description: RejectedAt is when the revision was rejected.
+                format: date-time
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: false
     subresources:
       status: {}

@@ -10,7 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 )
 
@@ -38,13 +38,13 @@ func wantLimit(t *testing.T, err error, limit Limit) {
 }
 
 func TestLimitsFrom(t *testing.T) {
-	l, err := LimitsFrom(&kapv1alpha1.RunLimits{
+	l, err := LimitsFrom(&kapv1beta1.RunLimits{
 		MaxSteps:      ptr.To[int32](10),
 		MaxToolCalls:  ptr.To[int32](5),
 		MaxTokens:     ptr.To[int64](1000),
-		MaxCost:       ptr.To(kapv1alpha1.Money("1.50")),
+		MaxCost:       ptr.To(kapv1beta1.Money("1.50")),
 		MaxDuration:   &metav1.Duration{Duration: time.Minute},
-		LoopDetection: &kapv1alpha1.LoopDetection{MaxIdenticalToolCalls: 3},
+		LoopDetection: &kapv1beta1.LoopDetection{MaxIdenticalToolCalls: 3},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestLimitsFrom(t *testing.T) {
 	if l, err := LimitsFrom(nil); err != nil || l != (Limits{MaxDelegationDepth: 8}) {
 		t.Errorf("LimitsFrom(nil) = %+v, %v", l, err)
 	}
-	if _, err := LimitsFrom(&kapv1alpha1.RunLimits{MaxCost: ptr.To(kapv1alpha1.Money("x"))}); err == nil {
+	if _, err := LimitsFrom(&kapv1beta1.RunLimits{MaxCost: ptr.To(kapv1beta1.Money("x"))}); err == nil {
 		t.Error("invalid cost accepted")
 	}
 }

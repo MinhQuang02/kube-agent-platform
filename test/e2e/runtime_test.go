@@ -16,7 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
@@ -47,11 +47,11 @@ sleep 3
 echo done`
 	agentContainer := container(busyboxImage, "sh", "-c", script)
 	agentContainer.VolumeMounts = []corev1.VolumeMount{{Name: "credentials", MountPath: "/var/run/secrets/app", ReadOnly: true}}
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "inspector", Namespace: ns},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode: kapv1alpha1.AgentModeTask,
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+		Spec: kapv1beta1.AgentSpec{
+			Mode: kapv1beta1.AgentModeTask,
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{agentContainer},
 					Volumes: []corev1.Volume{{Name: "credentials", VolumeSource: corev1.VolumeSource{
@@ -59,27 +59,27 @@ echo done`
 					}}},
 				},
 			}},
-			Observability: &kapv1alpha1.ObservabilitySpec{PayloadCapture: kapv1alpha1.PayloadCaptureFull},
-			Limits:        &kapv1alpha1.RunLimits{MaxDuration: &metav1.Duration{Duration: 2 * time.Minute}},
+			Observability: &kapv1beta1.ObservabilitySpec{PayloadCapture: kapv1beta1.PayloadCaptureFull},
+			Limits:        &kapv1beta1.RunLimits{MaxDuration: &metav1.Duration{Duration: 2 * time.Minute}},
 		},
 	}
 	if err := c.Create(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	task := &kapv1alpha1.AgentTask{
+	task := &kapv1beta1.AgentTask{
 		ObjectMeta: metav1.ObjectMeta{Name: "inspect", Namespace: ns},
-		Spec:       kapv1alpha1.AgentTaskSpec{Agent: agent.Name},
+		Spec:       kapv1beta1.AgentTaskSpec{Agent: agent.Name},
 	}
 	if err := c.Create(ctx, task); err != nil {
 		t.Fatal(err)
 	}
 	var runID string
 	eventually(t, "task to succeed", func(ctx context.Context) error {
-		current := &kapv1alpha1.AgentTask{}
+		current := &kapv1beta1.AgentTask{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(task), current); err != nil {
 			return err
 		}
-		if current.Status.Phase != kapv1alpha1.AgentTaskSucceeded || current.Status.RunID == "" {
+		if current.Status.Phase != kapv1beta1.AgentTaskSucceeded || current.Status.RunID == "" {
 			return fmt.Errorf("phase = %q, run = %q, message = %q", current.Status.Phase, current.Status.RunID, current.Status.Message)
 		}
 		runID = current.Status.RunID

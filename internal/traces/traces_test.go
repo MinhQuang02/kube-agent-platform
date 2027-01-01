@@ -14,7 +14,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
@@ -24,7 +24,7 @@ var t0 = time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 const callerTrace = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 
 func runSteps(traceParent string) []event.Step {
-	base := event.Step{Namespace: "team-a", Agent: "triage", Mode: kapv1alpha1.AgentModeService, Pod: "triage-7d9", RunID: "run-1", TraceParent: traceParent}
+	base := event.Step{Namespace: "team-a", Agent: "triage", Mode: kapv1beta1.AgentModeService, Pod: "triage-7d9", RunID: "run-1", TraceParent: traceParent}
 	model, tool, egress, ended := base, base, base, base
 	model.ID, model.Kind, model.Time, model.DurationMS = "s1", event.KindModelCall, t0.Add(100*time.Millisecond), 800
 	model.Provider, model.Model, model.Endpoint, model.StatusCode = "openai", "gpt-4.1-mini", "/chat/completions", 200
@@ -108,7 +108,7 @@ func TestConvertRun(t *testing.T) {
 }
 
 func TestConvertRuntimeEvents(t *testing.T) {
-	base := event.Step{Namespace: "team-a", Agent: "builder", Mode: kapv1alpha1.AgentModeTask, Pod: "builder-x", RunID: "pod-uid",
+	base := event.Step{Namespace: "team-a", Agent: "builder", Mode: kapv1beta1.AgentModeTask, Pod: "builder-x", RunID: "pod-uid",
 		Decision: event.Decision{Allowed: true},
 		Process:  &event.Process{Container: "agent", Binary: "/usr/bin/curl", Arguments: "https://example.com", PID: 42, UID: 1000, Cwd: "/work"}}
 	exec, connect, file, service := base, base, base, base
@@ -287,11 +287,11 @@ func TestNewOTLPExporter(t *testing.T) {
 
 func TestConvertAgentCall(t *testing.T) {
 	caller := event.Step{ID: "call", Kind: event.KindAgentCall, Time: t0, DurationMS: 900, Namespace: "team-a", Agent: "planner",
-		Mode: kapv1alpha1.AgentModeService, RunID: "p1", Peer: "team-b/researcher", Method: "message/send", TaskID: "t1",
+		Mode: kapv1beta1.AgentModeService, RunID: "p1", Peer: "team-b/researcher", Method: "message/send", TaskID: "t1",
 		TaskState: "completed", PeerRun: "r1", StatusCode: 200, Decision: event.Decision{Allowed: true}}
 	parent := event.RunRef{Namespace: "team-a", Agent: "planner", Run: "p1"}
 	callee := event.Step{ID: "end", Kind: event.KindRunEnded, Time: t0.Add(time.Second), Namespace: "team-b", Agent: "researcher",
-		Mode: kapv1alpha1.AgentModeService, RunID: "r1", TraceParent: event.StepContext(parent, "", caller.ID).String(),
+		Mode: kapv1beta1.AgentModeService, RunID: "r1", TraceParent: event.StepContext(parent, "", caller.ID).String(),
 		Origin: &event.Origin{Parent: parent, Root: parent, Depth: 1}, User: &event.User{Issuer: "https://login", Subject: "u-1", Name: "alice"},
 		Revision: "researcher-2", Decision: event.Decision{Allowed: true}}
 	failed := caller

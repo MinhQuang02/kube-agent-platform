@@ -36,7 +36,7 @@ export interface LabelSelector {
   matchExpressions?: { key: string; operator: string; values?: string[] }[];
 }
 
-// kap.dev/v1alpha1
+// kap.dev/v1beta1
 
 export type AgentMode = "Service" | "Task" | "Scheduled";
 

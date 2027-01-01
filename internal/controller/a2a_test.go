@@ -8,39 +8,39 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 func TestAgentReportsUncallableAgents(t *testing.T) {
 	requireEnvtest(t)
 	callerNS, calleeNS := newNamespace(t), newNamespace(t)
-	caller := createAgent(t, callerNS, func(a *kapv1alpha1.Agent) {
+	caller := createAgent(t, callerNS, func(a *kapv1beta1.Agent) {
 		a.Name = "planner"
-		a.Spec.Agents = []kapv1alpha1.AgentAccess{{Agent: "researcher", Namespace: calleeNS}}
+		a.Spec.Agents = []kapv1beta1.AgentAccess{{Agent: "researcher", Namespace: calleeNS}}
 	})
-	waitForAgentCondition(t, caller, kapv1alpha1.ConditionReady, metav1.ConditionFalse, kapv1alpha1.ReasonInvalidReferences)
+	waitForAgentCondition(t, caller, kapv1beta1.ConditionReady, metav1.ConditionFalse, kapv1beta1.ReasonInvalidReferences)
 
 	// An agent that serves A2A admits only its own namespace by default.
-	callee := createAgent(t, calleeNS, func(a *kapv1alpha1.Agent) {
+	callee := createAgent(t, calleeNS, func(a *kapv1beta1.Agent) {
 		a.Name = "researcher"
-		a.Spec.A2A = &kapv1alpha1.A2ASpec{URL: "http://researcher:8080"}
+		a.Spec.A2A = &kapv1beta1.A2ASpec{URL: "http://researcher:8080"}
 	})
 	setAvailable(t, caller, corev1.ConditionTrue)
 	setAvailable(t, callee, corev1.ConditionTrue)
-	waitForAgentCondition(t, callee, kapv1alpha1.ConditionReady, metav1.ConditionTrue, "")
-	waitForAgentCondition(t, caller, kapv1alpha1.ConditionReady, metav1.ConditionFalse, kapv1alpha1.ReasonInvalidReferences)
+	waitForAgentCondition(t, callee, kapv1beta1.ConditionReady, metav1.ConditionTrue, "")
+	waitForAgentCondition(t, caller, kapv1beta1.ConditionReady, metav1.ConditionFalse, kapv1beta1.ReasonInvalidReferences)
 
-	updateAgent(t, callee, func(a *kapv1alpha1.Agent) {
-		a.Spec.A2A.Callers = []kapv1alpha1.A2ACaller{{Namespace: callerNS, Agent: "planner"}}
+	updateAgent(t, callee, func(a *kapv1beta1.Agent) {
+		a.Spec.A2A.Callers = []kapv1beta1.A2ACaller{{Namespace: callerNS, Agent: "planner"}}
 	})
-	waitForAgentCondition(t, caller, kapv1alpha1.ConditionReady, metav1.ConditionTrue, "")
+	waitForAgentCondition(t, caller, kapv1beta1.ConditionReady, metav1.ConditionTrue, "")
 }
 
 func TestA2AValidation(t *testing.T) {
 	requireEnvtest(t)
 	ns := newNamespace(t)
-	create := func(name string, mutate func(*kapv1alpha1.Agent)) error {
-		a := managedAgent(kapv1alpha1.AgentModeService)
+	create := func(name string, mutate func(*kapv1beta1.Agent)) error {
+		a := managedAgent(kapv1beta1.AgentModeService)
 		a.Name, a.Namespace = name, ns
 		mutate(a)
 		return k8sClient.Create(context.Background(), a)
@@ -49,21 +49,21 @@ func TestA2AValidation(t *testing.T) {
 		"host": "http://researcher", "port": "http://researcher.team-a.svc:8080", "path": "https://agents.example.com/researcher/",
 	} {
 		t.Run("accepts a URL with a "+name, func(t *testing.T) {
-			if err := create("valid-"+name, func(a *kapv1alpha1.Agent) { a.Spec.A2A = &kapv1alpha1.A2ASpec{URL: url} }); err != nil {
+			if err := create("valid-"+name, func(a *kapv1beta1.Agent) { a.Spec.A2A = &kapv1beta1.A2ASpec{URL: url} }); err != nil {
 				t.Errorf("Create() error = %v", err)
 			}
 		})
 	}
-	for name, mutate := range map[string]func(*kapv1alpha1.Agent){
-		"a URL without a host":  func(a *kapv1alpha1.Agent) { a.Spec.A2A = &kapv1alpha1.A2ASpec{URL: "http:///rpc"} },
-		"a URL with a query":    func(a *kapv1alpha1.Agent) { a.Spec.A2A = &kapv1alpha1.A2ASpec{URL: "http://researcher?x=1"} },
-		"a URL of other scheme": func(a *kapv1alpha1.Agent) { a.Spec.A2A = &kapv1alpha1.A2ASpec{URL: "grpc://researcher"} },
-		"a task agent": func(a *kapv1alpha1.Agent) {
-			a.Spec.Mode = kapv1alpha1.AgentModeTask
-			a.Spec.A2A = &kapv1alpha1.A2ASpec{URL: "http://researcher"}
+	for name, mutate := range map[string]func(*kapv1beta1.Agent){
+		"a URL without a host":  func(a *kapv1beta1.Agent) { a.Spec.A2A = &kapv1beta1.A2ASpec{URL: "http:///rpc"} },
+		"a URL with a query":    func(a *kapv1beta1.Agent) { a.Spec.A2A = &kapv1beta1.A2ASpec{URL: "http://researcher?x=1"} },
+		"a URL of other scheme": func(a *kapv1beta1.Agent) { a.Spec.A2A = &kapv1beta1.A2ASpec{URL: "grpc://researcher"} },
+		"a task agent": func(a *kapv1beta1.Agent) {
+			a.Spec.Mode = kapv1beta1.AgentModeTask
+			a.Spec.A2A = &kapv1beta1.A2ASpec{URL: "http://researcher"}
 		},
-		"the same agent twice": func(a *kapv1alpha1.Agent) {
-			a.Spec.Agents = []kapv1alpha1.AgentAccess{{Agent: "researcher"}, {Agent: "researcher", Namespace: "other"}}
+		"the same agent twice": func(a *kapv1beta1.Agent) {
+			a.Spec.Agents = []kapv1beta1.AgentAccess{{Agent: "researcher"}, {Agent: "researcher", Namespace: "other"}}
 		},
 	} {
 		t.Run("rejects "+name, func(t *testing.T) {
@@ -75,12 +75,12 @@ func TestA2AValidation(t *testing.T) {
 }
 
 func TestA2AAdmits(t *testing.T) {
-	var none *kapv1alpha1.A2ASpec
-	open := &kapv1alpha1.A2ASpec{}
-	listed := &kapv1alpha1.A2ASpec{Callers: []kapv1alpha1.A2ACaller{{Agent: "planner"}, {Namespace: "team-b"}, {Namespace: "team-c", Agent: "auditor"}}}
+	var none *kapv1beta1.A2ASpec
+	open := &kapv1beta1.A2ASpec{}
+	listed := &kapv1beta1.A2ASpec{Callers: []kapv1beta1.A2ACaller{{Agent: "planner"}, {Namespace: "team-b"}, {Namespace: "team-c", Agent: "auditor"}}}
 	for _, tt := range []struct {
 		name             string
-		spec             *kapv1alpha1.A2ASpec
+		spec             *kapv1beta1.A2ASpec
 		namespace, agent string
 		want             bool
 	}{

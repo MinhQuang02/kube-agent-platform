@@ -4,7 +4,7 @@ import { fakeBackend, renderApp, status } from "@/test/fake";
 import { agent, revisions, rollingOut, run, step, summary } from "@/test/fixtures";
 
 const RECORDS = "/api/k8s/apis/records.kap.dev/v1alpha1";
-const KAP = "/api/k8s/apis/kap.dev/v1alpha1";
+const KAP = "/api/k8s/apis/kap.dev/v1beta1";
 
 describe("sign-in", () => {
   it("signs in with a token and shows the fleet", async () => {

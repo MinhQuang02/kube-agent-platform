@@ -25,7 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/proxy"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/task"
 	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
@@ -109,7 +109,7 @@ func (i *Injector) Handle(ctx context.Context, req admission.Request) admission.
 	if agent == nil {
 		return admission.Allowed("the pod is not governed by an agent")
 	}
-	env, err := i.agentEnv(ctx, agent, pod.Labels[kapv1alpha1.LabelRevision])
+	env, err := i.agentEnv(ctx, agent, pod.Labels[kapv1beta1.LabelRevision])
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
@@ -126,8 +126,8 @@ func (i *Injector) Handle(ctx context.Context, req admission.Request) admission.
 // InjectTemplate injects the data plane into the pod template of an agent, with
 // the result that Handle has for a pod created from it. The webhook still handles
 // these pods, so the template cannot be used to change what is injected.
-func (i *Injector) InjectTemplate(ctx context.Context, agent *kapv1alpha1.Agent, tpl *corev1.PodTemplateSpec) error {
-	env, err := i.agentEnv(ctx, agent, tpl.Labels[kapv1alpha1.LabelRevision])
+func (i *Injector) InjectTemplate(ctx context.Context, agent *kapv1beta1.Agent, tpl *corev1.PodTemplateSpec) error {
+	env, err := i.agentEnv(ctx, agent, tpl.Labels[kapv1beta1.LabelRevision])
 	if err != nil {
 		return err
 	}
@@ -140,9 +140,9 @@ func (i *Injector) InjectTemplate(ctx context.Context, agent *kapv1alpha1.Agent,
 }
 
 // agentFor returns the agent that governs a pod, or nil.
-func (i *Injector) agentFor(ctx context.Context, namespace string, pod *corev1.Pod) (*kapv1alpha1.Agent, error) {
-	if name := pod.Labels[kapv1alpha1.LabelAgent]; name != "" {
-		agent := &kapv1alpha1.Agent{}
+func (i *Injector) agentFor(ctx context.Context, namespace string, pod *corev1.Pod) (*kapv1beta1.Agent, error) {
+	if name := pod.Labels[kapv1beta1.LabelAgent]; name != "" {
+		agent := &kapv1beta1.Agent{}
 		key := types.NamespacedName{Namespace: namespace, Name: name}
 		err := i.Client.Get(ctx, key, agent)
 		if apierrors.IsNotFound(err) && i.APIReader != nil {
@@ -153,11 +153,11 @@ func (i *Injector) agentFor(ctx context.Context, namespace string, pod *corev1.P
 		}
 		return agent, nil
 	}
-	agents := &kapv1alpha1.AgentList{}
+	agents := &kapv1beta1.AgentList{}
 	if err := i.Client.List(ctx, agents, client.InNamespace(namespace)); err != nil {
 		return nil, fmt.Errorf("listing agents: %w", err)
 	}
-	var matched []*kapv1alpha1.Agent
+	var matched []*kapv1beta1.Agent
 	for idx := range agents.Items {
 		a := &agents.Items[idx]
 		if a.Spec.Workload.Selector == nil {
@@ -188,7 +188,7 @@ func (i *Injector) agentFor(ctx context.Context, namespace string, pod *corev1.P
 
 // agentEnv returns the environment that points agent SDKs at the sidecar, for a
 // pod that runs a revision of the agent.
-func (i *Injector) agentEnv(ctx context.Context, agent *kapv1alpha1.Agent, podRevision string) ([]corev1.EnvVar, error) {
+func (i *Injector) agentEnv(ctx context.Context, agent *kapv1beta1.Agent, podRevision string) ([]corev1.EnvVar, error) {
 	if agent.Spec.Rollout != nil && podRevision != "" {
 		rev, err := i.revision(ctx, agent, podRevision)
 		if err != nil {
@@ -202,12 +202,12 @@ func (i *Injector) agentEnv(ctx context.Context, agent *kapv1alpha1.Agent, podRe
 		{Name: "KAP_AGENT", Value: agent.Name},
 		{Name: "KAP_PROXY_URL", Value: ProxyURL},
 	}
-	if agent.Spec.Mode == kapv1alpha1.AgentModeTask {
-		env = append(env, corev1.EnvVar{Name: kapv1alpha1.EnvTaskURL, Value: ProxyURL + task.Path})
+	if agent.Spec.Mode == kapv1beta1.AgentModeTask {
+		env = append(env, corev1.EnvVar{Name: kapv1beta1.EnvTaskURL, Value: ProxyURL + task.Path})
 	}
 	var openAI, anthropic bool
 	for _, m := range agent.Spec.Models {
-		mp := &kapv1alpha1.ModelProvider{}
+		mp := &kapv1beta1.ModelProvider{}
 		if err := i.Client.Get(ctx, types.NamespacedName{Namespace: agent.Namespace, Name: m.Provider}, mp); err != nil {
 			if client.IgnoreNotFound(err) != nil {
 				return nil, fmt.Errorf("reading model provider %s: %w", m.Provider, err)
@@ -216,10 +216,10 @@ func (i *Injector) agentEnv(ctx context.Context, agent *kapv1alpha1.Agent, podRe
 		}
 		base := ProxyURL + "/llm/" + mp.Name
 		switch {
-		case mp.Spec.Type == kapv1alpha1.ProviderTypeOpenAI && !openAI:
+		case mp.Spec.Type == kapv1beta1.ProviderTypeOpenAI && !openAI:
 			openAI = true
 			env = append(env, corev1.EnvVar{Name: "OPENAI_BASE_URL", Value: base}, corev1.EnvVar{Name: "OPENAI_API_KEY", Value: placeholderAPIKey})
-		case mp.Spec.Type == kapv1alpha1.ProviderTypeAnthropic && !anthropic:
+		case mp.Spec.Type == kapv1beta1.ProviderTypeAnthropic && !anthropic:
 			anthropic = true
 			env = append(env, corev1.EnvVar{Name: "ANTHROPIC_BASE_URL", Value: base}, corev1.EnvVar{Name: "ANTHROPIC_API_KEY", Value: placeholderAPIKey})
 		}
@@ -235,8 +235,8 @@ func (i *Injector) agentEnv(ctx context.Context, agent *kapv1alpha1.Agent, podRe
 }
 
 // revision returns a revision of an agent, or nil if it does not exist.
-func (i *Injector) revision(ctx context.Context, agent *kapv1alpha1.Agent, name string) (*kapv1alpha1.AgentRevision, error) {
-	rev := &kapv1alpha1.AgentRevision{}
+func (i *Injector) revision(ctx context.Context, agent *kapv1beta1.Agent, name string) (*kapv1beta1.AgentRevision, error) {
+	rev := &kapv1beta1.AgentRevision{}
 	key := types.NamespacedName{Namespace: agent.Namespace, Name: name}
 	err := i.Client.Get(ctx, key, rev)
 	if apierrors.IsNotFound(err) && i.APIReader != nil {
@@ -263,7 +263,7 @@ func envName(name string) string {
 // inject adds the data plane to a pod. It is idempotent: containers and
 // volumes with the reserved names are replaced, so a pod cannot supply its own
 // version of them.
-func (i *Injector) inject(pod *corev1.Pod, agent *kapv1alpha1.Agent, env []corev1.EnvVar) error {
+func (i *Injector) inject(pod *corev1.Pod, agent *kapv1beta1.Agent, env []corev1.EnvVar) error {
 	inbound, err := inboundExclusions(pod)
 	if err != nil {
 		return err
@@ -271,7 +271,7 @@ func (i *Injector) inject(pod *corev1.Pod, agent *kapv1alpha1.Agent, env []corev
 	if pod.Labels == nil {
 		pod.Labels = map[string]string{}
 	}
-	pod.Labels[kapv1alpha1.LabelAgent] = agent.Name
+	pod.Labels[kapv1beta1.LabelAgent] = agent.Name
 	if pod.Annotations == nil {
 		pod.Annotations = map[string]string{}
 	}

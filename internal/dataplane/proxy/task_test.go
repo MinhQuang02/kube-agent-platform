@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/task"
 )
 
@@ -33,7 +33,7 @@ func (f *fakeTasks) Task(ctx context.Context) (*task.Assignment, error) {
 
 func TestServeTask(t *testing.T) {
 	b := testBundle("http://llm", "http://mcp")
-	b.Agent.Spec.Mode = kapv1alpha1.AgentModeTask
+	b.Agent.Spec.Mode = kapv1beta1.AgentModeTask
 	tasks := &fakeTasks{assigned: make(chan struct{})}
 	p, rec := newTestProxy(t, b, func(o *Options) { o.Tasks = tasks })
 	h := p.Handler()
@@ -73,7 +73,7 @@ func TestServeTaskUnavailable(t *testing.T) {
 		t.Errorf("service agent: %d", w.Code)
 	}
 	b := testBundle("http://llm", "http://mcp")
-	b.Agent.Spec.Mode = kapv1alpha1.AgentModeTask
+	b.Agent.Spec.Mode = kapv1beta1.AgentModeTask
 	p, _ = newTestProxy(t, b)
 	if w := serve(p.Handler(), http.MethodGet, "/task", "", nil); w.Code != http.StatusNotFound {
 		t.Errorf("without a server: %d", w.Code)

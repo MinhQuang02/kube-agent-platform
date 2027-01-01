@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/budget"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
@@ -331,7 +331,7 @@ func (s *Sidecar) shutdown() {
 	if snap == nil {
 		return
 	}
-	if snap.Agent.Mode == kapv1alpha1.AgentModeTask || snap.Agent.Mode == kapv1alpha1.AgentModeScheduled {
+	if snap.Agent.Mode == kapv1beta1.AgentModeTask || snap.Agent.Mode == kapv1beta1.AgentModeScheduled {
 		s.proxy.EndRuns()
 	}
 }

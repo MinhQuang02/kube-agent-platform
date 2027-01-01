@@ -17,7 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
@@ -34,7 +34,7 @@ send() { # label run url text
 `
 
 // deployA2AAgent runs the mock A2A agent as a service agent behind a Service.
-func deployA2AAgent(t *testing.T, ns, name string, spec kapv1alpha1.AgentSpec, env ...corev1.EnvVar) {
+func deployA2AAgent(t *testing.T, ns, name string, spec kapv1beta1.AgentSpec, env ...corev1.EnvVar) {
 	t.Helper()
 	ctr := container(mockLLMImage())
 	ctr.Env = env
@@ -43,17 +43,17 @@ func deployA2AAgent(t *testing.T, ns, name string, spec kapv1alpha1.AgentSpec, e
 		ProbeHandler:  corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/healthz", Port: intstr.FromInt32(8080)}},
 		PeriodSeconds: 2,
 	}
-	spec.Mode = kapv1alpha1.AgentModeService
+	spec.Mode = kapv1beta1.AgentModeService
 	spec.A2A.URL = fmt.Sprintf("http://%s.%s.svc:8080", name, ns)
-	spec.Workload = kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+	spec.Workload = kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 		Spec: corev1.PodSpec{Containers: []corev1.Container{ctr}},
 	}}
 	for _, obj := range []client.Object{
-		&kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: spec},
+		&kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: spec},
 		&corev1.Service{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
 			Spec: corev1.ServiceSpec{
-				Selector: map[string]string{kapv1alpha1.LabelAgent: name},
+				Selector: map[string]string{kapv1beta1.LabelAgent: name},
 				Ports:    []corev1.ServicePort{{Port: 8080, TargetPort: intstr.FromInt32(8080)}},
 			},
 		},
@@ -118,31 +118,31 @@ func TestAgentToAgentCalls(t *testing.T) {
 	governedMocks(t, front)
 	governedMocks(t, back)
 
-	models := []kapv1alpha1.ModelAccess{{Provider: "mock"}}
+	models := []kapv1beta1.ModelAccess{{Provider: "mock"}}
 	depth := int32(3)
-	deployA2AAgent(t, back, "researcher", kapv1alpha1.AgentSpec{
+	deployA2AAgent(t, back, "researcher", kapv1beta1.AgentSpec{
 		Models: models,
-		A2A: &kapv1alpha1.A2ASpec{
-			Callers:    []kapv1alpha1.A2ACaller{{Namespace: front, Agent: "planner"}},
+		A2A: &kapv1beta1.A2ASpec{
+			Callers:    []kapv1beta1.A2ACaller{{Namespace: front, Agent: "planner"}},
 			AgentsOnly: true,
 		},
-		Agents: []kapv1alpha1.AgentAccess{{Namespace: front, Agent: "planner"}},
+		Agents: []kapv1beta1.AgentAccess{{Namespace: front, Agent: "planner"}},
 	}, corev1.EnvVar{Name: "A2A_LOOP_TO", Value: "KAP_A2A_PLANNER_URL"})
-	deployA2AAgent(t, front, "planner", kapv1alpha1.AgentSpec{
-		A2A: &kapv1alpha1.A2ASpec{
-			Callers: []kapv1alpha1.A2ACaller{{Agent: "front-desk"}, {Namespace: back, Agent: "researcher"}},
+	deployA2AAgent(t, front, "planner", kapv1beta1.AgentSpec{
+		A2A: &kapv1beta1.A2ASpec{
+			Callers: []kapv1beta1.A2ACaller{{Agent: "front-desk"}, {Namespace: back, Agent: "researcher"}},
 		},
-		Agents: []kapv1alpha1.AgentAccess{{Namespace: back, Agent: "researcher"}},
-		Limits: &kapv1alpha1.RunLimits{MaxDelegationDepth: &depth},
+		Agents: []kapv1beta1.AgentAccess{{Namespace: back, Agent: "researcher"}},
+		Limits: &kapv1beta1.RunLimits{MaxDelegationDepth: &depth},
 	}, corev1.EnvVar{Name: "A2A_DELEGATE_TO", Value: "KAP_A2A_RESEARCHER_URL"}, corev1.EnvVar{Name: "A2A_LOOP_TO", Value: "KAP_A2A_RESEARCHER_URL"})
 	waitForDeployment(t, back, "researcher")
 	waitForDeployment(t, front, "planner")
 
-	if err := c.Create(context.Background(), &kapv1alpha1.AgentPolicy{
+	if err := c.Create(context.Background(), &kapv1beta1.AgentPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "messages", Namespace: front},
-		Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{{
-			Name: "no-secrets", Action: kapv1alpha1.RuleActionDeny, Message: "messages must not contain secrets",
-			Match: kapv1alpha1.RuleMatch{Agents: []string{front + "/planner"}},
+		Spec: kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{{
+			Name: "no-secrets", Action: kapv1beta1.RuleActionDeny, Message: "messages must not contain secrets",
+			Match: kapv1beta1.RuleMatch{Agents: []string{front + "/planner"}},
 			When:  `request.agent.text.contains("password")`,
 		}}},
 	}); err != nil {
@@ -151,11 +151,11 @@ func TestAgentToAgentCalls(t *testing.T) {
 
 	// The researcher admits the planner only, and the front desk has no grant.
 	researcherURL := fmt.Sprintf("http://researcher.%s.svc:8080", back)
-	_, results, logs := runTask(t, front, &kapv1alpha1.Agent{
+	_, results, logs := runTask(t, front, &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "front-desk"},
-		Spec: kapv1alpha1.AgentSpec{
-			Agents: []kapv1alpha1.AgentAccess{{Agent: "planner"}},
-			Egress: &kapv1alpha1.EgressSpec{AllowedHosts: []string{fmt.Sprintf("researcher.%s.svc", back)}},
+		Spec: kapv1beta1.AgentSpec{
+			Agents: []kapv1beta1.AgentAccess{{Agent: "planner"}},
+			Egress: &kapv1beta1.EgressSpec{AllowedHosts: []string{fmt.Sprintf("researcher.%s.svc", back)}},
 		},
 	}, a2aFunctions+fmt.Sprintf(`
 echo "CARD $(curl -sS "$KAP_A2A_PLANNER_URL/.well-known/agent-card.json")"
