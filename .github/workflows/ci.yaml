@@ -252,8 +252,11 @@ jobs:
             runtime-class: ""
           - name: End-to-end tests (gVisor)
             runtime-class: gvisor
+          - name: End-to-end tests (Kata)
+            runtime-class: kata-clh-runtime-rs
     env:
       GVISOR_VERSION: "20261231.0"
+      KATA_VERSION: "4.5.0"
       CONTROLLER_IMG: ghcr.io/minhquang02/kap-controller:e2e
       SERVER_IMG: ghcr.io/minhquang02/kap-server:e2e
       SIDECAR_IMG: ghcr.io/minhquang02/kap-sidecar:e2e
@@ -321,9 +324,15 @@ jobs:
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: kap-e2e
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
       - name: Install gVisor
         if: matrix.runtime-class == 'gvisor'
         run: test/e2e/gvisor/install.sh kap-e2e "$GVISOR_VERSION"
+      - name: Install Kata Containers
+        if: startsWith(matrix.runtime-class, 'kata')
+        run: test/e2e/kata/install.sh kap-e2e "$KATA_VERSION"
       - name: Install agent-sandbox
         run: |
           version=$(go list -m -f '{{.Version}}' sigs.k8s.io/agent-sandbox)
@@ -331,9 +340,6 @@ jobs:
           kubectl -n agent-sandbox-system rollout status deployment/agent-sandbox-controller --timeout=180s
       - name: Load images into kind
         run: kind load docker-image "$CONTROLLER_IMG" "$SERVER_IMG" "$SIDECAR_IMG" "$INIT_IMG" "$CONSOLE_IMG" "$MOCKLLM_IMG" --name kap-e2e
-      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-        with:
-          version: ${{ env.HELM_VERSION }}
       # This job installs the platform with the Helm chart and the runtime
       # events job with the kustomize manifests, so both are tested.
       - name: Deploy platform

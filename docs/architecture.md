@@ -382,7 +382,8 @@ prompt injection, or compromised. The design therefore:
 - provides quarantine through NetworkPolicy, which is independent of the sidecar;
 - records decisions in a tamper-evident audit log;
 - runs agents in a sandboxed runtime set with `spec.runtime.runtimeClassName`;
-  [gVisor](reference/injection.md#sandboxed-runtimes) is tested end to end.
+  [gVisor and Kata Containers](reference/injection.md#sandboxed-runtimes) are
+  tested end to end.
 
 The [threat model](security/threat-model.md) lists the threats these measures
 address and the risks that remain.

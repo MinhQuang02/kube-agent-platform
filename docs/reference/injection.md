@@ -178,11 +178,33 @@ The setting does not give agent containers raw sockets, because injection drops 
 `NET_RAW` capability. Without it, `kap-init` fails with `unable to initialize table
 'nat'`, and the pod does not start.
 
-Tetragon observes the node's kernel and therefore not what processes do inside a
-gVisor sandbox, so agents in gVisor have no [runtime events](runtime-events.md).
+**Kata Containers** is covered by the end-to-end tests, with release 4.5 and Cloud
+Hypervisor (the RuntimeClass `kata-clh-runtime-rs`). It needs no configuration for the
+platform, because the kernel of its guests has the iptables features that `kap-init`
+uses. QEMU, the default hypervisor of Kata, boots the same kernel. Each pod is a virtual
+machine, whose overhead the RuntimeClass adds to the requests of the pod.
 
-Other runtimes, such as Kata Containers, are not tested. Their guest kernel needs the
-iptables targets `REDIRECT` and `REJECT` and the matches `owner` and `conntrack`.
+The guest shares its network with the agent, so connections of the guest's own services
+pass through the sidecar too, and count as the agent's. In release 4.5, the time service
+of the guest image contacts `*.ntp.ubuntu.com` on nodes that offer a PTP clock. The
+sidecar denies these connections, and they appear as denied egress in the agent's runs,
+metrics and anomalies. To avoid that, turn the service off in the configuration of Kata:
+
+```toml
+# /opt/kata/share/defaults/kata-containers/runtime-rs/runtimes/clh-runtime-rs/config.d/50-time.toml
+[hypervisor.clh]
+kernel_params = "systemd.mask=chrony.service"
+```
+
+The guest then takes the time of the node when it starts and is not corrected afterwards.
+For agents that run for weeks, use a guest image whose time service only reads the PTP
+clock instead.
+
+Tetragon observes the node's kernel and therefore not what processes do inside a
+sandbox, so agents in gVisor or Kata have no [runtime events](runtime-events.md).
+
+Other runtimes are not tested. Their kernel needs the iptables targets `REDIRECT` and
+`REJECT` and the matches `owner` and `conntrack`.
 
 ## Pod Security Standards
 
