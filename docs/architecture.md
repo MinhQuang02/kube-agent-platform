@@ -286,6 +286,9 @@ also records every step and maintains a summary of each run: its time span,
 step counts by kind, denials, tokens and cost. Steps are stored in daily
 partitions that are dropped after the retention period, and steps carry IDs, so
 a batch that a sidecar delivers again after a failure is recorded once.
+Batches that arrive while others are being written are written together in one
+transaction, so that the number of transactions does not grow with the number of
+sidecars.
 
 Recording also totals, in the same transaction, the steps of every agent per
 hour and its allowed and denied requests per model, tool and host per day, so

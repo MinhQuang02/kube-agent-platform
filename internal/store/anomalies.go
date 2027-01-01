@@ -125,22 +125,22 @@ FROM (
 WHERE NOT EXISTS (
     SELECT 1 FROM kap_access_daily d
     WHERE d.namespace = b.namespace AND d.agent = b.agent AND d.kind = b.access_kind AND d.target = b.target
-      AND d.day >= $1::date AND d.allowed > 0
+      AND d.day >= $9::date AND d.allowed > 0
 ) AND EXISTS (
     SELECT 1 FROM kap_access_daily d
-    WHERE d.namespace = b.namespace AND d.agent = b.agent AND d.day BETWEEN $1::date AND $2::date
+    WHERE d.namespace = b.namespace AND d.agent = b.agent AND d.day BETWEEN $9::date AND $10::date
       -- Runtime events may be observed for a shorter time than requests.
       AND (d.kind IN ('Program', 'File')) = (b.access_kind IN ('Program', 'File'))
 ) AND (
     SELECT count(DISTINCT d.target) FROM kap_access_daily d
     WHERE d.namespace = b.namespace AND d.agent = b.agent AND d.kind = b.access_kind
-      AND d.day >= $1::date AND d.allowed > 0
-) < $3
+      AND d.day >= $9::date AND d.allowed > 0
+) < $11
 ORDER BY time`
 
-func detectNewAccess(ctx context.Context, tx pgx.Tx, now time.Time, o *AnomalyOptions) ([]Anomaly, error) {
-	rows, err := tx.Query(ctx, newAccessSQL, now.Add(-o.Window).UTC().Format(time.DateOnly),
-		now.Add(-o.LearningPeriod).UTC().Format(time.DateOnly), maxKnownTargets)
+func detectNewAccess(ctx context.Context, tx pgx.Tx, inserted *stepRows, now time.Time, o *AnomalyOptions) ([]Anomaly, error) {
+	rows, err := tx.Query(ctx, newAccessSQL, inserted.args(now.Add(-o.Window).UTC().Format(time.DateOnly),
+		now.Add(-o.LearningPeriod).UTC().Format(time.DateOnly), maxKnownTargets)...)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +181,7 @@ func init() {
 	}
 	endedRunsSQL = `SELECT namespace, agent, run_id, ended_at, ` + strings.Join(values, ", ") + ` FROM kap_runs
 		WHERE ended_at IS NOT NULL AND (namespace, agent, run_id) IN (
-			SELECT namespace, agent, run_id FROM kap_inserted_steps WHERE kind = 'RunEnded' AND run_id <> ''
+			SELECT * FROM unnest($1::text[], $2::text[], $3::text[])
 		) ORDER BY namespace, agent, ended_at, run_id`
 	runBaselineSQL = `SELECT count(*), ` + strings.Join(percentiles, ", ") + ` FROM (
 		SELECT ` + strings.Join(values, ", ") + ` FROM kap_runs
@@ -198,8 +198,17 @@ type endedRun struct {
 
 // detectRunOutliers compares the runs that the inserted steps ended with the
 // recent runs of their agents. It must run after the runs are updated.
-func detectRunOutliers(ctx context.Context, tx pgx.Tx, now time.Time, o *AnomalyOptions) ([]Anomaly, error) {
-	rows, err := tx.Query(ctx, endedRunsSQL)
+func detectRunOutliers(ctx context.Context, tx pgx.Tx, inserted *stepRows, now time.Time, o *AnomalyOptions) ([]Anomaly, error) {
+	var namespaces, agents, runs []string
+	for i, kind := range inserted.kinds {
+		if kind == string(event.KindRunEnded) && inserted.runs[i] != "" {
+			namespaces, agents, runs = append(namespaces, inserted.namespaces[i]), append(agents, inserted.agents[i]), append(runs, inserted.runs[i])
+		}
+	}
+	if len(runs) == 0 {
+		return nil, nil
+	}
+	rows, err := tx.Query(ctx, endedRunsSQL, namespaces, agents, runs)
 	if err != nil {
 		return nil, err
 	}
@@ -215,40 +224,41 @@ func detectRunOutliers(ctx context.Context, tx pgx.Tx, now time.Time, o *Anomaly
 	if err != nil {
 		return nil, err
 	}
+	// The runs of each agent are compared with the agent's other recent runs.
 	var anomalies []Anomaly
+	batch := &pgx.Batch{}
 	for len(ended) > 0 {
 		n := 1
 		for n < len(ended) && ended[n].namespace == ended[0].namespace && ended[n].agent == ended[0].agent {
 			n++
 		}
-		found, err := compareRuns(ctx, tx, ended[:n], now, o)
-		if err != nil {
-			return nil, err
-		}
-		anomalies = append(anomalies, found...)
+		runs := ended[:n]
 		ended = ended[n:]
+		ids := make([]string, n)
+		for i := range runs {
+			ids[i] = runs[i].id
+		}
+		batch.Queue(runBaselineSQL, runs[0].namespace, runs[0].agent, now.Add(-o.Window), ids, baselineRuns).QueryRow(func(row pgx.Row) error {
+			var count int64
+			p95 := make([]float64, len(runMetrics))
+			dest := []any{&count}
+			for i := range p95 {
+				dest = append(dest, &p95[i])
+			}
+			if err := row.Scan(dest...); err != nil {
+				return err
+			}
+			anomalies = append(anomalies, outliers(runs, count, p95, o)...)
+			return nil
+		})
 	}
-	return anomalies, nil
+	return anomalies, tx.SendBatch(ctx, batch).Close()
 }
 
-// compareRuns compares runs of one agent with the agent's other recent runs.
-func compareRuns(ctx context.Context, tx pgx.Tx, runs []endedRun, now time.Time, o *AnomalyOptions) ([]Anomaly, error) {
-	ids := make([]string, len(runs))
-	for i := range runs {
-		ids[i] = runs[i].id
-	}
-	var count int64
-	p95 := make([]float64, len(runMetrics))
-	dest := []any{&count}
-	for i := range p95 {
-		dest = append(dest, &p95[i])
-	}
-	if err := tx.QueryRow(ctx, runBaselineSQL, runs[0].namespace, runs[0].agent, now.Add(-o.Window), ids, baselineRuns).
-		Scan(dest...); err != nil {
-		return nil, err
-	}
+// outliers returns the metrics of runs that exceed those of count earlier runs.
+func outliers(runs []endedRun, count int64, p95 []float64, o *AnomalyOptions) []Anomaly {
 	if count < int64(o.MinRuns) {
-		return nil, nil
+		return nil
 	}
 	var anomalies []Anomaly
 	for i := range runs {
@@ -267,7 +277,7 @@ func compareRuns(ctx context.Context, tx pgx.Tx, runs []endedRun, now time.Time,
 			})
 		}
 	}
-	return anomalies, nil
+	return anomalies
 }
 
 // insertAnomalies stores anomalies and returns those not stored before: a

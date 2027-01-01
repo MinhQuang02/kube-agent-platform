@@ -7,6 +7,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"embed"
@@ -137,6 +138,8 @@ type RunPage struct {
 type Store struct {
 	pool *pgxpool.Pool
 	now  func() time.Time
+	// groups combines concurrent batches of steps.
+	groups groups
 }
 
 // Options configures a Store.
@@ -371,7 +374,7 @@ func (s *Store) record(ctx context.Context, steps []event.Step, detect *AnomalyO
 			bounded[i].ID = randomID()
 		}
 	}
-	return s.recordDivided(ctx, bounded, detect)
+	return s.recordInGroup(ctx, bounded, detect)
 }
 
 func (s *Store) recordDivided(ctx context.Context, steps []event.Step, detect *AnomalyOptions) ([]Anomaly, error) {
@@ -412,56 +415,98 @@ func reduced(s *event.Step, cause error) event.Step {
 	}
 }
 
+// stepRows are steps as the columns of a table that statements read with stepsTable.
+type stepRows struct {
+	times                                []time.Time
+	ids, namespaces, agents, runs, kinds []string
+	allowed                              []bool
+	data                                 []string
+}
+
+// stepsTable is the SQL table of the steps in the first eight parameters of a
+// statement. Steps are passed with every statement rather than in a temporary table,
+// whose creation writes to the system catalogs in each transaction.
+const stepsTable = `unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::boolean[], $8::jsonb[])
+    AS steps (time, id, namespace, agent, run_id, kind, allowed, data)`
+
+func (r *stepRows) add(at time.Time, s *event.Step, data string) {
+	r.times, r.ids, r.namespaces, r.agents = append(r.times, at), append(r.ids, s.ID), append(r.namespaces, s.Namespace), append(r.agents, s.Agent)
+	r.runs, r.kinds, r.allowed = append(r.runs, s.RunID), append(r.kinds, string(s.Kind)), append(r.allowed, s.Decision.Allowed)
+	r.data = append(r.data, data)
+}
+
+// args returns the parameters of a statement that reads stepsTable, followed by
+// those of its own.
+func (r *stepRows) args(more ...any) []any {
+	return append([]any{r.times, r.ids, r.namespaces, r.agents, r.runs, r.kinds, r.allowed, r.data}, more...)
+}
+
+type stepKey struct {
+	time time.Time
+	id   string
+}
+
 // recordBatch stores steps in one transaction.
 func (s *Store) recordBatch(ctx context.Context, steps []event.Step, detect *AnomalyOptions) (anomalies []Anomaly, err error) {
 	now := s.now()
-	rows := make([][]any, 0, len(steps))
+	var rows stepRows
+	incoming := make(map[stepKey]*event.Step, len(steps))
 	for i := range steps {
-		st := steps[i]
-		data, err := json.Marshal(st)
-		if err != nil {
-			return nil, err
-		}
+		st := &steps[i]
 		recorded := st.Time
 		if recorded.IsZero() || recorded.Before(now.Add(-maxStepAge)) || recorded.After(now.Add(maxStepSkew)) {
 			recorded = now
 		}
-		rows = append(rows, []any{recorded, st.ID, st.Namespace, st.Agent, st.RunID, string(st.Kind), st.Decision.Allowed, data})
+		// The database stores microseconds.
+		key := stepKey{recorded.UTC().Truncate(time.Microsecond), st.ID}
+		if incoming[key] != nil {
+			continue
+		}
+		data, err := json.Marshal(st)
+		if err != nil {
+			return nil, err
+		}
+		incoming[key] = st
+		rows.add(key.time, st, string(data))
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TEMPORARY TABLE kap_incoming_steps (
-			time timestamptz, id text, namespace text, agent text, run_id text, kind text, allowed boolean, data jsonb
-		) ON COMMIT DROP;
-		CREATE TEMPORARY TABLE kap_inserted_steps (
-			time timestamptz, id text, namespace text, agent text, run_id text, kind text, allowed boolean, data jsonb
-		) ON COMMIT DROP`); err != nil {
-			return err
-		}
-		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"kap_incoming_steps"},
-			[]string{"time", "id", "namespace", "agent", "run_id", "kind", "allowed", "data"}, pgx.CopyFromRows(rows)); err != nil {
-			return fmt.Errorf("copying steps: %w", err)
-		}
 		// Locking the audit chains first, in a fixed order, serializes
 		// batches of the same agent and prevents deadlocks between them.
-		heads, err := lockChains(ctx, tx)
+		heads, err := lockChains(ctx, tx, &rows)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, insertStepsSQL); err != nil {
+		recorded, err := insertSteps(ctx, tx, &rows)
+		if err != nil || len(recorded) == 0 {
 			return err
 		}
-		if _, err := tx.Exec(ctx, updateRunsSQL); err != nil {
+		// Only steps that were not recorded before count. Their payloads do not.
+		var inserted stepRows
+		for i := range recorded {
+			st := *incoming[recorded[i].stepKey]
+			data := recorded[i].data
+			if st.Request != nil || st.Response != nil {
+				st.Request, st.Response = nil, nil
+				b, err := json.Marshal(&st)
+				if err != nil {
+					return err
+				}
+				data = string(b)
+			}
+			inserted.add(recorded[i].time, &st, data)
+		}
+		if _, err := tx.Exec(ctx, updateRunsSQL, inserted.args()...); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, updateHourlySQL); err != nil {
+		if _, err := tx.Exec(ctx, updateHourlySQL, inserted.args()...); err != nil {
 			return err
 		}
 		if detect != nil {
-			access, err := detectNewAccess(ctx, tx, now, detect)
+			access, err := detectNewAccess(ctx, tx, &inserted, now, detect)
 			if err != nil {
 				return fmt.Errorf("detecting new access: %w", err)
 			}
-			outliers, err := detectRunOutliers(ctx, tx, now, detect)
+			outliers, err := detectRunOutliers(ctx, tx, &inserted, now, detect)
 			if err != nil {
 				return fmt.Errorf("comparing runs: %w", err)
 			}
@@ -469,10 +514,10 @@ func (s *Store) recordBatch(ctx context.Context, steps []event.Step, detect *Ano
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, updateAccessSQL); err != nil {
+		if _, err := tx.Exec(ctx, updateAccessSQL, inserted.args()...); err != nil {
 			return err
 		}
-		return appendToChains(ctx, tx, heads)
+		return appendToChains(ctx, tx, heads, recorded)
 	})
 	if err != nil {
 		return nil, err
@@ -480,16 +525,34 @@ func (s *Store) recordBatch(ctx context.Context, steps []event.Step, detect *Ano
 	return anomalies, nil
 }
 
-// insertStepsSQL inserts the incoming steps that are not recorded yet and
-// keeps exactly those for the run totals and the audit chains.
-const insertStepsSQL = `
-WITH inserted AS (
-    INSERT INTO kap_steps (time, id, namespace, agent, run_id, kind, allowed, data)
-    SELECT DISTINCT ON (time, id) time, id, namespace, agent, run_id, kind, allowed, data FROM kap_incoming_steps
-    ON CONFLICT DO NOTHING
-    RETURNING time, id, namespace, agent, run_id, kind, allowed, data
-)
-INSERT INTO kap_inserted_steps SELECT * FROM inserted`
+// recordedStep is a step as the database stored it.
+type recordedStep struct {
+	stepKey
+	chainKey
+	data string
+}
+
+// insertSteps inserts the steps that are not recorded yet, and returns them in the
+// order of their agents and times.
+func insertSteps(ctx context.Context, tx pgx.Tx, steps *stepRows) ([]recordedStep, error) {
+	rows, err := tx.Query(ctx, `INSERT INTO kap_steps (time, id, namespace, agent, run_id, kind, allowed, data)
+		SELECT time, id, namespace, agent, run_id, kind, allowed, data FROM `+stepsTable+`
+		ON CONFLICT DO NOTHING
+		RETURNING time, id, namespace, agent, data::text`, steps.args()...)
+	if err != nil {
+		return nil, err
+	}
+	recorded, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (recordedStep, error) {
+		var r recordedStep
+		err := row.Scan(&r.time, &r.id, &r.namespace, &r.agent, &r.data)
+		r.time = r.time.UTC()
+		return r, err
+	})
+	slices.SortFunc(recorded, func(a, b recordedStep) int {
+		return cmp.Or(a.compare(b.chainKey), a.time.Compare(b.time), strings.Compare(a.id, b.id))
+	})
+	return recorded, err
+}
 
 // updateRunsSQL adds the inserted steps to the totals of their runs.
 const updateRunsSQL = `
@@ -518,7 +581,7 @@ SELECT namespace, agent, run_id,
         (coalesce((data->>'statusCode')::int, 0) >= 500 OR
          coalesce((data->>'statusCode')::int, 0) = 0 AND coalesce(data->>'error', '') <> '')),
     count(*) FILTER (WHERE kind = 'ToolCall' AND allowed AND data->'toolResultError' = 'true')
-FROM kap_inserted_steps
+FROM ` + stepsTable + `
 WHERE run_id <> ''
 GROUP BY namespace, agent, run_id
 ORDER BY namespace, agent, run_id

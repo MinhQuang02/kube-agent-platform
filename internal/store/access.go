@@ -35,7 +35,7 @@ type Access struct {
 	LastDenied  *time.Time
 }
 
-// accessSteps is a SQL subquery of the inserted steps that used, or were
+// accessSteps is a SQL subquery of the steps in the parameters that used, or were
 // refused the use of, a model, tool, agent or host, and of those that executed a
 // program or accessed a file.
 const accessSteps = `(
@@ -50,7 +50,7 @@ const accessSteps = `(
             WHEN 'FileAccess' THEN data->>'path'
             ELSE data->>'host'
         END AS target
-    FROM kap_inserted_steps
+    FROM ` + stepsTable + `
     WHERE kind IN ('ModelCall', 'ToolCall', 'AgentCall', 'Egress', 'ProcessExec', 'FileAccess')
       AND (allowed OR data->'decision'->>'source' IN ('Capability', 'Policy'))
       AND CASE kind
