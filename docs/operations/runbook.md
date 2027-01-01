@@ -20,6 +20,11 @@ within about 15 seconds. The database releases the locks of the lost replica aft
 15 seconds. Steps of the affected agents are recorded from then on, and nothing is
 lost.
 
+If the node of the database fails, the server gives up its connections within about
+20 seconds, and connects to the address that the host name of the connection string
+then has. Meanwhile, sidecars buffer steps, and continue with the budgets that they
+have leased for up to two minutes.
+
 The quarantine NetworkPolicy is enforced by the cluster's network plugin and
 holds whatever the state of the platform.
 

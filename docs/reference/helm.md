@@ -75,7 +75,8 @@ helm upgrade --install kap ... --set server.database.existingSecret=kap-database
 The server limits how long its sessions stay idle in a transaction to 15 seconds,
 so that a server that was lost with its node does not keep locks that the other
 replicas need. To use another value, set `idle_in_transaction_session_timeout` in
-the connection string, or for the database user.
+the connection string, or for the database user. Connection attempts end after 10
+seconds unless `connect_timeout` is set.
 
 For evaluation, `postgres.enabled=true` deploys a single PostgreSQL instance
 with a generated password. Its data is lost with its pod unless
