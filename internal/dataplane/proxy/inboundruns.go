@@ -41,6 +41,9 @@ type inboundRuns struct {
 	// maxWait is how long requests wait for the agent.
 	maxWait time.Duration
 	waiting []*waitingRequest
+	// admitted, waited, timedOut and refused count requests; see InboundStats.
+	admitted, timedOut, refused int64
+	waited                      time.Duration
 	// tasks maps the IDs of unfinished tasks to their runs.
 	tasks map[string]string
 	// ended holds the origins and users of runs that ended, because an agent may
@@ -67,6 +70,7 @@ type inboundRequest struct {
 // waitingRequest is a request that waits for the agent.
 type waitingRequest struct {
 	inboundRequest
+	since time.Time
 	// settled is closed when run and err are set.
 	settled chan struct{}
 	run     string
@@ -114,6 +118,29 @@ func (r *inboundRun) active() bool {
 	return false
 }
 
+// InboundStats describes how the pod of a service agent is used.
+type InboundStats struct {
+	// Runs is the number of runs that the agent works on, and MaxRuns the number
+	// that it may work on at a time, or 0 if that is not limited.
+	Runs, MaxRuns int
+	// Waiting is the number of requests that wait for the agent.
+	Waiting int
+	// Admitted counts the requests that the agent was given to work on, and Waited
+	// is the time that they waited in total.
+	Admitted int64
+	Waited   time.Duration
+	// TimedOut counts the requests that waited in vain, and Refused those that were
+	// rejected without waiting.
+	TimedOut, Refused int64
+}
+
+func (f *inboundRuns) stats() InboundStats {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return InboundStats{Runs: len(f.working()), MaxRuns: f.limit, Waiting: len(f.waiting),
+		Admitted: f.admitted, Waited: f.waited, TimedOut: f.timedOut, Refused: f.refused}
+}
+
 // setLimit changes the number of runs that the agent may work on at a time, which
 // is not limited if it is 0, and how long requests wait for it. Requests that wait
 // already keep their deadline.
@@ -136,10 +163,11 @@ func (f *inboundRuns) begin(ctx context.Context, req inboundRequest) (string, er
 	}
 	maxWait := f.maxWait
 	if maxWait <= 0 || len(f.waiting) >= maxWaitingRequests {
+		f.refused++
 		f.mu.Unlock()
 		return "", errBusy
 	}
-	w := &waitingRequest{inboundRequest: req, settled: make(chan struct{})}
+	w := &waitingRequest{inboundRequest: req, since: time.Now(), settled: make(chan struct{})}
 	f.waiting = append(f.waiting, w)
 	f.mu.Unlock()
 
@@ -157,6 +185,9 @@ func (f *inboundRuns) begin(ctx context.Context, req inboundRequest) (string, er
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if i := slices.Index(f.waiting, w); i >= 0 {
+		if errors.Is(err, errBusy) {
+			f.timedOut++
+		}
 		f.waiting = slices.Delete(f.waiting, i, i+1)
 		return "", err
 	}
@@ -184,6 +215,7 @@ func (f *inboundRuns) admitWaiting() {
 		if !f.admits(&w.inboundRequest) {
 			return false
 		}
+		f.waited += time.Since(w.since)
 		w.run, w.err = f.join(&w.inboundRequest)
 		close(w.settled)
 		return true
@@ -233,6 +265,7 @@ func (f *inboundRuns) join(req *inboundRequest) (string, error) {
 		r.reads++
 	} else {
 		r.requests++
+		f.admitted++
 	}
 	return id, nil
 }

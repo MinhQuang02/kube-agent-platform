@@ -34,6 +34,43 @@ spec:
 {{- end }}
 {{- end }}
 {{- end }}
+{{- with .Values.metrics.podMonitor }}
+{{- if .enabled }}
+---
+# The sidecars of all agents. Their metrics name neither the agent nor the
+# namespace, which are taken from the pod.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: kap-sidecars
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "kap.componentLabels" (dict "root" $ "component" "sidecar") | nindent 4 }}
+    {{- with .labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchExpressions:
+      - key: kap.dev/agent
+        operator: Exists
+  podMetricsEndpoints:
+    - port: kap-admin
+      path: /metrics
+      {{- with .interval }}
+      interval: {{ . }}
+      {{- end }}
+      relabelings:
+        # Containers of the agent may not pose as the sidecar.
+        - sourceLabels: [__meta_kubernetes_pod_container_name]
+          action: keep
+          regex: kap-sidecar
+        - sourceLabels: [__meta_kubernetes_pod_label_kap_dev_agent]
+          targetLabel: agent
+{{- end }}
+{{- end }}
 {{- if .Values.metrics.prometheusRule.enabled }}
 {{- $rules := .Files.Get "files/prometheus/rules.yaml" | fromYaml }}
 {{- $_ := set $rules.metadata "namespace" .Release.Namespace }}

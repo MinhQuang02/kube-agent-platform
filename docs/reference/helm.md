@@ -89,6 +89,7 @@ The console's Service is of type `ClusterIP`. Reach it with
 | Values | Creates |
 |---|---|
 | `metrics.serviceMonitor.enabled=true` | ServiceMonitors for the controller and the server |
+| `metrics.podMonitor.enabled=true` | A PodMonitor for the sidecars in the pods of all agents |
 | `metrics.prometheusRule.enabled=true` | The PrometheusRule with the platform's recording rules and alerts |
 | `dashboards.enabled=true` | ConfigMaps with the Grafana dashboards, labeled for the Grafana dashboard sidecar |
 | `controller.prometheusRuleLabels` | Labels of the PrometheusRules that the controller generates for service level objectives |
@@ -151,6 +152,7 @@ cluster with JSON export to `nodeAgent.exportFile`; see the
 | `postgres.enabled` | `false` | Deploy PostgreSQL for evaluation. |
 | `postgres.persistence.enabled` | `false` | Store PostgreSQL's data in a PersistentVolumeClaim. |
 | `metrics.serviceMonitor.enabled` | `false` | Create ServiceMonitors. |
+| `metrics.podMonitor.enabled` | `false` | Create the PodMonitor of the sidecars. |
 | `metrics.prometheusRule.enabled` | `false` | Create the PrometheusRule. |
 | `dashboards.enabled` | `false` | Create the Grafana dashboard ConfigMaps. |
 | `nodeAgent.enabled` | `false` | Deploy the Tetragon node agent. |

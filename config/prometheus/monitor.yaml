@@ -40,3 +40,30 @@ spec:
       bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
       tlsConfig:
         insecureSkipVerify: true
+---
+# The sidecars of all agents. Their metrics name neither the agent nor the
+# namespace, which are taken from the pod.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: kap-sidecars
+  labels:
+    app.kubernetes.io/name: kube-agent-platform
+    app.kubernetes.io/component: sidecar
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchExpressions:
+      - key: kap.dev/agent
+        operator: Exists
+  podMetricsEndpoints:
+    - port: kap-admin
+      path: /metrics
+      relabelings:
+        # Containers of the agent may not pose as the sidecar.
+        - sourceLabels: [__meta_kubernetes_pod_container_name]
+          action: keep
+          regex: kap-sidecar
+        - sourceLabels: [__meta_kubernetes_pod_label_kap_dev_agent]
+          targetLabel: agent

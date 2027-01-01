@@ -90,8 +90,9 @@ func TestRequestsWaitForThePod(t *testing.T) {
 		if !errors.Is(d().err, errBusy) || d().waited != 10*time.Second {
 			t.Errorf("request after the maximum wait = %+v", d())
 		}
-		if len(f.waiting) != 0 || len(f.runs) != 2 {
-			t.Errorf("%d requests wait, %d runs in progress", len(f.waiting), len(f.runs))
+		want := InboundStats{Runs: 2, MaxRuns: 2, Admitted: 4, Waited: 3 * time.Second, TimedOut: 1}
+		if got := f.stats(); got != want {
+			t.Errorf("stats() = %+v, want %+v", got, want)
 		}
 	})
 }
@@ -129,6 +130,9 @@ func TestWaitingRequestsAreBounded(t *testing.T) {
 		}
 		if r := beginAsync(t.Context(), &f, newRun("last"))(); !errors.Is(r.err, errBusy) {
 			t.Errorf("request over the bound = %+v", r)
+		}
+		if got := f.stats(); got.Waiting != maxWaitingRequests || got.Refused != 2 || got.TimedOut != 0 {
+			t.Errorf("stats() = %+v", got)
 		}
 		f.setLimit(0, 0)
 		synctest.Wait()
