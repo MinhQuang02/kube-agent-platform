@@ -145,6 +145,34 @@ func TestServerSinkRetriesAndDrains(t *testing.T) {
 	}
 }
 
+func TestServerSinkRetriesAtShutdown(t *testing.T) {
+	es := &eventServer{}
+	es.fail.Store(true)
+	sink := newTestSink(t, httptest.NewTLSServer(es), ServerSinkOptions{})
+	sink.Emit(step("r1"))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	done := make(chan struct{})
+	go func() { sink.Run(ctx); close(done) }()
+	time.Sleep(200 * time.Millisecond)
+	es.fail.Store(false)
+	<-done
+	if es.count() != 1 {
+		t.Errorf("received %d events after the server returned, want 1", es.count())
+	}
+}
+
+func TestServerSinkGivesUpAtShutdownWhenRefused(t *testing.T) {
+	es := &eventServer{status: http.StatusForbidden}
+	sink := newTestSink(t, httptest.NewTLSServer(es), ServerSinkOptions{})
+	sink.Emit(step("r1"))
+	start := time.Now()
+	sink.drain()
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Errorf("the sink sent a refused event for %s", elapsed)
+	}
+}
+
 func TestServerSinkDropsOldestWhenFull(t *testing.T) {
 	es := &eventServer{}
 	srv := httptest.NewTLSServer(es)

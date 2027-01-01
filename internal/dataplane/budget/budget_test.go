@@ -3,8 +3,10 @@ package budget
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
@@ -24,12 +26,19 @@ type ledger struct {
 	calls     int
 	claims    []Claim
 	err       error
-	now       func() time.Time
+	// unavailable lets single claims fail.
+	unavailable bool
+	// before is called before every request.
+	before func()
+	now    func() time.Time
 }
 
 func (l *ledger) Lease(_ context.Context, claims []Claim) ([]Grant, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.before != nil {
+		l.before()
+	}
 	l.calls++
 	l.claims = append(l.claims, claims...)
 	if l.err != nil {
@@ -37,6 +46,10 @@ func (l *ledger) Lease(_ context.Context, claims []Claim) ([]Grant, error) {
 	}
 	var out []Grant
 	for _, c := range claims {
+		if l.unavailable {
+			out = append(out, Grant{Budget: c.Budget, Error: "the budget ledger is unavailable", Unavailable: true})
+			continue
+		}
 		l.consumed = max(l.consumed, c.Consumed.CostMicros)
 		g := Grant{Budget: c.Budget, PeriodStart: l.period, PeriodEnd: l.period.Add(24 * time.Hour), ExpiresAt: l.now().Add(2 * time.Minute)}
 		if c.Release {
@@ -242,6 +255,57 @@ func TestRunReleasesLeases(t *testing.T) {
 	if l.allocated != 40 {
 		t.Errorf("allocation after release = %d", l.allocated)
 	}
+}
+
+func TestReleaseIsRetried(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// failures are the results of the first attempts.
+		failures []func(*ledger)
+		attempts int
+		reported bool
+	}{
+		{name: "after the server was unreachable", attempts: 3, reported: true,
+			failures: []func(*ledger){func(l *ledger) { l.err = errors.New("connection refused") }, func(l *ledger) { l.unavailable = true }}},
+		{name: "unless it is refused", attempts: 1,
+			failures: []func(*ledger){func(l *ledger) { l.err = fmt.Errorf("%w: the agent does not exist", ErrRefused) }}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := &ledger{limit: 1000, grant: 300}
+				m, _ := newTestManager(l, Budget{Name: "team", Enforce: true})
+				m.Admit(t.Context())
+				m.Record(1, money.Micros(40))
+				l.calls, l.before = 0, func() {
+					l.err, l.unavailable = nil, false
+					if l.calls < len(tt.failures) {
+						tt.failures[l.calls](l)
+					}
+				}
+				m.release()
+				if l.calls != tt.attempts {
+					t.Errorf("the leases were released %d times, want %d", l.calls, tt.attempts)
+				}
+				if reported := l.consumed == 40; reported != tt.reported {
+					t.Errorf("reported consumption = %d", l.consumed)
+				}
+			})
+		})
+	}
+}
+
+func TestReleaseEndsWithoutAServer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := &ledger{limit: 1000, grant: 300}
+		m, _ := newTestManager(l, Budget{Name: "team", Enforce: true})
+		m.Admit(t.Context())
+		l.err = errors.New("connection refused")
+		start := time.Now()
+		m.release()
+		if elapsed := time.Since(start); elapsed != releaseTimeout {
+			t.Errorf("the release ended after %s, want %s", elapsed, releaseTimeout)
+		}
+	})
 }
 
 func TestUpdateKeepsState(t *testing.T) {

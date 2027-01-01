@@ -132,7 +132,7 @@ func TestLeasesHandlerGrants(t *testing.T) {
 	if g := grants[0]; g.Usage != (budget.Amount{CostMicros: 8000000, Tokens: 300}) || *g.LimitCostMicros != 10000000 || *g.LimitTokens != 1000000 {
 		t.Errorf("usage and limits of the grant = %+v", g)
 	}
-	if grants[2].Error != "the budget does not apply to the agent" || grants[3].Error != "budget not found" {
+	if grants[2].Error != "the budget does not apply to the agent" || grants[3].Error != "budget not found" || grants[3].Unavailable {
 		t.Errorf("errors = %q, %q", grants[2].Error, grants[3].Error)
 	}
 
@@ -159,7 +159,7 @@ func TestLeasesHandlerFailures(t *testing.T) {
 
 	h = newLeasesHandler(t, &fakeLedger{err: errors.New("connection reset")})
 	_, grants = postLeases(h, "agent", budget.Claim{Budget: "team"})
-	if len(grants) != 1 || grants[0].Error != "the budget ledger is unavailable" {
+	if len(grants) != 1 || grants[0].Error != "the budget ledger is unavailable" || !grants[0].Unavailable {
 		t.Errorf("ledger failure: %+v", grants)
 	}
 

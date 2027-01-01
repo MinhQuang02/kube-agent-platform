@@ -67,6 +67,30 @@ func (s *Server) client(timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: s.transport}
 }
 
+const (
+	// shutdownTimeout is how long a sidecar tries to deliver its last reports. It
+	// suffices to notice a lost server and to reach another one, and is shorter than
+	// the default termination grace period of pods.
+	shutdownTimeout       = 25 * time.Second
+	shutdownRetryInterval = time.Second
+)
+
+// statusError is a response of the server other than success.
+type statusError struct {
+	code            int
+	status, message string
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("server responded %s: %s", e.status, e.message)
+}
+
+// refused returns whether the server will not accept the request at another time
+// either.
+func (e *statusError) refused() bool {
+	return e.code >= 400 && e.code < 500 && e.code != http.StatusTooManyRequests
+}
+
 // authorize sets the bearer token of a request. The file is read for every request
 // because the kubelet rotates the token.
 func (s *Server) authorize(req *http.Request) error {

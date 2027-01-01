@@ -88,7 +88,10 @@ func (h *LeasesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	agent := &kapv1alpha1.Agent{}
-	if err := h.Reader.Get(r.Context(), types.NamespacedName{Namespace: caller.Namespace, Name: agentName}, agent); err != nil {
+	if err := h.Reader.Get(r.Context(), types.NamespacedName{Namespace: caller.Namespace, Name: agentName}, agent); apierrors.IsNotFound(err) {
+		http.Error(w, "the agent does not exist", http.StatusNotFound)
+		return
+	} else if err != nil {
 		http.Error(w, "the agent could not be read", http.StatusServiceUnavailable)
 		return
 	}
@@ -111,7 +114,7 @@ func (h *LeasesHandler) grant(ctx context.Context, log *slog.Logger, caller *Cal
 		if apierrors.IsNotFound(err) {
 			g.Error = "budget not found"
 		} else {
-			g.Error = "the budget could not be read"
+			g.Error, g.Unavailable = "the budget could not be read", true
 		}
 		return g
 	}
@@ -157,7 +160,7 @@ func (h *LeasesHandler) grant(ctx context.Context, log *slog.Logger, caller *Cal
 	res, err := h.Ledger.Lease(ctx, req)
 	if err != nil {
 		log.Error("allocating a budget lease failed", "namespace", ab.Namespace, "budget", ab.Name, "error", err)
-		g.Error = "the budget ledger is unavailable"
+		g.Error, g.Unavailable = "the budget ledger is unavailable", true
 		return g
 	}
 	g.PeriodStart, g.PeriodEnd = start, end

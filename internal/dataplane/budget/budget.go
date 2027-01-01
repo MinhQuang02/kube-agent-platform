@@ -9,8 +9,10 @@ package budget
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -57,9 +59,15 @@ type Grant struct {
 	LimitTokens     *int64 `json:"limitTokens,omitempty"`
 	// Exhausted reports that no further amount can be allocated.
 	Exhausted bool `json:"exhausted,omitempty"`
-	// Error explains why the claim could not be served.
-	Error string `json:"error,omitempty"`
+	// Error explains why the claim could not be served, and Unavailable reports
+	// that it may be served at another time.
+	Error       string `json:"error,omitempty"`
+	Unavailable bool   `json:"unavailable,omitempty"`
 }
+
+// ErrRefused is the error of claims that the server will not serve at another time
+// either.
+var ErrRefused = errors.New("the claims were refused")
 
 // Client exchanges claims for grants with the server.
 type Client interface {
@@ -97,6 +105,11 @@ const (
 	// grant remains.
 	lowWatermark = 0.25
 	syncTimeout  = 3 * time.Second
+	// releaseTimeout is how long the final consumption is reported. It suffices to
+	// notice a lost server and to reach another one, and is shorter than the default
+	// termination grace period of pods.
+	releaseTimeout       = 25 * time.Second
+	releaseRetryInterval = time.Second
 )
 
 type state struct {
@@ -439,6 +452,8 @@ func (m *Manager) apply(claims []Claim, grants []Grant, err error) {
 	}
 }
 
+// release reports the final consumption and returns the unused allocations. It
+// retries, because consumption that is not reported is missing in the budget.
 func (m *Manager) release() {
 	m.mu.Lock()
 	var claims []Claim
@@ -453,11 +468,40 @@ func (m *Manager) release() {
 	if len(claims) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
 	defer cancel()
-	if _, err := m.client.Lease(ctx, claims); err != nil {
-		m.log.Warn("releasing budget leases failed", "error", err)
+	for {
+		grants, err := m.client.Lease(ctx, claims)
+		if err == nil {
+			claims, err = unavailable(claims, grants)
+		}
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, ErrRefused) {
+			select {
+			case <-time.After(releaseRetryInterval):
+				continue
+			case <-ctx.Done():
+			}
+		}
+		m.log.Error("releasing budget leases failed", "error", err)
+		return
 	}
+}
+
+// unavailable returns the claims that the server could not serve, and the error of
+// one of them.
+func unavailable(claims []Claim, grants []Grant) ([]Claim, error) {
+	var failed []Claim
+	var err error
+	for _, c := range claims {
+		i := slices.IndexFunc(grants, func(g Grant) bool { return g.Budget == c.Budget })
+		if i >= 0 && grants[i].Unavailable {
+			failed, err = append(failed, c), fmt.Errorf("budget %q: %s", c.Budget, grants[i].Error)
+		}
+	}
+	return failed, err
 }
 
 // Status describes the lease of a budget.
