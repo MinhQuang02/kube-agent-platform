@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -69,23 +70,70 @@ func TestEarlierAPIVersion(t *testing.T) {
 	})
 }
 
-// Objects that an earlier release created name their owner in the earlier version. They
-// are adopted as they are, and name the current version after the next change.
-func TestObjectsOwnedInEarlierAPIVersion(t *testing.T) {
+// If the earlier release is restored, it serves the stored version only, and has to
+// resolve the owners of the objects that this release created.
+func TestOwnersNameTheStoredVersion(t *testing.T) {
+	requireEnvtest(t)
+	ctx := context.Background()
+	for _, resource := range []string{"agents", "agenttasks"} {
+		crd := &unstructured.Unstructured{}
+		crd.SetAPIVersion("apiextensions.k8s.io/v1")
+		crd.SetKind("CustomResourceDefinition")
+		if err := k8sClient.Get(ctx, client.ObjectKey{Name: resource + ".kap.dev"}, crd); err != nil {
+			t.Fatal(err)
+		}
+		versions, _, err := unstructured.NestedSlice(crd.Object, "spec", "versions")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range versions {
+			if v := v.(map[string]any); v["storage"] == true && v["name"] != storedVersion {
+				t.Errorf("%s are stored in %s, but owner references name %s", resource, v["name"], storedVersion)
+			}
+		}
+	}
+
+	ns := newNamespace(t)
+	agent := createAgent(t, ns, func(a *kapv1beta1.Agent) {
+		a.Spec.Mode = kapv1beta1.AgentModeTask
+		a.Spec.Replicas = nil
+	})
+	task := &kapv1beta1.AgentTask{
+		ObjectMeta: metav1.ObjectMeta{Name: "once", Namespace: ns},
+		Spec:       kapv1beta1.AgentTaskSpec{Agent: agent.Name},
+	}
+	if err := k8sClient.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a job that names its task in the stored version", func() error {
+		jobs := &batchv1.JobList{}
+		if err := k8sClient.List(ctx, jobs, client.InNamespace(ns)); err != nil {
+			return err
+		}
+		if len(jobs.Items) != 1 {
+			return fmt.Errorf("%d jobs, want one", len(jobs.Items))
+		}
+		return ownedInStoredVersion(&jobs.Items[0], task)
+	})
+}
+
+// Objects that name their owner in another version are adopted as they are. Their next
+// change corrects the reference.
+func TestObjectsOwnedInAnotherAPIVersion(t *testing.T) {
 	requireEnvtest(t)
 	ns := newNamespace(t)
 	ctx := context.Background()
 	agent := createAgent(t, ns, nil)
 
 	d := &appsv1.Deployment{}
-	eventually(t, "an owner in the earlier version", func() error {
+	eventually(t, "an owner in another version", func() error {
 		if err := get(t, ns, agent.Name, d); err != nil {
 			return err
 		}
-		if len(d.OwnerReferences) != 1 {
-			return fmt.Errorf("owners = %+v, want one", d.OwnerReferences)
+		if err := ownedInStoredVersion(d, agent); err != nil {
+			return err
 		}
-		d.OwnerReferences[0].APIVersion = earlierVersion
+		d.OwnerReferences[0].APIVersion = kapv1beta1.GroupVersion.String()
 		return k8sClient.Update(ctx, d)
 	})
 	uid, template := d.UID, d.Spec.Template.DeepCopy()
@@ -98,13 +146,7 @@ func TestObjectsOwnedInEarlierAPIVersion(t *testing.T) {
 		if ptr.Deref(d.Spec.Replicas, 0) != 3 {
 			return fmt.Errorf("replicas = %d, want 3", ptr.Deref(d.Spec.Replicas, 0))
 		}
-		if len(d.OwnerReferences) != 1 || !metav1.IsControlledBy(d, agent) {
-			return fmt.Errorf("owners = %+v, want the agent once", d.OwnerReferences)
-		}
-		if got := d.OwnerReferences[0].APIVersion; got != kapv1beta1.GroupVersion.String() {
-			return fmt.Errorf("owner in version %s, want %s", got, kapv1beta1.GroupVersion)
-		}
-		return nil
+		return ownedInStoredVersion(d, agent)
 	})
 	if d.UID != uid {
 		t.Error("the deployment was replaced")
@@ -112,4 +154,15 @@ func TestObjectsOwnedInEarlierAPIVersion(t *testing.T) {
 	if d.Spec.Template.String() != template.String() {
 		t.Errorf("the pod template changed, which restarts the agent:\n%s\n%s", template, &d.Spec.Template)
 	}
+}
+
+func ownedInStoredVersion(obj, owner metav1.Object) error {
+	refs := obj.GetOwnerReferences()
+	if len(refs) != 1 || !metav1.IsControlledBy(obj, owner) {
+		return fmt.Errorf("owners = %+v, want %s once", refs, owner.GetName())
+	}
+	if want := kapv1beta1.GroupVersion.Group + "/" + storedVersion; refs[0].APIVersion != want {
+		return fmt.Errorf("owner in version %s, want %s", refs[0].APIVersion, want)
+	}
+	return nil
 }

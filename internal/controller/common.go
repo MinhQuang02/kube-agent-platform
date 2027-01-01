@@ -11,7 +11,10 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // FieldOwner is the server-side apply field manager of the controller.
@@ -31,6 +34,27 @@ func apply(ctx context.Context, c client.Client, obj client.Object) error {
 	if err := c.Apply(ctx, client.ApplyConfigurationFromUnstructured(u), client.FieldOwner(FieldOwner), client.ForceOwnership); err != nil {
 		return fmt.Errorf("applying %s %s/%s: %w", u.GetKind(), u.GetNamespace(), u.GetName(), err)
 	}
+	return nil
+}
+
+// storedVersion is the version in which the API server stores the resources of kap.dev.
+const storedVersion = "v1alpha1"
+
+// setOwner makes owner, a resource of kap.dev, the controller of obj. The reference names
+// the stored version, which the release before this one serves too: if that release is
+// restored, neither its controller nor the garbage collector can resolve an owner in a
+// version that is no longer served.
+func setOwner(owner metav1.Object, obj client.Object, scheme *runtime.Scheme) error {
+	if err := controllerutil.SetControllerReference(owner, obj, scheme); err != nil {
+		return err
+	}
+	refs := obj.GetOwnerReferences()
+	for i := range refs {
+		if refs[i].UID == owner.GetUID() {
+			refs[i].APIVersion = kapv1beta1.GroupVersion.Group + "/" + storedVersion
+		}
+	}
+	obj.SetOwnerReferences(refs)
 	return nil
 }
 

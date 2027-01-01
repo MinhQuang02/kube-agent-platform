@@ -250,6 +250,24 @@ the agent dashboard.
    relay an `X-Kap-User` header that a client sends. Recreate the pods of an agent
    before it relies on `spec.users`.
    Sidecars older than v0.9.0 ignore `spec.concurrency`.
+   Sidecars older than v0.10.0 can take minutes to reach another server after a node was
+   lost, and do not repeat the last reports of a pod that stops while no server is
+   available.
+
+### Rolling back
+
+`helm rollback kap REVISION -n kap-system --wait` restores the previous release with its
+CRDs; `helm history kap -n kap-system` lists the revisions. Running agents and their tasks
+continue, and the records are kept.
+
+- Return to the release that was installed before, not to an older one: the API server must
+  serve the [version in which objects are stored](../reference/versions.md#stored-version).
+- Releases before v0.10 do not serve `v1beta1`. `kubectl` remembers the versions of an API
+  and reports `the server could not find the requested resource` until you run
+  `kubectl api-resources`, which reads them again. Manifests in `v1beta1` cannot be applied
+  until you upgrade again.
+- Fields that only the newer release has are removed from objects when they are next
+  changed.
 
 ## Warm pools
 

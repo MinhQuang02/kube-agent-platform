@@ -40,7 +40,9 @@ that use it receive a warning with each response.
 **Objects are stored in `v1alpha1` until the next release.** An earlier release can only be
 restored if it serves the version of every stored object, and releases before v0.10 serve
 only `v1alpha1`. Changing the stored version one release later keeps each upgrade
-reversible.
+reversible. For the same reason, objects that the controller creates name their owner in the
+stored version: a controller that does not serve the version of an owner reference misses
+the changes of the object, for example that the job of a task has finished.
 
 **Compatibility is checked, not only intended.** The CustomResourceDefinitions of every
 change are compared with those of the last release. Removed fields, changed types and
@@ -53,11 +55,11 @@ stricter validation fail the build.
   with it a conversion webhook.
 - The CustomResourceDefinitions contain each schema twice, which doubles the size of the
   manifests.
-- Objects that the platform created before the upgrade name their owner in `v1alpha1`. The
-  controller updates these references when it next applies the objects. Those of finished
-  tasks keep them, so before `v1alpha1` is no longer served, the references that are left
-  have to be migrated: the garbage collector cannot resolve an owner in a version that is
-  not served.
+- Objects that the platform creates name their owner in `v1alpha1` until the stored version
+  changes. From then on, the controller updates these references when it next applies the
+  objects. Those of finished tasks keep them, so before `v1alpha1` is no longer served, the
+  references that are left have to be migrated: the garbage collector cannot resolve an
+  owner in a version that is not served.
 
 ## Alternatives considered
 

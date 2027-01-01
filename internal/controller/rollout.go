@@ -18,7 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
@@ -413,7 +412,7 @@ func (r *AgentReconciler) currentRevision(ctx context.Context, agent *kapv1beta1
 		},
 		Spec: want,
 	}
-	if err := controllerutil.SetControllerReference(agent, rev, r.Scheme()); err != nil {
+	if err := setOwner(agent, rev, r.Scheme()); err != nil {
 		return nil, nil, err
 	}
 	if err := r.Create(ctx, rev, client.FieldOwner(FieldOwner)); err != nil {

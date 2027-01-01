@@ -23,7 +23,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -195,7 +194,7 @@ func (r *AgentReconciler) reconcileResources(ctx context.Context, agent *kapv1be
 }
 
 func (r *AgentReconciler) applyOwned(ctx context.Context, agent *kapv1beta1.Agent, obj client.Object) error {
-	if err := controllerutil.SetControllerReference(agent, obj, r.Scheme()); err != nil {
+	if err := setOwner(agent, obj, r.Scheme()); err != nil {
 		return err
 	}
 	return apply(ctx, r.Client, obj)
