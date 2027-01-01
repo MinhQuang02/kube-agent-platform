@@ -258,7 +258,7 @@ async function mockBackend(page: Page) {
     expect(req.headers()["x-kap-console"]).toBe("1");
     switch (key) {
       case "GET /api/config":
-        return json(route, { auth: "token", version: "v0.9.0 (1a2b3c4)" });
+        return json(route, { auth: "token", version: "v0.10.0 (1a2b3c4)" });
       case "GET /api/session":
         return signedIn ? json(route, { username: "alice" }) : json(route, { message: "not signed in" }, 401);
       case "POST /api/session":
