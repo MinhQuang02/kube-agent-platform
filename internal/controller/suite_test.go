@@ -96,7 +96,7 @@ func runWithEnvtest(m *testing.M) int {
 	for _, setup := range []func(ctrl.Manager) error{
 		(&AgentReconciler{Client: c, APIReader: mgr.GetAPIReader(), Recorder: mgr.GetEventRecorder(FieldOwner),
 			Sandboxes: sandboxes, Injector: fakeInjector{}}).SetupWithManager,
-		(&AgentTaskReconciler{Client: c, Sandboxes: sandboxes}).SetupWithManager,
+		(&AgentTaskReconciler{Client: c, APIReader: mgr.GetAPIReader(), Sandboxes: sandboxes}).SetupWithManager,
 		(&ModelProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager,
 		(&ToolServerReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager,
 		(&IdentityProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager,

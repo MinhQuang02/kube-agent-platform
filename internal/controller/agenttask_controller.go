@@ -45,6 +45,9 @@ const conflictRetryInterval = 100 * time.Millisecond
 // template, and reports the task's progress.
 type AgentTaskReconciler struct {
 	client.Client
+	// APIReader reads the agents of tasks without a cache until the tasks have
+	// started.
+	APIReader client.Reader
 	// Sandboxes tells whether warm pools are available.
 	Sandboxes *Sandboxes
 	// Now returns the current time; time.Now if nil.
@@ -128,8 +131,10 @@ func (r *AgentTaskReconciler) reconcileTask(ctx context.Context, task *kapv1alph
 }
 
 func (r *AgentTaskReconciler) start(ctx context.Context, task *kapv1alpha1.AgentTask) (time.Duration, error) {
+	// The cache may hold an older version of the agent than the one that the task was
+	// created for, whose settings and warm pool the task must not run with.
 	agent := &kapv1alpha1.Agent{}
-	if err := r.Get(ctx, types.NamespacedName{Namespace: task.Namespace, Name: task.Spec.Agent}, agent); err != nil {
+	if err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: task.Namespace, Name: task.Spec.Agent}, agent); err != nil {
 		if apierrors.IsNotFound(err) {
 			r.pending(task, kapv1alpha1.ReasonAgentNotFound, fmt.Sprintf("agent %q not found", task.Spec.Agent))
 			return 0, nil
@@ -290,7 +295,7 @@ func (r *AgentTaskReconciler) observeClaim(ctx context.Context, task *kapv1alpha
 // when it is gone.
 func (r *AgentTaskReconciler) awaitSandbox(ctx context.Context, task *kapv1alpha1.AgentTask, claim *sandboxextv1beta1.SandboxClaim) error {
 	agent := &kapv1alpha1.Agent{}
-	err := r.Get(ctx, types.NamespacedName{Namespace: task.Namespace, Name: task.Spec.Agent}, agent)
+	err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: task.Namespace, Name: task.Spec.Agent}, agent)
 	if client.IgnoreNotFound(err) != nil {
 		return err
 	}
