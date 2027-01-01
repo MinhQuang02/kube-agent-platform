@@ -100,6 +100,41 @@ func TestTokenClientCachesPerServerAndRun(t *testing.T) {
 	}
 }
 
+// A caller that misses the cache just before another one fills it uses that token.
+func TestTokenClientChecksTheCacheAgain(t *testing.T) {
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	c, calls := newTokenServer(t, &now, &atomic.Bool{})
+	first, err := c.Token(context.Background(), "billing", "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := c.sharedFetch(context.Background(), tokenKey{recipient: "billing", run: "run-1"}, tokenRequest{ToolServer: "billing", Run: "run-1"})
+	if err != nil || second != first || calls.Load() != 1 {
+		t.Errorf("token = %q, %v after %d requests, want %q after one", second, err, calls.Load(), first)
+	}
+}
+
+func TestTokenClientServesOthersAfterACancellation(t *testing.T) {
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	c, calls := newTokenServer(t, &now, &atomic.Bool{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var wg sync.WaitGroup
+	wg.Go(func() { _, _ = c.Token(ctx, "billing", "run-1") })
+	for calls.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	wg.Go(func() {
+		if _, err := c.Token(context.Background(), "billing", "run-1"); err != nil {
+			t.Errorf("a caller failed because another one left: %v", err)
+		}
+	})
+	time.Sleep(5 * time.Millisecond)
+	cancel()
+	wg.Wait()
+}
+
 func TestTokenClientBoundsItsCache(t *testing.T) {
 	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
 	c := &TokenClient{now: func() time.Time { return now }, cache: map[tokenKey]cachedToken{}}

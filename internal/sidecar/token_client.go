@@ -90,26 +90,41 @@ func (c *TokenClient) AgentToken(ctx context.Context, peer policy.AgentRef, run 
 }
 
 func (c *TokenClient) token(ctx context.Context, key tokenKey, request tokenRequest) (string, error) {
-	c.mu.Lock()
-	t, ok := c.cache[key]
-	c.mu.Unlock()
-	if ok && t.expires.Sub(c.now()) > tokenRefreshMargin {
-		return t.token, nil
+	if token, ok := c.cached(key); ok {
+		return token, nil
 	}
+	return c.sharedFetch(ctx, key, request)
+}
+
+// cached returns a cached token that does not have to be replaced yet.
+func (c *TokenClient) cached(key tokenKey) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t, ok := c.cache[key]
+	return t.token, ok && t.expires.Sub(c.now()) > tokenRefreshMargin
+}
+
+// sharedFetch requests a token once for concurrent callers.
+func (c *TokenClient) sharedFetch(ctx context.Context, key tokenKey, request tokenRequest) (string, error) {
 	v, err, _ := c.group.Do(fmt.Sprintf("%q", []any{key}), func() (any, error) {
-		t, err := c.fetch(ctx, request)
+		// Another caller may have finished since this one looked at the cache.
+		if token, ok := c.cached(key); ok {
+			return token, nil
+		}
+		// The request serves other callers too, and must not end with this one.
+		t, err := c.fetch(context.WithoutCancel(ctx), request)
 		if err != nil {
 			return nil, err
 		}
 		c.mu.Lock()
 		c.store(key, t)
 		c.mu.Unlock()
-		return t, nil
+		return t.token, nil
 	})
 	if err != nil {
 		return "", err
 	}
-	return v.(cachedToken).token, nil
+	return v.(string), nil
 }
 
 // store caches a token. When the cache is full, it drops the tokens that

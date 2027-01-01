@@ -77,13 +77,27 @@ func (c *Client) Exchange(ctx context.Context, p *Provider, t *Token, target Tar
 	}
 	key := exchangeKey{issuer: p.Issuer, tokenURL: p.Exchange.TokenURL, client: p.Exchange.ID, subject: sha256.Sum256([]byte(t.Raw)),
 		audience: target.Audience, resource: target.Resource, scopes: strings.Join(target.Scopes, " ")}
-	c.mu.Lock()
-	cached, ok := c.exchanged[key]
-	c.mu.Unlock()
-	if ok && c.now().Before(cached.usable) {
-		return cached.token, nil
+	if token, ok := c.exchangedToken(key); ok {
+		return token, nil
 	}
+	return c.sharedExchange(ctx, key, p, t, target)
+}
+
+// exchangedToken returns a cached token that is still handed out.
+func (c *Client) exchangedToken(key exchangeKey) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cached, ok := c.exchanged[key]
+	return cached.token, ok && c.now().Before(cached.usable)
+}
+
+// sharedExchange exchanges a token once for concurrent callers.
+func (c *Client) sharedExchange(ctx context.Context, key exchangeKey, p *Provider, t *Token, target Target) (string, error) {
 	v, err, _ := c.group.Do(fmt.Sprintf("exchange %q %x", []string{key.issuer, key.tokenURL, key.client, key.audience, key.resource, key.scopes}, key.subject), func() (any, error) {
+		// Another caller may have finished since this one looked at the cache.
+		if token, ok := c.exchangedToken(key); ok {
+			return token, nil
+		}
 		// The request serves other callers too, and must not end with this one.
 		issued, err := c.exchange(context.WithoutCancel(ctx), p, t, target)
 		if err != nil {
