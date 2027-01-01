@@ -53,7 +53,11 @@ func (c *LeaseClient) Lease(ctx context.Context, claims []budget.Claim) ([]budge
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("server responded %s: %s", resp.Status, strings.TrimSpace(string(data)))
+		err := &statusError{resp.StatusCode, resp.Status, strings.TrimSpace(string(data))}
+		if err.refused() {
+			return nil, fmt.Errorf("%w: %w", budget.ErrRefused, err)
+		}
+		return nil, err
 	}
 	var out struct {
 		Grants []budget.Grant `json:"grants"`

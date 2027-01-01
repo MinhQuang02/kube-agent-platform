@@ -5,9 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strings"
@@ -185,8 +185,10 @@ func (s *ServerSink) Run(ctx context.Context) {
 			if ctx.Err() != nil {
 				continue
 			}
-			s.log.Warn("sending step events failed", "error", err, "retryIn", backoff)
-			retryAt = time.Now().Add(backoff)
+			// Jitter spreads the requests of many sidecars after an outage.
+			delay := backoff/2 + rand.N(backoff/2+1)
+			s.log.Warn("sending step events failed", "error", err, "retryIn", delay)
+			retryAt = time.Now().Add(delay)
 			backoff = min(2*backoff, maxBackoff)
 			continue
 		}
@@ -195,10 +197,23 @@ func (s *ServerSink) Run(ctx context.Context) {
 }
 
 func (s *ServerSink) drain() {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := s.flush(ctx); err != nil {
-		s.log.Warn("sending step events at shutdown failed", "error", err)
+	for {
+		err := s.flush(ctx)
+		if err == nil {
+			return
+		}
+		var status *statusError
+		if !errors.As(err, &status) || !status.refused() {
+			select {
+			case <-time.After(shutdownRetryInterval):
+				continue
+			case <-ctx.Done():
+			}
+		}
+		s.log.Error("sending step events at shutdown failed", "error", err, "lost", s.Buffered())
+		return
 	}
 }
 
@@ -273,6 +288,6 @@ func (s *ServerSink) send(ctx context.Context, batch [][]byte) error {
 	case http.StatusBadRequest, http.StatusRequestEntityTooLarge:
 		return &rejectedError{resp.Status, strings.TrimSpace(string(msg))}
 	default:
-		return fmt.Errorf("server responded %s: %s", resp.Status, strings.TrimSpace(string(msg)))
+		return &statusError{resp.StatusCode, resp.Status, strings.TrimSpace(string(msg))}
 	}
 }

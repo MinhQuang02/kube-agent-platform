@@ -436,8 +436,9 @@ the message `step`. With `--server-url`, they are also sent to the server's
 per second. Up to 10,000 events, or 32 MiB, are buffered while the server is unreachable.
 When the buffer is almost full, the captured payloads of new events are left out; when it
 is full, the oldest events are dropped, which `kap_sidecar_lost_steps_total`
-[counts](metrics.md#sidecar-metrics). Remaining events are sent when the sidecar shuts
-down.
+[counts](metrics.md#sidecar-metrics). When the sidecar shuts down, it sends the remaining
+events, and reports the final consumption of budgets. If the server is unavailable, it
+tries for up to 25 seconds, so that the pod takes longer to terminate.
 
 Agents, and the servers that they call, determine parts of an event, such as the name of a
 tool. Names are recorded with up to 512 bytes, IDs with up to 256 and other text with up to
