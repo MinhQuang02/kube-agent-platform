@@ -162,11 +162,15 @@ func TestActForUsers(t *testing.T) {
 	whoami := `{"server":"crm","tool":"whoami"}`
 	logs := runScript(t, ns, "client", "the client to ask the assistant", askFunctions+fmt.Sprintf(`
 ISSUER=%s ASSISTANT=http://assistant:8080
+# The analyst may become reachable after the assistant. Exit code 7 means that the
+# connection failed.
+curl -s -m 2 telnet://analyst:8080 < /dev/null
+[ $? != 7 ] || exit 1
 ALICE=$(login alice assistants admins,staff) || exit 1
 BOB=$(login bob assistants staff) || exit 1
 OTHER=$(login alice another-service admins) || exit 1
 ask alice /assist '%[2]s' "Authorization: Bearer $ALICE" 'X-Kap-Run-Id: run-alice' 'X-Kap-User: root'
-# The script is repeated until the assistant is reachable: stop before the calls
+# The script is repeated until both agents are reachable: stop before the calls
 # that are counted.
 [ "$status" = 200 ] || exit 1
 ask intruder /assist '%[2]s' "Authorization: Bearer $BOB" 'X-Kap-Run-Id: run-alice'
