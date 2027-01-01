@@ -46,6 +46,7 @@ func platformSeries(t *testing.T) map[string]bool {
 	t.Helper()
 	reg := describingRegisterer{names: map[string]bool{}}
 	NewMetrics(reg)
+	newRequestMetrics(reg)
 	(&BudgetStatus{}).RegisterMetrics(reg)
 	(&RuntimeEventsHandler{}).RegisterMetrics(reg)
 	(&Approvals{}).RegisterMetrics(reg)

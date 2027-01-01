@@ -68,6 +68,14 @@ see [runs per pod](../concepts.md#runs-per-pod).
 | `kap_sidecar_request_wait_seconds` | Summary | | Number of requests given to the agent and the time that they waited, as `_count` and `_sum`. |
 | `kap_sidecar_requests_rejected_total` | Counter | `reason` | Requests rejected because the pod works on as many runs as it may: after `maxWait` (`timeout`), or at once (`queue_full`). |
 
+## Server metrics
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `kap_server_connected_sidecars` | Gauge | | Sidecars that wait for a change of their configuration at this instance. |
+| `kap_server_requests_total` | Counter | `route`, `code` | Requests answered by route, such as `/v1/sidecar/events`, and status code. The code is `499` if the client left before the response. |
+| `kap_server_request_duration_seconds` | Histogram | `route` | Duration of requests, without those that wait for a change. |
+
 ## Budget metrics
 
 When the server is connected to a database, it exposes the usage of every
@@ -239,6 +247,7 @@ kubectl apply -k config/prometheus
 | `KapApprovalsExpiring` | An approval request of an agent expired without a decision within the last hour. |
 | `KapApprovalNotificationsFailing` | A notification of an approval to a webhook failed or was dropped within the last 15 minutes. |
 | `KapAgentRolloutRejected` | The revision of an agent's spec was rejected, and the agent runs an earlier one. |
+| `KapServerRequestsFailing` | More than 5% of the requests of a route of the server fail for ten minutes. |
 | `KapServerDown` | No server instance has been scraped successfully for five minutes. |
 
 Adjust the thresholds to your agents by copying the rule file, or declare

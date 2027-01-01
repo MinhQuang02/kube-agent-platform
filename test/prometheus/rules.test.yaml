@@ -100,6 +100,24 @@ tests:
           - labels: ALERTS{alertname="KapAgentAtCapacity", alertstate="firing", namespace="shop", agent="billing", severity="warning"}
             value: 1
 
+  - interval: 1m
+    # 10% of the recorded batches fail, and as many requests of another route are refused.
+    input_series:
+      - series: 'kap_server_requests_total{route="/v1/sidecar/events", code="202", pod="kap-server-0"}'
+        values: '0+90x40'
+      - series: 'kap_server_requests_total{route="/v1/sidecar/events", code="503", pod="kap-server-1"}'
+        values: '0+10x20 200x20'
+      - series: 'kap_server_requests_total{route="/v1/sidecar/config", code="403", pod="kap-server-0"}'
+        values: '0+10x40'
+    promql_expr_test:
+      - expr: ALERTS{alertname="KapServerRequestsFailing", alertstate="firing"}
+        eval_time: 15m
+        exp_samples:
+          - labels: ALERTS{alertname="KapServerRequestsFailing", alertstate="firing", route="/v1/sidecar/events", severity="warning"}
+            value: 1
+      - expr: ALERTS{alertname="KapServerRequestsFailing", alertstate="firing"}
+        eval_time: 35m
+        exp_samples: []
   - name: lost steps
     interval: 1m
     input_series:

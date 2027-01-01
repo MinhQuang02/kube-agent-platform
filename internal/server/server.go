@@ -251,7 +251,11 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 			Logger:       o.Logger,
 		}).Register(mux)
 	}
-	if err := mgr.Add(&httpsServer{opts: o, handler: mux}); err != nil {
+	var handler http.Handler = mux
+	if o.Metrics != nil {
+		handler = newRequestMetrics(o.Metrics).instrument(mux)
+	}
+	if err := mgr.Add(&httpsServer{opts: o, handler: handler}); err != nil {
 		return nil, err
 	}
 
