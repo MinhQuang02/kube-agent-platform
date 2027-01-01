@@ -433,6 +433,13 @@ and from other agents require `--server-url`.
 Step events are written to standard error as structured JSON log records with
 the message `step`. With `--server-url`, they are also sent to the server's
 `POST /v1/sidecar/events` endpoint in batches of up to 500 events, at least once
-per second. Up to 10,000 events are buffered while the server is unreachable;
-beyond that the oldest events are dropped. Remaining events are sent when the
-sidecar shuts down.
+per second. Up to 10,000 events, or 32 MiB, are buffered while the server is unreachable.
+When the buffer is almost full, the captured payloads of new events are left out; when it
+is full, the oldest events are dropped, which `kap_sidecar_lost_steps_total`
+[counts](metrics.md#sidecar-metrics). Remaining events are sent when the sidecar shuts
+down.
+
+Agents, and the servers that they call, determine parts of an event, such as the name of a
+tool. Names are recorded with up to 512 bytes, IDs with up to 256 and other text with up to
+4 KiB. Longer text is cut, and ends with `~` and a part of its hash. Characters that the
+database cannot store are replaced by U+FFFD.

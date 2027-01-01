@@ -245,6 +245,7 @@ tool issue-ops guard create_issue '{"project":"OPS"}'
 tool issue-hr guard create_issue '{"project":"HR"}'
 tool delete-repo guard delete_repo '{"name":"prod"}'
 tool echo-secret guard echo '{"secret":"x"}'
+tool unstorable guard 'x\u0000' '{"y":"\u0000"}'
 `)
 
 	// The tool list is filtered to the granted tools.
@@ -258,6 +259,7 @@ tool echo-secret guard echo '{"secret":"x"}'
 		"issue-hr":          {status: 200, code: "kap_denied", isError: true},
 		"delete-repo":       {status: 200, code: "kap_denied", isError: true},
 		"echo-secret":       {status: 200, code: "none"},
+		"unstorable":        {status: 200, code: "kap_denied", isError: true},
 	}
 	for label, w := range want {
 		got, ok := results[label]
@@ -267,7 +269,7 @@ tool echo-secret guard echo '{"secret":"x"}'
 	}
 
 	// Every decision is recorded with its source.
-	steps := recordedSteps(t, ns, "guard", 6)
+	steps := recordedSteps(t, ns, "guard", 7)
 	model := func(name string) func(*event.Step) bool {
 		return func(s *event.Step) bool { return s.Kind == event.KindModelCall && s.Model == name }
 	}
@@ -290,6 +292,9 @@ tool echo-secret guard echo '{"secret":"x"}'
 	if d := findStep(t, steps, "the tool not granted", tool("delete_repo", false)).Decision; d.Source != policy.SourceCapability {
 		t.Errorf("ungranted tool decision = %+v", d)
 	}
+	// The database does not store NUL characters. They must not keep the call, and
+	// those that are sent with it, out of the records.
+	findStep(t, steps, "the tool with a NUL character in its name", tool("x\ufffd", false))
 	echo := findStep(t, steps, "the call matching a dry-run rule", tool("echo", true))
 	dryRun := false
 	for _, m := range echo.Decision.Matches {

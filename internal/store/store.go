@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -355,18 +356,68 @@ func (s *Store) Record(ctx context.Context, steps []event.Step) error {
 	return err
 }
 
-// record stores steps and, with anomaly options, the anomalies they reveal.
-func (s *Store) record(ctx context.Context, steps []event.Step, detect *AnomalyOptions) (anomalies []Anomaly, err error) {
+// record stores steps and, with anomaly options, the anomalies they reveal. Steps
+// that the database does not accept do not keep the others from being recorded: they
+// are found by dividing the batch, and recorded without the content that agents and
+// servers determine.
+func (s *Store) record(ctx context.Context, steps []event.Step, detect *AnomalyOptions) ([]Anomaly, error) {
 	if len(steps) == 0 {
 		return nil, nil
 	}
+	bounded := slices.Clone(steps)
+	for i := range bounded {
+		bounded[i].Bound()
+		if bounded[i].ID == "" {
+			bounded[i].ID = randomID()
+		}
+	}
+	return s.recordDivided(ctx, bounded, detect)
+}
+
+func (s *Store) recordDivided(ctx context.Context, steps []event.Step, detect *AnomalyOptions) ([]Anomaly, error) {
+	anomalies, err := s.recordBatch(ctx, steps, detect)
+	if err == nil || !isInvalidData(err) {
+		return anomalies, err
+	}
+	if len(steps) == 1 {
+		return s.recordBatch(ctx, []event.Step{reduced(&steps[0], err)}, detect)
+	}
+	half := len(steps) / 2
+	first, err := s.recordDivided(ctx, steps[:half], detect)
+	if err != nil {
+		return nil, err
+	}
+	second, err := s.recordDivided(ctx, steps[half:], detect)
+	return append(first, second...), err
+}
+
+// isInvalidData reports whether an error is due to the steps rather than the state
+// of the database: a data exception, or an exceeded limit of the database.
+func isInvalidData(err error) bool {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "54")
+	}
+	var encoding *json.MarshalerError
+	return errors.As(err, &encoding)
+}
+
+// reduced returns what can be recorded of a step that the database rejected.
+func reduced(s *event.Step, cause error) event.Step {
+	return event.Step{
+		ID: s.ID, Time: s.Time, Kind: s.Kind, Namespace: s.Namespace, Agent: s.Agent, Mode: s.Mode, Pod: s.Pod, Revision: s.Revision,
+		RunID:    s.RunID,
+		Decision: event.Decision{Allowed: s.Decision.Allowed, Source: s.Decision.Source},
+		Error:    "the step could not be recorded in full: " + cause.Error(),
+	}
+}
+
+// recordBatch stores steps in one transaction.
+func (s *Store) recordBatch(ctx context.Context, steps []event.Step, detect *AnomalyOptions) (anomalies []Anomaly, err error) {
 	now := s.now()
 	rows := make([][]any, 0, len(steps))
 	for i := range steps {
 		st := steps[i]
-		if st.ID == "" {
-			st.ID = randomID()
-		}
 		data, err := json.Marshal(st)
 		if err != nil {
 			return nil, err

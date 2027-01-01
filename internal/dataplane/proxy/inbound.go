@@ -291,7 +291,8 @@ func (p *Proxy) beginInbound(r *http.Request, x *inboundExchange, origin *event.
 			req.run = baggageValue(r.Header.Values("Baggage"), BaggageRunID)
 		}
 	}
-	if req.run == "" {
+	// The run is recorded and limited under the same ID.
+	if req.run = event.BoundID(req.run); req.run == "" {
 		req.run, req.minted = "run-"+randomID(), true
 	}
 	if x != nil {

@@ -2,18 +2,22 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"net/url"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
@@ -60,6 +64,59 @@ func model(id, run string, at time.Time, cost int64) event.Step {
 		ID: id, Time: at, Kind: event.KindModelCall, Namespace: "team-a", Agent: "triage", Mode: "Service", RunID: run,
 		Provider: "openai", Model: "gpt", Decision: event.Decision{Allowed: true},
 		Usage: &event.Usage{InputTokens: 100, OutputTokens: 10, CostMicros: cost},
+	}
+}
+
+// Agents choose the names of the tools and the IDs of the runs that they use, and
+// servers what they answer. Nothing of it may keep steps out of the records.
+func TestRecordAcceptsAnyStep(t *testing.T) {
+	// Text that the database cannot compress to fit into an index.
+	r := rand.New(rand.NewPCG(1, 2))
+	long := make([]byte, 20_000)
+	for i := range long {
+		long[i] = byte('!' + r.IntN(90))
+	}
+	deep := strings.Repeat("[", 9_000) + strings.Repeat("]", 9_000)
+	for name, step := range map[string]event.Step{
+		"NUL character":       {Kind: event.KindToolCall, RunID: "r", Server: "tickets", Tool: "a\x00b"},
+		"NUL in a payload":    {Kind: event.KindToolCall, RunID: "r", Server: "tickets", Tool: "a", Request: json.RawMessage(`{"a":"\u0000"}`)},
+		"surrogate":           {Kind: event.KindToolCall, RunID: "r", Server: "tickets", Tool: "a", Response: json.RawMessage(`{"a":"\ud800"}`)},
+		"number in a payload": {Kind: event.KindToolCall, RunID: "r", Server: "tickets", Tool: "a", Request: json.RawMessage(`{"a":1e999999}`)},
+		"deep payload":        {Kind: event.KindToolCall, RunID: "r", Server: "tickets", Tool: "a", Request: json.RawMessage(deep)},
+		"invalid payload":     {Kind: event.KindToolCall, RunID: "r", Server: "tickets", Tool: "a", Request: json.RawMessage(`{"a"`)},
+		"long tool name":      {Kind: event.KindToolCall, RunID: "r", Server: "tickets", Tool: string(long)},
+		"long run ID":         {Kind: event.KindToolCall, RunID: string(long), Server: "tickets", Tool: "x"},
+		"long host":           {Kind: event.KindEgress, RunID: "r", Host: string(long)},
+		"long path":           {Kind: event.KindFileAccess, RunID: "r", Path: string(long), Process: &event.Process{Binary: string(long)}},
+		"token overflow":      {Kind: event.KindModelCall, RunID: "r", Provider: "p", Model: "m", Usage: &event.Usage{InputTokens: 9e18}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := testStore(t, func() time.Time { return base.Add(time.Minute) })
+			ctx := context.Background()
+			step.Time, step.Namespace, step.Agent, step.Decision.Allowed = base, "team-a", "triage", true
+			var batch []event.Step
+			for i := range 5 {
+				batch = append(batch, model(fmt.Sprintf("good-%d", i), "run-1", base.Add(time.Duration(i)*time.Second), 1000))
+				step.ID = fmt.Sprintf("bad-%d", i)
+				batch = append(batch, step)
+			}
+			// The batch is delivered twice, as after a lost response.
+			for range 2 {
+				if err := s.Record(ctx, batch); err != nil {
+					t.Fatal(err)
+				}
+			}
+			records, err := s.AuditRecords(ctx, "team-a", "triage", 1, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r := audit.Verify(records, nil, audit.VerifyOptions{Namespace: "team-a", Agent: "triage"}); len(records) != 10 || len(r.Problems) > 0 {
+				t.Errorf("%d steps are in the audit chain, want 10; problems: %v", len(records), r.Problems)
+			}
+			if run, err := s.GetRun(ctx, "team-a", "triage", "run-1"); err != nil || run.ModelCalls != 5 || run.CostMicros != 5000 {
+				t.Errorf("run = %+v, %v; want the totals of 5 calls", run, err)
+			}
+		})
 	}
 }
 

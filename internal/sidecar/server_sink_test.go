@@ -1,13 +1,17 @@
 package sidecar
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -57,6 +61,7 @@ func (e *eventServer) count() int {
 
 func newTestSink(t *testing.T, srv *httptest.Server, o ServerSinkOptions) *ServerSink {
 	t.Helper()
+	t.Cleanup(srv.Close)
 	token := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(token, []byte("sidecar-token\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -70,12 +75,6 @@ func newTestSink(t *testing.T, srv *httptest.Server, o ServerSinkOptions) *Serve
 		t.Fatal(err)
 	}
 	return sink
-}
-
-func (s *ServerSink) buffered() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.buf)
 }
 
 func caPEM(srv *httptest.Server) []byte {
@@ -112,7 +111,7 @@ func TestServerSinkSendsBatches(t *testing.T) {
 	waitFor(t, "all events", func() bool { return es.count() == 7 })
 	// Delivery is at least once: canceling while the response to the last
 	// batch is in flight would send that batch again when draining.
-	waitFor(t, "all events to be acknowledged", func() bool { return sink.buffered() == 0 })
+	waitFor(t, "all events to be acknowledged", func() bool { return sink.Buffered() == 0 })
 	cancel()
 	<-done
 
@@ -176,19 +175,96 @@ func TestServerSinkDropsOldestWhenFull(t *testing.T) {
 	}
 }
 
-func TestServerSinkDiscardsRejectedBatches(t *testing.T) {
-	es := &eventServer{status: http.StatusBadRequest}
-	srv := httptest.NewTLSServer(es)
+func TestServerSinkLosesOnlyRejectedEvents(t *testing.T) {
+	es := &eventServer{}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if bytes.Contains(body, []byte(`"bad"`)) {
+			http.Error(w, "invalid event batch", http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		es.ServeHTTP(w, r)
+	}))
 	defer srv.Close()
 	sink := newTestSink(t, srv, ServerSinkOptions{})
-	sink.Emit(step("bad"))
+	for i := range 20 {
+		if i == 7 {
+			sink.Emit(step("bad"))
+			continue
+		}
+		sink.Emit(step(strconv.Itoa(i)))
+	}
 	if err := sink.flush(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	sink.mu.Lock()
-	defer sink.mu.Unlock()
-	if len(sink.buf) != 0 {
-		t.Error("a rejected batch stayed in the buffer")
+	if es.count() != 19 || sink.Dropped() != 1 || sink.Buffered() != 0 {
+		t.Errorf("received = %d, dropped = %d, buffered = %d; want 19, 1 and 0", es.count(), sink.Dropped(), sink.Buffered())
+	}
+}
+
+func TestServerSinkLimitsTheSizeOfBatches(t *testing.T) {
+	es := &eventServer{}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > 8<<20 {
+			t.Errorf("a batch has %d bytes", r.ContentLength)
+		}
+		es.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	sink := newTestSink(t, srv, ServerSinkOptions{})
+	payload := json.RawMessage(`"` + strings.Repeat("x", 60<<10) + `"`)
+	for i := range 150 {
+		s := step(strconv.Itoa(i))
+		s.Request, s.Response = payload, payload
+		sink.Emit(s)
+	}
+	if err := sink.flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if es.count() != 150 || sink.Dropped() != 0 {
+		t.Errorf("received = %d, dropped = %d; want all events", es.count(), sink.Dropped())
+	}
+}
+
+// During an outage of the server, the payloads of steps are given up before steps.
+func TestServerSinkLimitsItsMemory(t *testing.T) {
+	sink := newTestSink(t, httptest.NewTLSServer(http.NotFoundHandler()), ServerSinkOptions{BufferBytes: 1 << 20})
+	payload := json.RawMessage(`"` + strings.Repeat("x", 60<<10) + `"`)
+	for i := range 500 {
+		s := step(strconv.Itoa(i))
+		s.Request = payload
+		sink.Emit(s)
+	}
+	if sink.size > 1<<20 || sink.Dropped() != 0 || sink.Buffered() != 500 {
+		t.Errorf("buffer = %d bytes of %d events, dropped = %d; want at most 1 MiB with all events", sink.size, sink.Buffered(), sink.Dropped())
+	}
+	for range 10_000 {
+		sink.Emit(step(strings.Repeat("x", 200)))
+	}
+	size := 0
+	for _, data := range sink.buf {
+		size += len(data)
+	}
+	if sink.size != size || size > 1<<20 || sink.Dropped() == 0 {
+		t.Errorf("buffer = %d bytes, counted %d, dropped = %d", size, sink.size, sink.Dropped())
+	}
+}
+
+// An agent chooses the names of the tools that it calls.
+func TestServerSinkBoundsEvents(t *testing.T) {
+	es := &eventServer{}
+	srv := httptest.NewTLSServer(es)
+	defer srv.Close()
+	sink := newTestSink(t, srv, ServerSinkOptions{})
+	bad := step("r1")
+	bad.Kind, bad.Tool = event.KindToolCall, "a\x00"+strings.Repeat("b", 10<<20)
+	sink.Emit(bad)
+	if err := sink.flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if es.count() != 1 || len(es.received[0].Tool) > 1024 || strings.Contains(es.received[0].Tool, "\x00") {
+		t.Errorf("received %d events", es.count())
 	}
 }
 
