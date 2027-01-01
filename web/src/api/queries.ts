@@ -391,6 +391,15 @@ export function useAgentAction(namespace: string, name: string) {
   });
 }
 
+/** Changes the number of pods of a managed Service agent. */
+export function useScaleAgent(namespace: string, name: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (replicas: number) => kubeMergePatch<Agent>(`${KAP}/namespaces/${namespace}/agents/${name}`, { spec: { replicas } }),
+    onSuccess: () => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "can" }),
+  });
+}
+
 export type RolloutAction = "promote" | "reject" | "retry";
 
 /** The annotations that decide a rollout. Promoting and rejecting a revision exclude each other. */

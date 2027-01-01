@@ -15,6 +15,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
@@ -295,7 +296,11 @@ func (r *AgentReconciler) computeStatus(agent *kapv1alpha1.Agent, reconcileErr e
 	st.Pods = pods
 	st.ServiceAccountName = ""
 	st.Workload = nil
+	st.Selector = ""
 	if agent.Spec.Workload.Template != nil {
+		if agent.Spec.Mode == kapv1alpha1.AgentModeService {
+			st.Selector = labels.SelectorFromSet(agentSelectorLabels(agent)).String()
+		}
 		st.ServiceAccountName, _ = effectiveServiceAccount(agent)
 		switch agent.Spec.Mode {
 		case kapv1alpha1.AgentModeService:

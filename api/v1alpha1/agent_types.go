@@ -642,6 +642,11 @@ type AgentStatus struct {
 	// +optional
 	Pods int32 `json:"pods"`
 
+	// Selector is the label selector of the pods of a managed Service agent, which
+	// autoscalers read through the scale subresource.
+	// +optional
+	Selector string `json:"selector,omitempty"`
+
 	// StableRevision is the name of the AgentRevision that the agent runs, if the
 	// agent has a rollout.
 	// +optional
@@ -685,6 +690,7 @@ type WarmPoolStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
+// +kubebuilder:subresource:scale:specpath=.spec.replicas,statuspath=.status.pods,selectorpath=.status.selector
 // +kubebuilder:resource:categories=kap
 // +kubebuilder:printcolumn:name="Mode",type=string,JSONPath=`.spec.mode`
 // +kubebuilder:printcolumn:name="Owner",type=string,JSONPath=`.spec.owner`,priority=1

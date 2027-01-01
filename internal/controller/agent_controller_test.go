@@ -7,6 +7,7 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -159,6 +160,31 @@ func TestAgentServiceLifecycle(t *testing.T) {
 	if current.Status.ServiceAccountName != "kap-agent-triage" {
 		t.Errorf("status.serviceAccountName = %q", current.Status.ServiceAccountName)
 	}
+
+	// Scaling the agent, by hand or by an autoscaler, scales its Deployment.
+	if current.Status.Selector != "kap.dev/agent="+agent.Name {
+		t.Errorf("status.selector = %q", current.Status.Selector)
+	}
+	scale := &autoscalingv1.Scale{}
+	if err := k8sClient.SubResource("scale").Get(context.Background(), agent, scale); err != nil {
+		t.Fatal(err)
+	}
+	if scale.Spec.Replicas != 2 || scale.Status.Selector != current.Status.Selector {
+		t.Errorf("scale = %+v", scale)
+	}
+	scale.Spec.Replicas = 3
+	if err := k8sClient.SubResource("scale").Update(context.Background(), agent, client.WithSubResourceBody(scale)); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "scaled deployment", func() error {
+		if err := get(t, ns, agent.Name, deploy); err != nil {
+			return err
+		}
+		if *deploy.Spec.Replicas != 3 {
+			return fmt.Errorf("replicas = %d", *deploy.Spec.Replicas)
+		}
+		return nil
+	})
 
 	// Suspending scales the workload to zero.
 	updateAgent(t, agent, func(a *kapv1alpha1.Agent) { a.Spec.Suspend = true })

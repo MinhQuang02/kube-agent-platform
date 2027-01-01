@@ -240,6 +240,42 @@ describe("agent", () => {
     expect((await screen.findByText("Runs per pod")).nextElementSibling).toHaveTextContent(want);
   });
 
+  it("scales a managed service agent", async () => {
+    const managed = { ...agent, spec: { ...agent.spec, workload: { template: {} }, replicas: 2, concurrency: { maxRunsPerPod: 4 } } };
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: managed,
+      [`PATCH ${KAP}/namespaces/team-a/agents/triage`]: managed,
+    });
+    renderApp("/agents/team-a/triage");
+    await userEvent.click(await screen.findByRole("button", { name: "Scale" }));
+    const dialog = await screen.findByRole("dialog");
+    const pods = within(dialog).getByLabelText("Pods");
+    expect(pods).toHaveValue(2);
+    expect(within(dialog).getByRole("button", { name: "Scale" })).toBeDisabled();
+    await userEvent.clear(pods);
+    expect(within(dialog).getByRole("button", { name: "Scale" })).toBeDisabled();
+    await userEvent.type(pods, "5");
+    expect(within(dialog).getByText("Up to 20 runs at a time")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Scale" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ spec: { replicas: 5 } });
+  });
+
+  it.each([
+    ["an attached agent", { workload: { selector: { matchLabels: { app: "triage" } } } }],
+    ["a task agent", { mode: "Task" as const, workload: { template: {} } }],
+    ["a suspended agent", { workload: { template: {} }, suspend: true }],
+  ])("does not offer to scale %s", async (_, spec) => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: { ...agent, spec: { ...agent.spec, ...spec } },
+    });
+    renderApp("/agents/team-a/triage");
+    expect(await screen.findByRole("button", { name: "Quarantine" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Scale" })).not.toBeInTheDocument();
+  });
+
   it("hides actions the user may not take", async () => {
     fakeBackend({
       "POST /api/k8s/apis/authorization.k8s.io/v1/selfsubjectaccessreviews": { status: { allowed: false } },
