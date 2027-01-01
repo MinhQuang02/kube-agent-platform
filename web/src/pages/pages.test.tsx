@@ -252,6 +252,15 @@ describe("agent", () => {
     expect(screen.queryByRole("button", { name: "Suspend" })).not.toBeInTheDocument();
   });
 
+  it("shows what is recorded of an agent that does not declare it", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: agent,
+    });
+    renderApp("/agents/team-a/triage");
+    await waitFor(() => expect(screen.getByText("Payload capture").nextElementSibling).toHaveTextContent("Metadata"));
+  });
+
   it("lists the agent's denied steps", async () => {
     const { calls } = fakeBackend({
       [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
