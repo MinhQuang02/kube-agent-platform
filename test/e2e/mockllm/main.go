@@ -79,6 +79,7 @@ func main() {
 	})
 	mux.HandleFunc("POST /a2a", serveA2A)
 	mux.HandleFunc("POST /assist", serveAssistant)
+	mux.HandleFunc("GET /converse", serveConversation)
 	if issuer := os.Getenv("OIDC_ISSUER"); issuer != "" {
 		if err := serveOIDC(mux, issuer); err != nil {
 			log.Fatal(err)

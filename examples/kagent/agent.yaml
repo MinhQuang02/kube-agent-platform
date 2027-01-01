@@ -23,6 +23,11 @@ spec:
   egress:
     # Agents of kagent keep their sessions in its controller.
     allowedHosts: ["kagent-controller.kagent"]
+  # Agents of kagent do not pass the run of a request on to the model. Serving one
+  # request at a time makes every call count toward the limits of its run.
+  concurrency:
+    maxRunsPerPod: 1
+    maxWait: 2m
   limits:
     maxSteps: 20
     maxCost: "0.20"
