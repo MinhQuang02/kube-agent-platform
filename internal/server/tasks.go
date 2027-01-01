@@ -91,27 +91,30 @@ func (h *TasksHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	timer := time.NewTimer(min(wait, h.MaxWait))
 	defer timer.Stop()
-	for {
-		changed := h.Notifier.Changed()
+	respond := func() bool {
+		changed, stop := h.Notifier.Watch(tasksTopic(caller.Namespace))
+		defer stop()
 		assigned, err := taskOfPod(ctx, h.Reader, caller.Namespace, caller.PodUID)
 		switch {
 		case err != nil:
 			log.Error("reading the task of a pod failed", "namespace", caller.Namespace, "pod", caller.PodName, "error", err)
 			http.Error(w, "the task could not be read", http.StatusInternalServerError)
-			return
+			return true
 		case assigned != nil && assigned.Spec.Agent == agent && !assigned.IsFinished():
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
 			_ = json.NewEncoder(w).Encode(task.Assignment{Name: assigned.Name, Input: assigned.Spec.Input})
-			return
+			return true
 		}
 		select {
 		case <-changed:
+			return false
 		case <-timer.C:
 			w.WriteHeader(http.StatusNoContent)
-			return
 		case <-ctx.Done():
-			return
 		}
+		return true
+	}
+	for !respond() {
 	}
 }

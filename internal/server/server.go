@@ -14,7 +14,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/types"
-	toolscache "k8s.io/client-go/tools/cache"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -115,33 +114,18 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		o.SecretTTL = time.Minute
 	}
 	notifier := &Notifier{}
-	notify := toolscache.ResourceEventHandlerFuncs{
-		AddFunc:    func(any) { notifier.Notify() },
-		UpdateFunc: func(any, any) { notifier.Notify() },
-		DeleteFunc: func(any) { notifier.Notify() },
-	}
 	for _, obj := range []client.Object{&kapv1alpha1.Agent{}, &kapv1alpha1.AgentPolicy{}, &kapv1alpha1.AgentBudget{},
-		&kapv1alpha1.ModelProvider{}, &kapv1alpha1.ToolServer{}, &kapv1alpha1.IdentityProvider{}, &kapv1alpha1.AgentRevision{}} {
+		&kapv1alpha1.ModelProvider{}, &kapv1alpha1.ToolServer{}, &kapv1alpha1.IdentityProvider{}, &kapv1alpha1.AgentRevision{},
+		&kapv1alpha1.AgentTask{}} {
 		informer, err := mgr.GetCache().GetInformer(context.Background(), obj)
 		if err != nil {
 			return nil, fmt.Errorf("creating informer: %w", err)
 		}
-		if _, err := informer.AddEventHandler(notify); err != nil {
+		if _, err := informer.AddEventHandler(notifier.handler()); err != nil {
 			return nil, fmt.Errorf("watching changes: %w", err)
 		}
 	}
 
-	tasksChanged := &Notifier{}
-	taskInformer, err := mgr.GetCache().GetInformer(context.Background(), &kapv1alpha1.AgentTask{})
-	if err != nil {
-		return nil, fmt.Errorf("creating informer: %w", err)
-	}
-	if _, err := taskInformer.AddEventHandler(toolscache.ResourceEventHandlerFuncs{
-		AddFunc:    func(any) { tasksChanged.Notify() },
-		UpdateFunc: func(any, any) { tasksChanged.Notify() },
-	}); err != nil {
-		return nil, fmt.Errorf("watching changes: %w", err)
-	}
 	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &kapv1alpha1.AgentTask{}, indexTaskRun, taskRun); err != nil {
 		return nil, fmt.Errorf("indexing tasks: %w", err)
 	}
@@ -165,7 +149,7 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		MaxWait:  o.MaxWait,
 		Logger:   o.Logger,
 	})
-	mux.Handle(task.ServerPath, &TasksHandler{Auth: auth, Pods: pods, Reader: mgr.GetClient(), Notifier: tasksChanged,
+	mux.Handle(task.ServerPath, &TasksHandler{Auth: auth, Pods: pods, Reader: mgr.GetClient(), Notifier: notifier,
 		MaxWait: o.MaxWait, Logger: o.Logger})
 	var scores *Scores
 	if o.Scores != nil {
@@ -272,7 +256,7 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 	}
 
 	var synced atomic.Bool
-	err = mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+	err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
 		if !mgr.GetCache().WaitForCacheSync(ctx) {
 			return nil
 		}
@@ -284,7 +268,8 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 			case <-ctx.Done():
 				return nil
 			case <-t.C:
-				notifier.Notify()
+				// Secrets are not watched.
+				notifier.NotifyAll()
 			}
 		}
 	}))

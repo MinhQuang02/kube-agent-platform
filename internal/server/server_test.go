@@ -350,13 +350,13 @@ func TestConfigHandlerLongPoll(t *testing.T) {
 	result := make(chan *httptest.ResponseRecorder)
 	go func() { result <- get(h, "agent", "?version="+b.Version+"&wait=1m") }()
 	time.Sleep(50 * time.Millisecond)
-	h.Notifier.Notify() // a notification without a change keeps it waiting
+	h.Notifier.NotifyAll() // a notification without a change keeps it waiting
 	time.Sleep(50 * time.Millisecond)
 	agent := &kapv1alpha1.Agent{}
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent)
 	agent.Spec.Quarantine = &kapv1alpha1.QuarantineSpec{Reason: "incident"}
 	_ = c.Update(context.Background(), agent)
-	h.Notifier.Notify()
+	h.Notifier.Notify(agentTopic("team-a", "triage"))
 	select {
 	case w := <-result:
 		var updated config.Bundle
@@ -433,25 +433,6 @@ func TestConfigHandlerDeniesApprovalsForOldSidecars(t *testing.T) {
 	}
 	if w := get(h, "agent", "?version="+version); w.Code != http.StatusNotModified {
 		t.Errorf("status for the version of the replaced rules = %d", w.Code)
-	}
-}
-
-func TestNotifier(t *testing.T) {
-	var n Notifier
-	ch := n.Changed()
-	select {
-	case <-ch:
-		t.Fatal("closed before a change")
-	default:
-	}
-	n.Notify()
-	select {
-	case <-ch:
-	default:
-		t.Fatal("not closed after a change")
-	}
-	if n.Changed() == ch {
-		t.Error("channel not replaced")
 	}
 }
 
