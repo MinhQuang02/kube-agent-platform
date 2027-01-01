@@ -129,4 +129,4 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Scaling of agents through the `scale` subresource, by hand and with a HorizontalPodAutoscaler
 - [x] Agents in Kata Containers, covered by the end-to-end tests
 - [x] End-to-end tests
-- [ ] Release v0.9.0
+- [x] Release v0.9.0
