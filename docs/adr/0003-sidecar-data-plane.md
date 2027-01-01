@@ -35,10 +35,9 @@ engine and cost accounting, with the control plane.
   Security Standard for the init container itself. A CNI plugin that installs the
   rules from the node can remove this requirement later.
 - Compatibility of iptables redirection with sandboxed runtimes must be verified
-  for each runtime. gVisor is covered by the end-to-end tests and needs raw
-  sockets enabled in its configuration; see
-  [Sandboxed runtimes](../reference/injection.md#sandboxed-runtimes). Kata
-  Containers has not been verified.
+  for each runtime. gVisor and Kata Containers are covered by the end-to-end
+  tests, and gVisor needs raw sockets enabled in its configuration; see
+  [Sandboxed runtimes](../reference/injection.md#sandboxed-runtimes).
 - Each pod pays the memory and latency overhead of a proxy. Budgets that span
   pods still require a central ledger (see ADR 0008).
 

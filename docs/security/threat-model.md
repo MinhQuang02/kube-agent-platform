@@ -169,8 +169,9 @@ flowchart LR
 - **Ungoverned workloads.** Only pods of Agents are governed. Pods that run
   agents without an Agent resource are not.
 - **Sandbox escape.** Containers share the node's kernel unless the Agent uses a
-  sandboxed runtime class such as gVisor. The sidecar runs in the same sandbox as
-  the agent, and Tetragon does not see what processes do inside it; see
+  sandboxed runtime class such as gVisor or Kata Containers. The sidecar runs in
+  the same sandbox as the agent, and Tetragon does not see what processes do
+  inside it; see
   [Sandboxed runtimes](../reference/injection.md#sandboxed-runtimes).
 
 ## Reporting vulnerabilities
