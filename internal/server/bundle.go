@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -34,6 +35,7 @@ type BundleBuilder struct {
 	SecretTTL time.Duration
 	now       func() time.Time
 
+	reads   singleflight.Group
 	mu      sync.Mutex
 	secrets map[types.NamespacedName]cachedSecret
 }
@@ -219,22 +221,24 @@ func (b *BundleBuilder) secret(ctx context.Context, key types.NamespacedName) (m
 	}
 	b.mu.Unlock()
 
-	s := &corev1.Secret{}
-	err := b.Secrets.Get(ctx, key, s)
-	if err != nil && !apierrors.IsNotFound(err) {
-		return nil, fmt.Errorf("reading secret %s: %w", key.Name, err)
-	}
-	entry := cachedSecret{found: err == nil, fetched: now()}
-	if entry.found {
-		entry.data = s.Data
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.secrets == nil {
-		b.secrets = map[types.NamespacedName]cachedSecret{}
-	}
-	b.secrets[key] = entry
-	return entry.data, nil
+	return shared(ctx, &b.reads, key.String(), func(ctx context.Context) (map[string][]byte, error) {
+		s := &corev1.Secret{}
+		err := b.Secrets.Get(ctx, key, s)
+		if err != nil && !apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("reading secret %s: %w", key.Name, err)
+		}
+		entry := cachedSecret{found: err == nil, fetched: now()}
+		if entry.found {
+			entry.data = s.Data
+		}
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.secrets == nil {
+			b.secrets = map[types.NamespacedName]cachedSecret{}
+		}
+		b.secrets[key] = entry
+		return entry.data, nil
+	})
 }
 
 // trimMeta keeps only the metadata the data plane uses.
