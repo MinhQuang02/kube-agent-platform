@@ -28,11 +28,15 @@ The server distributes a configuration bundle per agent over HTTPS:
   and service account, and serves the bundle of the agent named by the pod's
   `kap.dev/agent` label. Pods of managed workloads must run as the agent's
   service account.
-- The server watches platform resources through informers and re-evaluates
-  waiting requests on every change. Secrets are not watched or cached by
-  informers; their values are read on demand, kept in memory for a minute, and
-  waiting requests are re-evaluated at that interval to deliver rotated
-  credentials.
+- The server watches platform resources through informers and re-evaluates the
+  waiting requests that a change may affect: those of the changed agent, of the
+  agents that may call it, or of all agents in the namespace of a changed policy,
+  budget, provider, tool server or identity provider. Updates that change nothing
+  that sidecars enforce, such as those of most status fields, are ignored, because
+  the status of a fleet changes far more often than its configuration.
+- Secrets are not watched or cached by informers; their values are read on
+  demand, kept in memory for a minute, and all waiting requests are re-evaluated
+  at that interval to deliver rotated credentials.
 - The controller issues a certificate authority and the server's serving
   certificate into Secrets in the platform namespace and renews them before they
   expire. Sidecars verify the server with the certificate authority.

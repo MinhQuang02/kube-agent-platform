@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -22,32 +21,6 @@ import (
 
 // ConfigPath is the path of the configuration endpoint.
 const ConfigPath = "/v1/sidecar/config"
-
-// Notifier wakes up long-polling requests when configuration may have changed.
-type Notifier struct {
-	mu sync.Mutex
-	ch chan struct{}
-}
-
-// Changed returns a channel that is closed at the next change.
-func (n *Notifier) Changed() <-chan struct{} {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.ch == nil {
-		n.ch = make(chan struct{})
-	}
-	return n.ch
-}
-
-// Notify signals a change.
-func (n *Notifier) Notify() {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.ch != nil {
-		close(n.ch)
-	}
-	n.ch = make(chan struct{})
-}
 
 // Builder builds the bundle of an agent's pod that runs a revision.
 type Builder interface {
@@ -95,41 +68,52 @@ func (h *ConfigHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	features := strings.Split(r.URL.Query().Get("features"), ",")
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
+	topics := bundleTopics(caller.Namespace, agent, nil)
 
-	for {
-		changed := h.Notifier.Changed()
+	// respond answers the request, or returns false after a change.
+	respond := func() bool {
+		// Watching starts before the bundle is built, so that no change is missed.
+		changed, stop := h.Notifier.Watch(topics...)
+		defer stop()
 		bundle, err := h.Builder.Build(ctx, caller.Namespace, agent, caller.Revision)
-		if err == nil && !slices.Contains(features, config.FeatureApprovals) {
-			denyApprovals(bundle)
-		}
-		if err == nil && !slices.Contains(features, config.FeatureA2A) {
-			dropAgentRules(bundle)
-		}
-		if err == nil && !slices.Contains(features, config.FeatureUsers) {
-			dropUserTools(bundle)
-		}
 		switch {
 		case apierrors.IsNotFound(err):
 			http.Error(w, fmt.Sprintf("agent %s/%s does not exist", caller.Namespace, agent), http.StatusNotFound)
-			return
+			return true
 		case err != nil:
 			h.log().Error("building configuration failed", "namespace", caller.Namespace, "agent", agent, "error", err)
 			http.Error(w, "the configuration could not be built", http.StatusInternalServerError)
-			return
-		case bundle.Version != known:
+			return true
+		}
+		if needed := bundleTopics(caller.Namespace, agent, bundle); !slices.Equal(needed, topics) {
+			topics = needed
+			return false
+		}
+		if !slices.Contains(features, config.FeatureApprovals) {
+			denyApprovals(bundle)
+		}
+		if !slices.Contains(features, config.FeatureA2A) {
+			dropAgentRules(bundle)
+		}
+		if !slices.Contains(features, config.FeatureUsers) {
+			dropUserTools(bundle)
+		}
+		if bundle.Version != known {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
 			_ = json.NewEncoder(w).Encode(bundle)
-			return
+			return true
 		}
 		select {
 		case <-changed:
+			return false
 		case <-timer.C:
 			w.WriteHeader(http.StatusNotModified)
-			return
 		case <-ctx.Done():
-			return
 		}
+		return true
+	}
+	for !respond() {
 	}
 }
 

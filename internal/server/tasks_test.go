@@ -75,7 +75,7 @@ func TestTasksHandler(t *testing.T) {
 		if err := c.Status().Update(context.Background(), assigned); err != nil {
 			t.Error(err)
 		}
-		h.Notifier.Notify()
+		h.Notifier.Notify(tasksTopic("team-a"))
 	})
 	start := time.Now()
 	w, got := getTask(h, "agent", "?wait=5s")
