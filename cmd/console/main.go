@@ -24,6 +24,7 @@ import (
 
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
 	"github.com/MinhQuang02/kube-agent-platform/internal/console"
+	"github.com/MinhQuang02/kube-agent-platform/internal/memlimit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
 	"github.com/MinhQuang02/kube-agent-platform/web"
 )
@@ -73,6 +74,7 @@ func run() error {
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	slog.SetDefault(log)
+	memlimit.Set()
 
 	cfg, err := restConfig(kubeconfig)
 	if err != nil {

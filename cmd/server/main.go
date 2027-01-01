@@ -29,6 +29,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	"github.com/MinhQuang02/kube-agent-platform/internal/memlimit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/server"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 	"github.com/MinhQuang02/kube-agent-platform/internal/traces"
@@ -100,7 +101,7 @@ func main() {
 	}
 	ctrl.SetLogger(logr.FromSlogHandler(log.Handler()))
 	o.Logger = log
-	log.Info("starting server", "version", version.String())
+	log.Info("starting server", "version", version.String(), "memoryLimit", memlimit.Set())
 
 	metricsOpts := metricsserver.Options{BindAddress: metricsAddr, SecureServing: secureMetrics}
 	if secureMetrics {
