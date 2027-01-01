@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -253,6 +255,62 @@ func TestBudgetStatus(t *testing.T) {
 	}
 	if len(rec.events) != 3 {
 		t.Errorf("events after a second sync = %+v", rec.events)
+	}
+}
+
+// Alerts compare the metrics of budgets, so they must not resolve because the ledger
+// cannot be read.
+func TestBudgetMetrics(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(budgets()[1]).
+		WithStatusSubresource(&kapv1beta1.AgentBudget{}).Build()
+	ledger := &fakeLedger{usage: []store.BudgetUsage{{Subject: "triage", Tokens: 400}, {Subject: "billing", Tokens: 20}}}
+	bs := &BudgetStatus{Client: c, Ledger: ledger, Recorder: &fakeRecorder{}, now: func() time.Time { return leaseNow }}
+	reg := prometheus.NewRegistry()
+	bs.RegisterMetrics(reg)
+	ctx := context.Background()
+	check := func(when string, samples ...string) {
+		t.Helper()
+		want := ""
+		if len(samples) > 0 {
+			want = "# HELP kap_budget_usage Usage of a budget in the current period, in US dollars for the cost dimension and tokens for the tokens dimension.\n" +
+				"# TYPE kap_budget_usage gauge\n" + strings.Join(samples, "\n") + "\n"
+		}
+		if err := testutil.GatherAndCompare(reg, strings.NewReader(want), "kap_budget_usage"); err != nil {
+			t.Errorf("%s: %v", when, err)
+		}
+	}
+	const (
+		triage  = `kap_budget_usage{budget="per-agent",dimension="tokens",namespace="team-a",subject="triage"} 400`
+		billing = `kap_budget_usage{budget="per-agent",dimension="tokens",namespace="team-a",subject="billing"} 20`
+	)
+
+	if err := bs.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check("after the first sync", billing, triage)
+
+	ledger.err = errors.New("the database is unavailable")
+	if err := bs.Sync(ctx); err == nil {
+		t.Fatal("no error although the ledger cannot be read")
+	}
+	check("while the ledger cannot be read", billing, triage)
+
+	// In a new period, agents without usage have no metrics.
+	ledger.err, ledger.usage = nil, ledger.usage[1:]
+	if err := bs.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check("after usage was reset", billing)
+
+	if err := c.Delete(ctx, budgets()[1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := bs.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check("after the budget was deleted")
+	if n, err := testutil.GatherAndCount(reg, "kap_budget_limit"); err != nil || n != 0 {
+		t.Errorf("%d limits of deleted budgets, %v", n, err)
 	}
 }
 
