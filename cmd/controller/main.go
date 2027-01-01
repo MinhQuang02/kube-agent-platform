@@ -31,6 +31,7 @@ import (
 	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
 	"github.com/MinhQuang02/kube-agent-platform/internal/controller"
+	"github.com/MinhQuang02/kube-agent-platform/internal/memlimit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 	"github.com/MinhQuang02/kube-agent-platform/internal/redirect"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
@@ -108,7 +109,7 @@ func main() {
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&zapOpts)))
 	log := ctrl.Log.WithName("setup")
-	log.Info("starting controller manager", "version", version.String())
+	log.Info("starting controller manager", "version", version.String(), "memoryLimit", memlimit.Set())
 	if err := run(o); err != nil {
 		log.Error(err, "controller manager failed")
 		os.Exit(1)

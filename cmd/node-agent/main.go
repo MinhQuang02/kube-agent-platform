@@ -21,6 +21,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/MinhQuang02/kube-agent-platform/internal/memlimit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/nodeagent"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
 	"github.com/MinhQuang02/kube-agent-platform/internal/webhook"
@@ -78,7 +79,7 @@ func run() error {
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	slog.SetDefault(log)
-	log.Info("starting node agent", "version", version.String(), "exportFile", follower.Path)
+	log.Info("starting node agent", "version", version.String(), "memoryLimit", memlimit.Set(), "exportFile", follower.Path)
 
 	sender := &nodeagent.HTTPSender{URL: serverURL, TokenFile: tokenFile}
 	if serverCA != "" {

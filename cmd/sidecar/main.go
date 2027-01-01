@@ -16,6 +16,7 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/budget"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/proxy"
+	"github.com/MinhQuang02/kube-agent-platform/internal/memlimit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/sidecar"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
 )
@@ -72,6 +73,7 @@ func run() error {
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	slog.SetDefault(log)
+	memlimit.Set()
 
 	switch {
 	case bundleFile != "" && serverURL != "":
