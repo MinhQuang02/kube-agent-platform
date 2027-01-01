@@ -106,6 +106,8 @@ func TestRollout(t *testing.T) {
 		ProbeHandler:  corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/healthz", Port: intstr.FromInt32(8080)}},
 		PeriodSeconds: 2,
 	}
+	// Requests still arrive for a moment after a pod begins to terminate.
+	ctr.Lifecycle = &corev1.Lifecycle{PreStop: &corev1.LifecycleHandler{Sleep: &corev1.SleepAction{Seconds: 5}}}
 	agent := &kapv1alpha1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: ns},
 		Spec: kapv1alpha1.AgentSpec{
