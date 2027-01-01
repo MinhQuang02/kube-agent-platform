@@ -314,10 +314,10 @@ kubectl kap steps -n kap-examples --agent runbook-helper --kind ToolCall
 The guardrail denies the email, as for the other agents.
 
 Agents of kagent pass the run of a request on to tool servers, which `allowedHeaders`
-enables, but not to the model. While a pod handles several requests at a time, its model
-calls are therefore recorded as [runs of their own](../docs/reference/sidecar.md#run-attribution),
-and do not count toward the limits of the request's run. The budgets of the agent count them
-in any case.
+enables, but not to the model. The governing Agent therefore limits the
+[runs per pod](../docs/concepts.md#runs-per-pod) to one: requests that overlap wait for each
+other, and each run is recorded with its model calls and limited as a whole. Raise
+`spec.declarative.deployment.replicas` of the kagent agent to serve more requests at a time.
 
 ## Clean up
 
