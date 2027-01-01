@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 )
 
@@ -48,7 +48,7 @@ type Pricing struct {
 }
 
 // PricingFrom converts API pricing. Cached input defaults to the input price.
-func PricingFrom(p *kapv1alpha1.ModelPricing) (Pricing, error) {
+func PricingFrom(p *kapv1beta1.ModelPricing) (Pricing, error) {
 	if p == nil {
 		return Pricing{}, nil
 	}
@@ -84,7 +84,7 @@ const maxBufferedResponse = 16 << 20
 // extracts the token usage. Write never fails, so it can be used with
 // io.TeeReader or io.MultiWriter without affecting the relayed response.
 type UsageRecorder struct {
-	provider kapv1alpha1.ProviderType
+	provider kapv1beta1.ProviderType
 	stream   bool
 	usage    Usage
 	found    bool
@@ -94,7 +94,7 @@ type UsageRecorder struct {
 }
 
 // NewUsageRecorder returns a recorder for a response of the given provider.
-func NewUsageRecorder(provider kapv1alpha1.ProviderType, stream bool) *UsageRecorder {
+func NewUsageRecorder(provider kapv1beta1.ProviderType, stream bool) *UsageRecorder {
 	return &UsageRecorder{provider: provider, stream: stream}
 }
 
@@ -223,7 +223,7 @@ func responseUsage(e *envelope) *usageFields {
 }
 
 func (r *UsageRecorder) normalize(u *usageFields) Usage {
-	if r.provider == kapv1alpha1.ProviderTypeAnthropic {
+	if r.provider == kapv1beta1.ProviderTypeAnthropic {
 		// Anthropic input_tokens exclude cache reads and writes.
 		return Usage{
 			InputTokens:       u.InputTokens,

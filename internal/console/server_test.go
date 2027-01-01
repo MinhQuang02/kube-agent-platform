@@ -200,14 +200,14 @@ func TestSignInAndForward(t *testing.T) {
 		t.Errorf("session: %d %s", w.Code, w.Body)
 	}
 
-	w = tc.do(http.MethodGet, "/api/k8s/apis/kap.dev/v1alpha1/namespaces/team-a/agents?limit=10", "",
+	w = tc.do(http.MethodGet, "/api/k8s/apis/kap.dev/v1beta1/namespaces/team-a/agents?limit=10", "",
 		csrfHeader, "1", "Cookie", cookie, "Impersonate-User", "admin", "Impersonate-Group", "system:masters",
 		"X-Remote-User", "admin", "Authorization", "Bearer stolen")
 	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("forward: %d %s", w.Code, w.Body)
 	}
 	got := tc.api.last()
-	if got.URL.Path != "/apis/kap.dev/v1alpha1/namespaces/team-a/agents" || got.URL.RawQuery != "limit=10" {
+	if got.URL.Path != "/apis/kap.dev/v1beta1/namespaces/team-a/agents" || got.URL.RawQuery != "limit=10" {
 		t.Errorf("forwarded %s?%s", got.URL.Path, got.URL.RawQuery)
 	}
 	if got.Header.Get("Authorization") != "Bearer "+goodToken {
@@ -237,8 +237,8 @@ func TestForwardedRequests(t *testing.T) {
 		{"GET", "/api/v1/namespaces/team-a/pods/triage-abc", "", http.StatusOK},
 		{"GET", "/api/v1/events", "", http.StatusOK},
 		{"GET", "/apis/records.kap.dev/v1alpha1/namespaces/team-a/agents/triage/runs/run-1", "", http.StatusOK},
-		{"GET", "/apis/kap.dev/v1alpha1/agentpolicies", "", http.StatusOK},
-		{"PATCH", "/apis/kap.dev/v1alpha1/namespaces/team-a/agents/triage", "application/merge-patch+json", http.StatusOK},
+		{"GET", "/apis/kap.dev/v1beta1/agentpolicies", "", http.StatusOK},
+		{"PATCH", "/apis/kap.dev/v1beta1/namespaces/team-a/agents/triage", "application/merge-patch+json", http.StatusOK},
 		{"POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", "application/json", http.StatusOK},
 		{"PUT", "/apis/records.kap.dev/v1alpha1/namespaces/team-a/approvals/3f9c2a7b/approval", "application/json", http.StatusOK},
 		{"PUT", "/apis/records.kap.dev/v1alpha1/namespaces/team-a/approvals/3f9c2a7b", "application/json", http.StatusForbidden},
@@ -248,14 +248,14 @@ func TestForwardedRequests(t *testing.T) {
 		{"GET", "/api/v1/namespaces/team-a/pods/triage-abc/log", "", http.StatusForbidden},
 		{"POST", "/api/v1/namespaces/team-a/pods/triage-abc/exec", "application/json", http.StatusForbidden},
 		{"GET", "/api/v1/namespaces/team-a/configmaps", "", http.StatusForbidden},
-		{"PATCH", "/apis/kap.dev/v1alpha1/namespaces/team-a/agents/triage", "application/json-patch+json", http.StatusForbidden},
-		{"PATCH", "/apis/kap.dev/v1alpha1/namespaces/team-a/agentpolicies/p", "application/merge-patch+json", http.StatusForbidden},
-		{"DELETE", "/apis/kap.dev/v1alpha1/namespaces/team-a/agents/triage", "", http.StatusForbidden},
-		{"PUT", "/apis/kap.dev/v1alpha1/namespaces/team-a/agents/triage", "application/json", http.StatusForbidden},
+		{"PATCH", "/apis/kap.dev/v1beta1/namespaces/team-a/agents/triage", "application/json-patch+json", http.StatusForbidden},
+		{"PATCH", "/apis/kap.dev/v1beta1/namespaces/team-a/agentpolicies/p", "application/merge-patch+json", http.StatusForbidden},
+		{"DELETE", "/apis/kap.dev/v1beta1/namespaces/team-a/agents/triage", "", http.StatusForbidden},
+		{"PUT", "/apis/kap.dev/v1beta1/namespaces/team-a/agents/triage", "application/json", http.StatusForbidden},
 		{"POST", "/apis/authorization.k8s.io/v1/subjectaccessreviews", "application/json", http.StatusForbidden},
-		{"GET", "/apis/kap.dev/v1alpha1/namespaces/team-a/agents?watch=true", "", http.StatusForbidden},
+		{"GET", "/apis/kap.dev/v1beta1/namespaces/team-a/agents?watch=true", "", http.StatusForbidden},
 		// The path is cleaned by a redirect to a path that is not forwarded.
-		{"GET", "/apis/kap.dev/v1alpha1/../../api/v1/secrets", "", http.StatusTemporaryRedirect},
+		{"GET", "/apis/kap.dev/v1beta1/../../api/v1/secrets", "", http.StatusTemporaryRedirect},
 		{"GET", "/apis/api/v1/secrets", "", http.StatusForbidden},
 		{"GET", "/apis/apps/v1/deployments", "", http.StatusForbidden},
 	} {
@@ -275,7 +275,7 @@ func TestCrossSiteRequests(t *testing.T) {
 	if w := tc.do("GET", "/api/k8s/api/v1/namespaces", "", "Cookie", cookie); w.Code != http.StatusForbidden {
 		t.Errorf("without the console header: %d", w.Code)
 	}
-	if w := tc.do("PATCH", "/api/k8s/apis/kap.dev/v1alpha1/namespaces/team-a/agents/triage", `{}`, "Cookie", cookie,
+	if w := tc.do("PATCH", "/api/k8s/apis/kap.dev/v1beta1/namespaces/team-a/agents/triage", `{}`, "Cookie", cookie,
 		csrfHeader, "1", "Sec-Fetch-Site", "cross-site", "Content-Type", "application/merge-patch+json"); w.Code != http.StatusForbidden {
 		t.Errorf("cross-site request: %d", w.Code)
 	}

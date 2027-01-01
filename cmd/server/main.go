@@ -28,7 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/memlimit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/server"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
@@ -124,9 +124,9 @@ type databaseOptions struct {
 func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, db databaseOptions) error {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(kapv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(kapv1beta1.AddToScheme(scheme))
 
-	governedPods, err := labels.Parse(kapv1alpha1.LabelAgent)
+	governedPods, err := labels.Parse(kapv1beta1.LabelAgent)
 	if err != nil {
 		return err
 	}
@@ -137,8 +137,8 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		HealthProbeBindAddress: probeAddr,
 		Cache: cache.Options{
 			ByObject: map[client.Object]cache.ByObject{
-				&corev1.Pod{}:            {Label: governedPods},
-				&kapv1alpha1.AgentTask{}: {Transform: server.TrimTask},
+				&corev1.Pod{}:           {Label: governedPods},
+				&kapv1beta1.AgentTask{}: {Transform: server.TrimTask},
 			},
 		},
 		Client: client.Options{

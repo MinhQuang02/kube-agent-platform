@@ -13,7 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/controller"
 )
 
@@ -45,14 +45,14 @@ func (v *PodVerifier) AgentOf(ctx context.Context, c *Caller) (string, error) {
 	if pod.Spec.ServiceAccountName != c.ServiceAccount {
 		return "", fmt.Errorf("token of service account %s does not belong to pod %s", c.ServiceAccount, c.PodName)
 	}
-	name := pod.Labels[kapv1alpha1.LabelAgent]
+	name := pod.Labels[kapv1beta1.LabelAgent]
 	if name == "" {
 		return "", fmt.Errorf("pod %s is not governed by an agent", c.PodName)
 	}
 
 	// Pods of managed workloads run as the agent's service account, so a pod
 	// with another identity cannot act as the agent by copying its label.
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := v.Reader.Get(ctx, types.NamespacedName{Namespace: c.Namespace, Name: name}, agent); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return "", err
@@ -60,7 +60,7 @@ func (v *PodVerifier) AgentOf(ctx context.Context, c *Caller) (string, error) {
 	} else if agent.Spec.Workload.Template != nil && pod.Spec.ServiceAccountName != controller.ServiceAccountName(agent) {
 		return "", fmt.Errorf("pod %s does not run as the service account of agent %s", c.PodName, name)
 	}
-	c.Revision = pod.Labels[kapv1alpha1.LabelRevision]
+	c.Revision = pod.Labels[kapv1beta1.LabelRevision]
 	return name, nil
 }
 

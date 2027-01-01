@@ -13,7 +13,7 @@ import (
 
 	"k8s.io/utils/ptr"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -55,7 +55,7 @@ func fakePeer(t *testing.T) *upstream {
 
 func agentBundle(peerURL string) *config.Bundle {
 	b := testBundle("http://llm.invalid", "http://mcp.invalid")
-	b.Agent.Spec.Agents = []kapv1alpha1.AgentAccess{{Agent: "researcher", Namespace: "team-b"}, {Agent: "writer"}}
+	b.Agent.Spec.Agents = []kapv1beta1.AgentAccess{{Agent: "researcher", Namespace: "team-b"}, {Agent: "writer"}}
 	b.Peers = []config.PeerRef{{Namespace: "team-b", Name: "researcher", URL: peerURL + "/base"}}
 	return b
 }
@@ -81,7 +81,7 @@ func rpcError(t *testing.T, body string) string {
 func TestAgentCallForwarded(t *testing.T) {
 	peer := fakePeer(t)
 	b := agentBundle(peer.URL)
-	b.Agent.Spec.Observability = &kapv1alpha1.ObservabilitySpec{PayloadCapture: kapv1alpha1.PayloadCaptureFull}
+	b.Agent.Spec.Observability = &kapv1beta1.ObservabilitySpec{PayloadCapture: kapv1beta1.PayloadCaptureFull}
 	tokens := &fakeTokens{}
 	p, rec := newTestProxy(t, b, withTokens(tokens))
 
@@ -186,13 +186,13 @@ func TestAgentCallDenials(t *testing.T) {
 		{name: "not granted", path: "/a2a/admin", source: policy.SourceCapability, reason: `agent "admin" is not granted`},
 		{name: "not admitted", path: "/a2a/writer", source: policy.SourceCapability, reason: `agent "team-a/writer" does not exist`},
 		{name: "guardrail on the text", source: policy.SourcePolicy, reason: "no secrets", change: func(b *config.Bundle) {
-			b.Policies = append(b.Policies, denyPolicy(kapv1alpha1.PolicyRule{
-				Name: "no-secrets", Action: kapv1alpha1.RuleActionDeny, Message: "no secrets",
-				Match: kapv1alpha1.RuleMatch{Agents: []string{"team-b/*"}}, When: `request.agent.text.contains("find")`,
+			b.Policies = append(b.Policies, denyPolicy(kapv1beta1.PolicyRule{
+				Name: "no-secrets", Action: kapv1beta1.RuleActionDeny, Message: "no secrets",
+				Match: kapv1beta1.RuleMatch{Agents: []string{"team-b/*"}}, When: `request.agent.text.contains("find")`,
 			}))
 		}},
 		{name: "quarantined", source: policy.SourceAgentState, reason: "quarantined", change: func(b *config.Bundle) {
-			b.Agent.Spec.Quarantine = &kapv1alpha1.QuarantineSpec{}
+			b.Agent.Spec.Quarantine = &kapv1beta1.QuarantineSpec{}
 		}},
 		{name: "stopped run", source: policy.SourceLimit, reason: "was stopped", change: func(b *config.Bundle) {
 			b.StoppedRuns = map[string]string{"run-1": "operator"}
@@ -288,7 +288,7 @@ func TestAgentCallFailures(t *testing.T) {
 func TestAgentCallLimits(t *testing.T) {
 	peer := fakePeer(t)
 	b := agentBundle(peer.URL)
-	b.Agent.Spec.Limits = &kapv1alpha1.RunLimits{MaxDelegationDepth: ptr.To[int32](2), LoopDetection: &kapv1alpha1.LoopDetection{MaxIdenticalToolCalls: 2}}
+	b.Agent.Spec.Limits = &kapv1beta1.RunLimits{MaxDelegationDepth: ptr.To[int32](2), LoopDetection: &kapv1beta1.LoopDetection{MaxIdenticalToolCalls: 2}}
 	tokens := &fakeTokens{}
 	p, rec := newTestProxy(t, b, withTokens(tokens))
 	call := func(run, text string) string {

@@ -12,7 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 const maxNameLength = 63
@@ -34,19 +34,19 @@ func boundedNameTo(limit int, full string) string {
 
 // ServiceAccountName returns the name of the ServiceAccount the platform
 // creates for a managed agent.
-func ServiceAccountName(agent *kapv1alpha1.Agent) string {
+func ServiceAccountName(agent *kapv1beta1.Agent) string {
 	return boundedName("kap-agent-", agent.Name)
 }
 
 // QuarantinePolicyName returns the name of the NetworkPolicy that isolates a
 // quarantined agent.
-func QuarantinePolicyName(agent *kapv1alpha1.Agent) string {
+func QuarantinePolicyName(agent *kapv1beta1.Agent) string {
 	return boundedName("kap-quarantine-", agent.Name)
 }
 
 // effectiveServiceAccount returns the ServiceAccount used by managed pods and
 // whether the platform owns it.
-func effectiveServiceAccount(agent *kapv1alpha1.Agent) (name string, owned bool) {
+func effectiveServiceAccount(agent *kapv1beta1.Agent) (name string, owned bool) {
 	if t := agent.Spec.Workload.Template; t != nil && t.Spec.ServiceAccountName != "" {
 		return t.Spec.ServiceAccountName, false
 	}
@@ -55,26 +55,26 @@ func effectiveServiceAccount(agent *kapv1alpha1.Agent) (name string, owned bool)
 
 // EffectiveServiceAccountName returns the name of the ServiceAccount that the
 // pods of a managed agent run as.
-func EffectiveServiceAccountName(agent *kapv1alpha1.Agent) string {
+func EffectiveServiceAccountName(agent *kapv1beta1.Agent) string {
 	name, _ := effectiveServiceAccount(agent)
 	return name
 }
 
-func agentSelectorLabels(agent *kapv1alpha1.Agent) map[string]string {
-	return map[string]string{kapv1alpha1.LabelAgent: agent.Name}
+func agentSelectorLabels(agent *kapv1beta1.Agent) map[string]string {
+	return map[string]string{kapv1beta1.LabelAgent: agent.Name}
 }
 
-func objectLabels(agent *kapv1alpha1.Agent) map[string]string {
+func objectLabels(agent *kapv1beta1.Agent) map[string]string {
 	return map[string]string{
-		kapv1alpha1.LabelAgent:     agent.Name,
-		kapv1alpha1.LabelManagedBy: kapv1alpha1.ManagedByValue,
+		kapv1beta1.LabelAgent:     agent.Name,
+		kapv1beta1.LabelManagedBy: kapv1beta1.ManagedByValue,
 	}
 }
 
 // podTemplate derives the pod template of a managed agent from its spec. The
 // platform labels the pods so that they are governed by the agent, sets the
 // agent identity and applies the runtime settings.
-func podTemplate(agent *kapv1alpha1.Agent, extraLabels map[string]string) corev1.PodTemplateSpec {
+func podTemplate(agent *kapv1beta1.Agent, extraLabels map[string]string) corev1.PodTemplateSpec {
 	tpl := agent.Spec.Workload.Template.DeepCopy()
 	if tpl.Labels == nil {
 		tpl.Labels = map[string]string{}
@@ -90,7 +90,7 @@ func podTemplate(agent *kapv1alpha1.Agent, extraLabels map[string]string) corev1
 }
 
 // runPodTemplate is a pod template for pods that run to completion.
-func runPodTemplate(agent *kapv1alpha1.Agent, extraLabels map[string]string) corev1.PodTemplateSpec {
+func runPodTemplate(agent *kapv1beta1.Agent, extraLabels map[string]string) corev1.PodTemplateSpec {
 	tpl := podTemplate(agent, extraLabels)
 	if tpl.Spec.RestartPolicy == "" || tpl.Spec.RestartPolicy == corev1.RestartPolicyAlways {
 		tpl.Spec.RestartPolicy = corev1.RestartPolicyNever
@@ -98,14 +98,14 @@ func runPodTemplate(agent *kapv1alpha1.Agent, extraLabels map[string]string) cor
 	return tpl
 }
 
-func maxDurationSeconds(agent *kapv1alpha1.Agent) *int64 {
+func maxDurationSeconds(agent *kapv1beta1.Agent) *int64 {
 	if l := agent.Spec.Limits; l != nil && l.MaxDuration != nil && l.MaxDuration.Seconds() >= 1 {
 		return ptr.To(int64(l.MaxDuration.Seconds()))
 	}
 	return nil
 }
 
-func desiredServiceAccount(agent *kapv1alpha1.Agent) *corev1.ServiceAccount {
+func desiredServiceAccount(agent *kapv1beta1.Agent) *corev1.ServiceAccount {
 	return &corev1.ServiceAccount{
 		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "ServiceAccount"},
 		ObjectMeta: metav1.ObjectMeta{
@@ -116,7 +116,7 @@ func desiredServiceAccount(agent *kapv1alpha1.Agent) *corev1.ServiceAccount {
 	}
 }
 
-func desiredDeployment(agent *kapv1alpha1.Agent) *appsv1.Deployment {
+func desiredDeployment(agent *kapv1beta1.Agent) *appsv1.Deployment {
 	replicas := ptr.Deref(agent.Spec.Replicas, 1)
 	if agent.Spec.Suspend {
 		replicas = 0
@@ -136,7 +136,7 @@ func desiredDeployment(agent *kapv1alpha1.Agent) *appsv1.Deployment {
 	}
 }
 
-func desiredCronJob(agent *kapv1alpha1.Agent) *batchv1.CronJob {
+func desiredCronJob(agent *kapv1beta1.Agent) *batchv1.CronJob {
 	s := agent.Spec.Schedule
 	policy := s.ConcurrencyPolicy
 	if policy == "" {
@@ -167,14 +167,14 @@ func desiredCronJob(agent *kapv1alpha1.Agent) *batchv1.CronJob {
 	}
 }
 
-func desiredTaskJob(agent *kapv1alpha1.Agent, task *kapv1alpha1.AgentTask) *batchv1.Job {
-	taskLabels := map[string]string{kapv1alpha1.LabelAgentTask: task.Name}
+func desiredTaskJob(agent *kapv1beta1.Agent, task *kapv1beta1.AgentTask) *batchv1.Job {
+	taskLabels := map[string]string{kapv1beta1.LabelAgentTask: task.Name}
 	podLabels := maps.Clone(taskLabels)
 	if rev := task.Status.Revision; rev != "" {
-		podLabels[kapv1alpha1.LabelRevision] = rev
+		podLabels[kapv1beta1.LabelRevision] = rev
 	}
 	tpl := runPodTemplate(agent, podLabels)
-	inputEnv := corev1.EnvVar{Name: kapv1alpha1.EnvTaskInput, Value: task.Spec.Input}
+	inputEnv := corev1.EnvVar{Name: kapv1beta1.EnvTaskInput, Value: task.Spec.Input}
 	for i := range tpl.Spec.Containers {
 		tpl.Spec.Containers[i].Env = append(tpl.Spec.Containers[i].Env, inputEnv)
 	}
@@ -196,7 +196,7 @@ func desiredTaskJob(agent *kapv1alpha1.Agent, task *kapv1alpha1.AgentTask) *batc
 	}
 }
 
-func desiredQuarantinePolicy(agent *kapv1alpha1.Agent) *networkingv1.NetworkPolicy {
+func desiredQuarantinePolicy(agent *kapv1beta1.Agent) *networkingv1.NetworkPolicy {
 	return &networkingv1.NetworkPolicy{
 		TypeMeta: metav1.TypeMeta{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy"},
 		ObjectMeta: metav1.ObjectMeta{

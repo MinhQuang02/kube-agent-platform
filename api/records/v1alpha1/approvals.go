@@ -5,7 +5,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
@@ -65,7 +65,7 @@ type ApprovalRule struct {
 	Message string `json:"message,omitempty"`
 	// Reviewers restricts who may decide; a reviewer must match an entry of
 	// every rule that lists reviewers.
-	Reviewers []kapv1alpha1.Reviewer `json:"reviewers,omitempty"`
+	Reviewers []kapv1beta1.Reviewer `json:"reviewers,omitempty"`
 }
 
 // ApprovalStatus is the decision on a held tool call.

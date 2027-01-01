@@ -18,19 +18,19 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/match"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
 // Inputs are the objects that an agent's access graph is computed from.
 type Inputs struct {
-	Agent *kapv1alpha1.Agent
+	Agent *kapv1beta1.Agent
 	// Providers and ToolServers are the agent's namespace's, by name.
-	Providers   map[string]*kapv1alpha1.ModelProvider
-	ToolServers map[string]*kapv1alpha1.ToolServer
+	Providers   map[string]*kapv1beta1.ModelProvider
+	ToolServers map[string]*kapv1beta1.ToolServer
 	// Agents are the agents of all namespaces.
-	Agents map[client.ObjectKey]*kapv1alpha1.Agent
+	Agents map[client.ObjectKey]*kapv1beta1.Agent
 	// Pods are the agent's governed pods.
 	Pods []corev1.Pod
 	RBAC *RBAC
@@ -57,7 +57,7 @@ func Compute(in *Inputs) recordsv1alpha1.AgentAccess {
 	}
 
 	for _, m := range agent.Spec.Models {
-		endpoint, credentials := "", (*kapv1alpha1.SecretKeyReference)(nil)
+		endpoint, credentials := "", (*kapv1beta1.SecretKeyReference)(nil)
 		if p := in.Providers[m.Provider]; p != nil {
 			endpoint, credentials = providerEndpoint(p), p.Spec.CredentialsRef
 		}
@@ -71,7 +71,7 @@ func Compute(in *Inputs) recordsv1alpha1.AgentAccess {
 		}
 	}
 	for _, t := range agent.Spec.Tools {
-		endpoint, credentials := "", (*kapv1alpha1.SecretKeyReference)(nil)
+		endpoint, credentials := "", (*kapv1beta1.SecretKeyReference)(nil)
 		if s := in.ToolServers[t.Server]; s != nil {
 			endpoint, credentials = s.Spec.URL, s.Spec.CredentialsRef
 		}
@@ -106,14 +106,14 @@ func Compute(in *Inputs) recordsv1alpha1.AgentAccess {
 }
 
 // providerEndpoint returns the base URL of a model provider.
-func providerEndpoint(p *kapv1alpha1.ModelProvider) string {
+func providerEndpoint(p *kapv1beta1.ModelProvider) string {
 	switch {
 	case p.Spec.BaseURL != "":
 		return p.Spec.BaseURL
-	case p.Spec.Type == kapv1alpha1.ProviderTypeAnthropic:
-		return kapv1alpha1.DefaultAnthropicBaseURL
+	case p.Spec.Type == kapv1beta1.ProviderTypeAnthropic:
+		return kapv1beta1.DefaultAnthropicBaseURL
 	default:
-		return kapv1alpha1.DefaultOpenAIBaseURL
+		return kapv1beta1.DefaultOpenAIBaseURL
 	}
 }
 
@@ -229,7 +229,7 @@ func coversName(grant, target string) bool {
 	return gOwner == tOwner && match.Glob(pattern, name)
 }
 
-func findings(a *recordsv1alpha1.AgentAccess, agent *kapv1alpha1.Agent) []recordsv1alpha1.Finding {
+func findings(a *recordsv1alpha1.AgentAccess, agent *kapv1beta1.Agent) []recordsv1alpha1.Finding {
 	var out []recordsv1alpha1.Finding
 	for _, g := range []struct {
 		kind, what string

@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
@@ -31,8 +31,8 @@ type Limits struct {
 }
 
 // LimitsFrom converts the run limits of an Agent spec.
-func LimitsFrom(spec *kapv1alpha1.RunLimits) (Limits, error) {
-	l := Limits{MaxDelegationDepth: kapv1alpha1.DefaultMaxDelegationDepth}
+func LimitsFrom(spec *kapv1beta1.RunLimits) (Limits, error) {
+	l := Limits{MaxDelegationDepth: kapv1beta1.DefaultMaxDelegationDepth}
 	if spec == nil {
 		return l, nil
 	}

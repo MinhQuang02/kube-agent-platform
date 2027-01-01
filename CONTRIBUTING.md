@@ -60,7 +60,7 @@ backend; install their browser once with `npx playwright install chromium`.
 
 | Path | Contents |
 |---|---|
-| `api/v1alpha1` | Go types of the custom resources |
+| `api/v1beta1` | Go types of the custom resources |
 | `cmd/` | Entry points of the binaries |
 | `internal/controller` | Reconcilers of the custom resources |
 | `internal/policy` | Capability and guardrail authorization engine |
@@ -69,6 +69,7 @@ backend; install their browser once with `npx playwright install chromium`.
 | `web/` | Single-page application of the web console (React, TypeScript, Vite) |
 | `config/` | Kustomize manifests: CRDs, RBAC, controller deployment and samples |
 | `charts/kap` | Helm chart; `files/` holds copies of generated manifests that `make manifests` refreshes |
+| `hack/crdversions` | Generator that adds the deprecated API version to the CRDs |
 | `test/e2e` | End-to-end tests |
 | `docs/` | User and architecture documentation |
 
@@ -90,7 +91,9 @@ backend; install their browser once with `npx playwright install chromium`.
 - Every exported identifier has a doc comment.
 - Return errors with context (`fmt.Errorf("doing X: %w", err)`) instead of logging
   and continuing.
-- API changes follow the [Kubernetes API conventions](https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md).
+- API changes follow the [Kubernetes API conventions](https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md)
+  and are compatible with the last release, as [API versions](docs/reference/versions.md)
+  promises. `make verify-crds` compares the CustomResourceDefinitions.
 
 ### Commit messages and pull requests
 

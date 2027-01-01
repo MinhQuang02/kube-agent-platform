@@ -10,7 +10,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 )
 
@@ -19,23 +19,23 @@ import (
 func startRollout(t *testing.T, c client.Client) {
 	t.Helper()
 	ctx := context.Background()
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "triage"}, agent); err != nil {
 		t.Fatal(err)
 	}
-	agent.Spec.Rollout = &kapv1alpha1.RolloutSpec{Steps: []kapv1alpha1.RolloutStep{{Weight: 10}}}
-	stable := &kapv1alpha1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage-1"}, Spec: revision.Snapshot(&agent.Spec)}
+	agent.Spec.Rollout = &kapv1beta1.RolloutSpec{Steps: []kapv1beta1.RolloutStep{{Weight: 10}}}
+	stable := &kapv1beta1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage-1"}, Spec: revision.Snapshot(&agent.Spec)}
 	stable.Spec.Agent = "triage"
-	stable.Spec.Tools = []kapv1alpha1.ToolAccess{{Server: "tickets"}}
-	stable.Spec.Limits = &kapv1alpha1.RunLimits{MaxSteps: ptr.To[int32](5)}
+	stable.Spec.Tools = []kapv1beta1.ToolAccess{{Server: "tickets"}}
+	stable.Spec.Limits = &kapv1beta1.RunLimits{MaxSteps: ptr.To[int32](5)}
 	candidate := stable.DeepCopy()
 	candidate.Name = "triage-2"
-	candidate.Spec.Tools = []kapv1alpha1.ToolAccess{{Server: "tickets"}, {Server: "crm"}}
-	candidate.Spec.Limits = &kapv1alpha1.RunLimits{MaxSteps: ptr.To[int32](50)}
+	candidate.Spec.Tools = []kapv1beta1.ToolAccess{{Server: "tickets"}, {Server: "crm"}}
+	candidate.Spec.Limits = &kapv1beta1.RunLimits{MaxSteps: ptr.To[int32](50)}
 	agent.Spec.Tools, agent.Spec.Limits = candidate.Spec.Tools, candidate.Spec.Limits
 	agent.Status.StableRevision, agent.Status.CandidateRevision = "triage-1", "triage-2"
-	crm := &kapv1alpha1.ToolServer{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "crm"}, Spec: kapv1alpha1.ToolServerSpec{
-		URL: "http://crm:8080/mcp", IdentityToken: &kapv1alpha1.IdentityTokenSpec{}}}
+	crm := &kapv1beta1.ToolServer{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "crm"}, Spec: kapv1beta1.ToolServerSpec{
+		URL: "http://crm:8080/mcp", IdentityToken: &kapv1beta1.IdentityTokenSpec{}}}
 	for _, obj := range []client.Object{stable, candidate, crm} {
 		if err := client.IgnoreAlreadyExists(c.Create(ctx, obj)); err != nil {
 			t.Fatal(err)
@@ -54,7 +54,7 @@ func labelPod(t *testing.T, c client.Client, name, rev string) {
 	pod.SetGroupVersionKind(metav1.SchemeGroupVersion.WithKind("Pod"))
 	pod.APIVersion = "v1"
 	pod.Namespace, pod.Name = "team-a", name
-	patch := client.RawPatch("application/merge-patch+json", []byte(`{"metadata":{"labels":{"`+kapv1alpha1.LabelRevision+`":"`+rev+`"}}}`))
+	patch := client.RawPatch("application/merge-patch+json", []byte(`{"metadata":{"labels":{"`+kapv1beta1.LabelRevision+`":"`+rev+`"}}}`))
 	if err := c.Patch(ctx, pod, patch); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestBundleOfRevision(t *testing.T) {
 	}
 
 	// A missing revision must not widen or drop the configuration.
-	if err := c.Delete(ctx, &kapv1alpha1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage-1"}}); err != nil {
+	if err := c.Delete(ctx, &kapv1beta1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage-1"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.Builder.Build(ctx, "team-a", "triage", ""); err == nil {
@@ -112,7 +112,7 @@ func TestAccessOfRevisions(t *testing.T) {
 	_, c := newHandler(t)
 	startRollout(t, c)
 	ctx := context.Background()
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "triage"}, agent); err != nil {
 		t.Fatal(err)
 	}

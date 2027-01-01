@@ -16,7 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
@@ -87,7 +87,7 @@ func TestEventsHandlerRecordsTheRevisionOfThePod(t *testing.T) {
 	if err := c.Get(t.Context(), types.NamespacedName{Namespace: "team-a", Name: "triage-abc"}, pod); err != nil {
 		t.Fatal(err)
 	}
-	pod.Labels[kapv1alpha1.LabelRevision] = "triage-2"
+	pod.Labels[kapv1beta1.LabelRevision] = "triage-2"
 	if err := c.Update(t.Context(), pod); err != nil {
 		t.Fatal(err)
 	}

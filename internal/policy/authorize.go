@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/match"
 )
 
@@ -48,13 +48,13 @@ func Authorize(caps *Capabilities, policies []*CompiledPolicy, in Input) Decisio
 				continue
 			}
 			switch {
-			case r.Action == kapv1alpha1.RuleActionDeny:
+			case r.Action == kapv1beta1.RuleActionDeny:
 				d.deny(p.Key, r, denialReason(p.Key, r, m.Error))
-			case r.Action == kapv1alpha1.RuleActionRequireApproval && in.Request.Operation != kapv1alpha1.OperationToolCall:
+			case r.Action == kapv1beta1.RuleActionRequireApproval && in.Request.Operation != kapv1beta1.OperationToolCall:
 				// Only tool calls can be held; any other request that such a
 				// rule matches is denied rather than allowed.
 				d.deny(p.Key, r, fmt.Sprintf("policy %s rule %q requires approval, which applies to tool calls only", p.Key, r.Name))
-			case r.Action == kapv1alpha1.RuleActionRequireApproval:
+			case r.Action == kapv1beta1.RuleActionRequireApproval:
 				approval = append(approval, r)
 				approvalPolicies = append(approvalPolicies, p.Key)
 			}
@@ -107,7 +107,7 @@ func denialReason(policyKey string, r *CompiledRule, evalErr string) string {
 	return fmt.Sprintf("denied by policy %s rule %q", policyKey, r.Name)
 }
 
-func matchesTarget(m *kapv1alpha1.RuleMatch, req *Request) bool {
+func matchesTarget(m *kapv1beta1.RuleMatch, req *Request) bool {
 	if len(m.Operations) > 0 && !slices.Contains(m.Operations, req.Operation) {
 		return false
 	}
@@ -115,13 +115,13 @@ func matchesTarget(m *kapv1alpha1.RuleMatch, req *Request) bool {
 	matches := match.AnyGlob
 	var target string
 	switch req.Operation {
-	case kapv1alpha1.OperationModelCall:
+	case kapv1beta1.OperationModelCall:
 		patterns, target = m.Models, req.Provider+"/"+req.Model
-	case kapv1alpha1.OperationToolCall:
+	case kapv1beta1.OperationToolCall:
 		patterns, target = m.Tools, req.Server+"/"+req.Tool
-	case kapv1alpha1.OperationAgentCall:
+	case kapv1beta1.OperationAgentCall:
 		patterns, target = m.Agents, req.Peer.String()
-	case kapv1alpha1.OperationEgress:
+	case kapv1beta1.OperationEgress:
 		patterns, target, matches = m.Hosts, req.Host, match.AnyHost
 	default:
 		return false

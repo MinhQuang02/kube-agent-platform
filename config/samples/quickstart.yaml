@@ -1,6 +1,6 @@
 # A minimal, runnable Task agent. The container prints the task input that the
 # platform passes in the KAP_TASK_INPUT environment variable.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: hello
@@ -25,7 +25,7 @@ spec:
   limits:
     maxDuration: 1m
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentTask
 metadata:
   name: hello-world

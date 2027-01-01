@@ -1,6 +1,6 @@
 # Attaches governance to pods that are deployed by other tooling, such as a
 # Helm chart, without changing how they are deployed.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: research-agent

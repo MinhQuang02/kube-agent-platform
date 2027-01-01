@@ -18,7 +18,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // probeScript tries the paths around the sidecar: DNS through the pod's own
@@ -78,19 +78,19 @@ func TestEgressLockdown(t *testing.T) {
 
 	// The governed pod runs the same probes. Its container keeps the
 	// runtime's default capabilities, which include NET_RAW.
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "prober", Namespace: ns},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode:   kapv1alpha1.AgentModeTask,
-			Egress: &kapv1alpha1.EgressSpec{AllowedHosts: []string{grantedIP}},
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+		Spec: kapv1beta1.AgentSpec{
+			Mode:   kapv1beta1.AgentModeTask,
+			Egress: &kapv1beta1.EgressSpec{AllowedHosts: []string{grantedIP}},
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{Containers: []corev1.Container{probeContainer(env)}},
 			}},
 		},
 	}
-	task := &kapv1alpha1.AgentTask{
+	task := &kapv1beta1.AgentTask{
 		ObjectMeta: metav1.ObjectMeta{Name: "probe", Namespace: ns},
-		Spec:       kapv1alpha1.AgentTaskSpec{Agent: agent.Name},
+		Spec:       kapv1beta1.AgentTaskSpec{Agent: agent.Name},
 	}
 	for _, obj := range []client.Object{agent, task} {
 		if err := c.Create(ctx, obj); err != nil {
@@ -100,7 +100,7 @@ func TestEgressLockdown(t *testing.T) {
 	var logs string
 	eventually(t, "the governed probes to finish", func(ctx context.Context) error {
 		pods := &corev1.PodList{}
-		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1alpha1.LabelAgentTask: task.Name}); err != nil {
+		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1beta1.LabelAgentTask: task.Name}); err != nil {
 			return err
 		}
 		if len(pods.Items) == 0 {
@@ -162,11 +162,11 @@ func TestSidecarUserSpoofing(t *testing.T) {
 	ctx := context.Background()
 	sinkIP, _, sinkPod := deploySink(t, ns)
 
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "spoofer", Namespace: ns},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode: kapv1alpha1.AgentModeService,
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+		Spec: kapv1beta1.AgentSpec{
+			Mode: kapv1beta1.AgentModeService,
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{Containers: []corev1.Container{{
 					Name:    "agent",
 					Image:   busyboxImage,
@@ -196,7 +196,7 @@ func TestSidecarUserSpoofing(t *testing.T) {
 	})
 
 	eventually(t, "the agent to be quarantined", func(ctx context.Context) error {
-		current := &kapv1alpha1.Agent{}
+		current := &kapv1beta1.Agent{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(agent), current); err != nil {
 			return err
 		}

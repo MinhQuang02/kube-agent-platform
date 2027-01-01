@@ -10,7 +10,7 @@ import (
 
 	"k8s.io/utils/ptr"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
@@ -176,9 +176,9 @@ func TestModelCallDenials(t *testing.T) {
 		{
 			name: "guardrail",
 			mutate: func(b *config.Bundle) {
-				b.Policies = append(b.Policies, denyPolicy(kapv1alpha1.PolicyRule{
-					Name: "no-mini", Action: kapv1alpha1.RuleActionDeny,
-					Match:   kapv1alpha1.RuleMatch{Models: []string{"openai/gpt-5-mini"}},
+				b.Policies = append(b.Policies, denyPolicy(kapv1beta1.PolicyRule{
+					Name: "no-mini", Action: kapv1beta1.RuleActionDeny,
+					Match:   kapv1beta1.RuleMatch{Models: []string{"openai/gpt-5-mini"}},
 					Message: "mini models are not allowed in production",
 				}))
 			},
@@ -188,7 +188,7 @@ func TestModelCallDenials(t *testing.T) {
 		{
 			name: "quarantined agent",
 			mutate: func(b *config.Bundle) {
-				b.Agent.Spec.Quarantine = &kapv1alpha1.QuarantineSpec{Reason: "incident"}
+				b.Agent.Spec.Quarantine = &kapv1beta1.QuarantineSpec{Reason: "incident"}
 			},
 			target: "/llm/openai/chat/completions", body: chatBody,
 			status: http.StatusForbidden, code: "kap_denied", source: policy.SourceAgentState, reasonPart: "quarantined",
@@ -244,7 +244,7 @@ func TestModelCallDenials(t *testing.T) {
 func TestModelCallRunLimits(t *testing.T) {
 	llm := fakeLLM(t)
 	b := testBundle(llm.URL, "http://mcp.invalid")
-	b.Agent.Spec.Limits = &kapv1alpha1.RunLimits{MaxSteps: ptr.To[int32](2)}
+	b.Agent.Spec.Limits = &kapv1beta1.RunLimits{MaxSteps: ptr.To[int32](2)}
 	p, rec := newTestProxy(t, b)
 
 	for i := range 2 {
@@ -309,7 +309,7 @@ func TestModelCallUpstreamUnreachable(t *testing.T) {
 func TestModelCallFullCapture(t *testing.T) {
 	llm := fakeLLM(t)
 	b := testBundle(llm.URL, "http://mcp.invalid")
-	b.Agent.Spec.Observability = &kapv1alpha1.ObservabilitySpec{PayloadCapture: kapv1alpha1.PayloadCaptureFull}
+	b.Agent.Spec.Observability = &kapv1beta1.ObservabilitySpec{PayloadCapture: kapv1beta1.PayloadCaptureFull}
 	p, rec := newTestProxy(t, b)
 
 	serve(p.Handler(), http.MethodPost, "/llm/openai/chat/completions", chatBody, agentHeaders("run-c"))

@@ -21,10 +21,11 @@ of workload.
   <img src="docs/assets/console-light.png" alt="The fleet page of the web console: agents with their state, runs, denied requests and cost">
 </picture>
 
-> [!WARNING]
-> The project is in early development. The `kap.dev/v1alpha1` API may change
-> without notice, and several capabilities described below are still being built.
-> See the [roadmap](docs/roadmap.md) for the current status.
+> [!NOTE]
+> The `kap.dev/v1beta1` API only changes in compatible ways; see
+> [API versions](docs/reference/versions.md). The platform itself has not reached
+> version 1.0: read the release notes before an upgrade. The
+> [roadmap](docs/roadmap.md) shows what is done and what is planned.
 
 ## Why
 
@@ -128,7 +129,7 @@ local kind cluster.
 ## Example
 
 ```yaml
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: ticket-triage
@@ -157,7 +158,7 @@ spec:
     loopDetection:
       maxIdenticalToolCalls: 3
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentPolicy
 metadata:
   name: ticket-guardrails
@@ -180,6 +181,7 @@ spec:
 - [Threat model](docs/security/threat-model.md)
 - [Operations runbook](docs/operations/runbook.md)
 - [Performance](docs/performance.md)
+- [API versions](docs/reference/versions.md)
 - [Policy reference](docs/reference/policy.md)
 - [Web console reference](docs/reference/console.md)
 - [Architecture decision records](docs/adr/README.md)

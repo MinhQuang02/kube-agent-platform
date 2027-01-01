@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/webhook"
 )
@@ -165,7 +165,7 @@ func (h *RuntimeEventsHandler) nodeOf(ctx context.Context, c *Caller) (string, e
 // podEntry is a governed pod resolved for a batch.
 type podEntry struct {
 	pod   *corev1.Pod
-	agent *kapv1alpha1.Agent
+	agent *kapv1beta1.Agent
 	fresh bool
 	err   string
 }
@@ -238,7 +238,7 @@ func (h *RuntimeEventsHandler) resolveFresh(ctx context.Context, key types.Names
 
 func (h *RuntimeEventsHandler) entry(ctx context.Context, pod *corev1.Pod, node string, fresh bool) (*podEntry, error) {
 	e := &podEntry{pod: pod, fresh: fresh}
-	name := pod.Labels[kapv1alpha1.LabelAgent]
+	name := pod.Labels[kapv1beta1.LabelAgent]
 	switch {
 	case name == "":
 		e.err = rejectPod
@@ -247,7 +247,7 @@ func (h *RuntimeEventsHandler) entry(ctx context.Context, pod *corev1.Pod, node 
 		e.err = rejectNode
 		return e, nil
 	}
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	err := h.Reader.Get(ctx, types.NamespacedName{Namespace: pod.Namespace, Name: name}, agent)
 	switch {
 	case apierrors.IsNotFound(err):
@@ -297,7 +297,7 @@ func runtimeStep(ev *event.RuntimeEvent, e *podEntry) event.Step {
 		Agent:     agent.Name,
 		Mode:      agent.Spec.Mode,
 		Pod:       e.pod.Name,
-		Revision:  e.pod.Labels[kapv1alpha1.LabelRevision],
+		Revision:  e.pod.Labels[kapv1beta1.LabelRevision],
 		Decision:  event.Decision{Allowed: true},
 		Path:      ev.Path,
 		Operation: ev.Operation,
@@ -305,11 +305,11 @@ func runtimeStep(ev *event.RuntimeEvent, e *podEntry) event.Step {
 	// A pod of a task or scheduled agent runs exactly one run, whose ID is
 	// the pod's UID. Pods of service agents serve many runs at once, so their
 	// runtime events are attributed to the pod only.
-	if agent.Spec.Mode == kapv1alpha1.AgentModeTask || agent.Spec.Mode == kapv1alpha1.AgentModeScheduled {
+	if agent.Spec.Mode == kapv1beta1.AgentModeTask || agent.Spec.Mode == kapv1beta1.AgentModeScheduled {
 		st.RunID = string(e.pod.UID)
 	}
 	proc := ev.Process
-	if agent.Spec.Observability == nil || agent.Spec.Observability.PayloadCapture != kapv1alpha1.PayloadCaptureFull {
+	if agent.Spec.Observability == nil || agent.Spec.Observability.PayloadCapture != kapv1beta1.PayloadCaptureFull {
 		proc.Arguments = ""
 	}
 	st.Process = &proc

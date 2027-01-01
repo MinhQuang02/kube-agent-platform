@@ -27,7 +27,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
 	"go.opentelemetry.io/otel/trace"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
@@ -214,7 +214,7 @@ func (c *converter) runSpan(st *event.Step, tc event.TraceContext, hasParent boo
 		Resource:             c.resource(st.Namespace, st.Agent),
 		InstrumentationScope: c.scope,
 	}
-	if st.Mode == kapv1alpha1.AgentModeService {
+	if st.Mode == kapv1beta1.AgentModeService {
 		stub.SpanKind = trace.SpanKindServer
 	}
 	if hasParent {

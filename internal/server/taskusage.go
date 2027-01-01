@@ -10,7 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 )
@@ -35,7 +35,7 @@ type TaskUsage struct {
 func (u *TaskUsage) Record(ctx context.Context, steps []event.Step) error {
 	for i := range steps {
 		s := &steps[i]
-		if s.Kind != event.KindRunEnded || s.RunUsage == nil || s.Mode != kapv1alpha1.AgentModeTask || s.Pod == "" {
+		if s.Kind != event.KindRunEnded || s.RunUsage == nil || s.Mode != kapv1beta1.AgentModeTask || s.Pod == "" {
 			continue
 		}
 		if err := u.report(ctx, s); err != nil {
@@ -63,7 +63,7 @@ func (u *TaskUsage) report(ctx context.Context, s *event.Step) error {
 	if s.RunID != string(pod.UID) {
 		return nil
 	}
-	name := pod.Labels[kapv1alpha1.LabelAgentTask]
+	name := pod.Labels[kapv1beta1.LabelAgentTask]
 	if name == "" {
 		executed, err := taskOfPod(ctx, u.Pods, s.Namespace, string(pod.UID))
 		if err != nil || executed == nil {
@@ -71,16 +71,16 @@ func (u *TaskUsage) report(ctx context.Context, s *event.Step) error {
 		}
 		name = executed.Name
 	}
-	usage := kapv1alpha1.RunUsage{
+	usage := kapv1beta1.RunUsage{
 		Steps:  int32(min(s.RunUsage.Steps, int64(^uint32(0)>>1))),
 		Tokens: s.RunUsage.Tokens,
-		Cost:   kapv1alpha1.Money(money.Micros(s.RunUsage.CostMicros).String()),
+		Cost:   kapv1beta1.Money(money.Micros(s.RunUsage.CostMicros).String()),
 	}
 	patch, err := json.Marshal(map[string]any{"status": map[string]any{"usage": usage}})
 	if err != nil {
 		return err
 	}
-	task := &kapv1alpha1.AgentTask{}
+	task := &kapv1beta1.AgentTask{}
 	task.Namespace, task.Name = s.Namespace, name
 	err = u.Tasks.Status().Patch(ctx, task, client.RawPatch(types.MergePatchType, patch), client.FieldOwner(FieldManager))
 	if apierrors.IsNotFound(err) {

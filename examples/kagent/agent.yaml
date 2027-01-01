@@ -1,5 +1,5 @@
 # Governs the pods that kagent deploys for the agent "runbook-helper".
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: runbook-helper

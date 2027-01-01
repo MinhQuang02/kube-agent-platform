@@ -11,7 +11,7 @@ import (
 
 	"k8s.io/utils/ptr"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -19,10 +19,10 @@ import (
 
 func TestAuthorizeEgress(t *testing.T) {
 	b := testBundle("http://llm.invalid", "http://mcp.invalid")
-	b.Agent.Spec.Egress = &kapv1alpha1.EgressSpec{AllowedHosts: []string{"pypi.org", "*.example.com"}}
-	b.Policies = append(b.Policies, denyPolicy(kapv1alpha1.PolicyRule{
-		Name: "no-plain-http", Action: kapv1alpha1.RuleActionDeny,
-		Match: kapv1alpha1.RuleMatch{Operations: []kapv1alpha1.Operation{kapv1alpha1.OperationEgress}},
+	b.Agent.Spec.Egress = &kapv1beta1.EgressSpec{AllowedHosts: []string{"pypi.org", "*.example.com"}}
+	b.Policies = append(b.Policies, denyPolicy(kapv1beta1.PolicyRule{
+		Name: "no-plain-http", Action: kapv1beta1.RuleActionDeny,
+		Match: kapv1beta1.RuleMatch{Operations: []kapv1beta1.Operation{kapv1beta1.OperationEgress}},
 		When:  `request.egress.port == 80`,
 	}))
 	p, rec := newTestProxy(t, b)
@@ -57,7 +57,7 @@ func TestAuthorizeEgress(t *testing.T) {
 
 func TestLockdown(t *testing.T) {
 	b := testBundle("http://llm.invalid", "http://mcp.invalid")
-	b.Agent.Spec.Egress = &kapv1alpha1.EgressSpec{AllowedHosts: []string{"pypi.org"}}
+	b.Agent.Spec.Egress = &kapv1beta1.EgressSpec{AllowedHosts: []string{"pypi.org"}}
 	p, _ := newTestProxy(t, b)
 	if d := p.AuthorizeEgress(nil, "pypi.org", 443); !d.Allowed {
 		t.Fatalf("decision before the lockdown = %+v", d)
@@ -75,8 +75,8 @@ func TestLockdown(t *testing.T) {
 
 func TestAuthorizeEgressRunState(t *testing.T) {
 	b := testBundle("http://llm.invalid", "http://mcp.invalid")
-	b.Agent.Spec.Mode = kapv1alpha1.AgentModeTask
-	b.Agent.Spec.Egress = &kapv1alpha1.EgressSpec{AllowedHosts: []string{"pypi.org"}}
+	b.Agent.Spec.Mode = kapv1beta1.AgentModeTask
+	b.Agent.Spec.Egress = &kapv1beta1.EgressSpec{AllowedHosts: []string{"pypi.org"}}
 	b.StoppedRuns = map[string]string{"pod-uid": "operator request"}
 	p, rec := newTestProxy(t, b)
 
@@ -88,7 +88,7 @@ func TestAuthorizeEgressRunState(t *testing.T) {
 		t.Errorf("step run = %q", s.RunID)
 	}
 
-	b.Agent.Spec.Quarantine = &kapv1alpha1.QuarantineSpec{}
+	b.Agent.Spec.Quarantine = &kapv1beta1.QuarantineSpec{}
 	p.Update(buildSnapshot(t, b))
 	if d := p.AuthorizeEgress(nil, "pypi.org", 443); d.Source != policy.SourceAgentState {
 		t.Errorf("quarantined decision = %+v", d)
@@ -217,8 +217,8 @@ func TestLongRunIDsAreShortened(t *testing.T) {
 func TestTaskLimitsCoverThePod(t *testing.T) {
 	llm := fakeLLM(t)
 	b := testBundle(llm.URL, "http://mcp.invalid")
-	b.Agent.Spec.Mode = kapv1alpha1.AgentModeTask
-	b.Agent.Spec.Limits = &kapv1alpha1.RunLimits{MaxSteps: ptr.To[int32](2)}
+	b.Agent.Spec.Mode = kapv1beta1.AgentModeTask
+	b.Agent.Spec.Limits = &kapv1beta1.RunLimits{MaxSteps: ptr.To[int32](2)}
 	p, rec := newTestProxy(t, b)
 	call := func(runID string) int {
 		h := http.Header{"Content-Type": {"application/json"}}
@@ -258,7 +258,7 @@ func TestTaskLimitsCoverThePod(t *testing.T) {
 
 func TestRunsWithOnlyDeniedRequestsEnd(t *testing.T) {
 	b := testBundle("http://llm.invalid", "http://mcp.invalid")
-	b.Agent.Spec.Mode = kapv1alpha1.AgentModeTask
+	b.Agent.Spec.Mode = kapv1beta1.AgentModeTask
 	p, rec := newTestProxy(t, b)
 
 	// The task's only request is an egress connection that is not granted.
@@ -315,7 +315,7 @@ func TestInboundTraceContext(t *testing.T) {
 
 func TestInboundTaskAgentRelaysOnly(t *testing.T) {
 	b := testBundle("http://llm.invalid", "http://mcp.invalid")
-	b.Agent.Spec.Mode = kapv1alpha1.AgentModeTask
+	b.Agent.Spec.Mode = kapv1beta1.AgentModeTask
 	p, _ := newTestProxy(t, b)
 	var got http.Header
 	agent := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.Header.Clone() }))
@@ -349,7 +349,7 @@ func TestClientsCannotAlterPlatformHeaders(t *testing.T) {
 	var seen http.Header
 	agent := inboundAgent(t, &p, func(_ http.ResponseWriter, r *http.Request) { seen = r.Header.Clone() })
 	b := userBundle("http://mcp.invalid")
-	b.Agent.Spec.A2A = &kapv1alpha1.A2ASpec{Callers: []kapv1alpha1.A2ACaller{{Namespace: "team-b"}}}
+	b.Agent.Spec.A2A = &kapv1beta1.A2ASpec{Callers: []kapv1beta1.A2ACaller{{Namespace: "team-b"}}}
 	planner := &identity.AgentClaims{Namespace: "team-b", Agent: "planner", Run: "parent", Delegation: &identity.Delegation{Depth: 1}}
 	p, _ = newTestProxy(t, b, withUsers(&fakeUsers{}), withCallers(fakeCallers{"planner-token": planner}))
 

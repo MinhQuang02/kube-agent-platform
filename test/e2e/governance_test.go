@@ -20,7 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
@@ -105,18 +105,18 @@ func governedMocks(t *testing.T, ns string, env ...corev1.EnvVar) {
 			ObjectMeta: metav1.ObjectMeta{Name: "mock-llm", Namespace: ns},
 			StringData: map[string]string{"api-key": providerKey},
 		},
-		&kapv1alpha1.ModelProvider{
+		&kapv1beta1.ModelProvider{
 			ObjectMeta: metav1.ObjectMeta{Name: "mock", Namespace: ns},
-			Spec: kapv1alpha1.ModelProviderSpec{
-				Type:           kapv1alpha1.ProviderTypeOpenAI,
+			Spec: kapv1beta1.ModelProviderSpec{
+				Type:           kapv1beta1.ProviderTypeOpenAI,
 				BaseURL:        baseURL,
-				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
-				Models:         []kapv1alpha1.ModelDefinition{{Name: "mock-1"}, {Name: "mock-2"}},
+				CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
+				Models:         []kapv1beta1.ModelDefinition{{Name: "mock-1"}, {Name: "mock-2"}},
 			},
 		},
-		&kapv1alpha1.ToolServer{
+		&kapv1beta1.ToolServer{
 			ObjectMeta: metav1.ObjectMeta{Name: "mock-tools", Namespace: ns},
-			Spec:       kapv1alpha1.ToolServerSpec{URL: fmt.Sprintf("http://mockllm.%s.svc:8080/mcp", ns)},
+			Spec:       kapv1beta1.ToolServerSpec{URL: fmt.Sprintf("http://mockllm.%s.svc:8080/mcp", ns)},
 		},
 	} {
 		if err := c.Create(context.Background(), obj); err != nil {
@@ -127,19 +127,19 @@ func governedMocks(t *testing.T, ns string, env ...corev1.EnvVar) {
 
 // runTask creates a task agent that runs a script with the call functions,
 // runs it once and returns the task's pod and the script's results.
-func runTask(t *testing.T, ns string, agent *kapv1alpha1.Agent, script string) (*corev1.Pod, map[string]callResult, string) {
+func runTask(t *testing.T, ns string, agent *kapv1beta1.Agent, script string) (*corev1.Pod, map[string]callResult, string) {
 	t.Helper()
 	agent.Namespace = ns
-	agent.Spec.Mode = kapv1alpha1.AgentModeTask
-	agent.Spec.Workload = kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+	agent.Spec.Mode = kapv1beta1.AgentModeTask
+	agent.Spec.Workload = kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 		Spec: corev1.PodSpec{Containers: []corev1.Container{container(curlImage, "sh", "-c", callFunctions+script+"\necho DONE\n")}},
 	}}
 	if err := c.Create(context.Background(), agent); err != nil {
 		t.Fatal(err)
 	}
-	task := &kapv1alpha1.AgentTask{
+	task := &kapv1beta1.AgentTask{
 		ObjectMeta: metav1.ObjectMeta{Name: agent.Name, Namespace: ns},
-		Spec:       kapv1alpha1.AgentTaskSpec{Agent: agent.Name},
+		Spec:       kapv1beta1.AgentTaskSpec{Agent: agent.Name},
 	}
 	if err := c.Create(context.Background(), task); err != nil {
 		t.Fatal(err)
@@ -201,25 +201,25 @@ func TestGuardrails(t *testing.T) {
 	ns := namespace(t)
 	governedMocks(t, ns)
 	ctx := context.Background()
-	policies := []*kapv1alpha1.AgentPolicy{{
+	policies := []*kapv1beta1.AgentPolicy{{
 		ObjectMeta: metav1.ObjectMeta{Name: "issues", Namespace: ns},
-		Spec: kapv1alpha1.AgentPolicySpec{
+		Spec: kapv1beta1.AgentPolicySpec{
 			AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"guardrails": "on"}},
-			Rules: []kapv1alpha1.PolicyRule{{
-				Name: "ops-only", Action: kapv1alpha1.RuleActionDeny,
-				Match:   kapv1alpha1.RuleMatch{Tools: []string{"mock-tools/create_issue"}},
+			Rules: []kapv1beta1.PolicyRule{{
+				Name: "ops-only", Action: kapv1beta1.RuleActionDeny,
+				Match:   kapv1beta1.RuleMatch{Tools: []string{"mock-tools/create_issue"}},
 				When:    `request.tool.arguments.project != "OPS"`,
 				Message: "Issues may only be created in the OPS project.",
 			}},
 		},
 	}, {
 		ObjectMeta: metav1.ObjectMeta{Name: "shadow", Namespace: ns},
-		Spec: kapv1alpha1.AgentPolicySpec{
+		Spec: kapv1beta1.AgentPolicySpec{
 			AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"guardrails": "on"}},
-			Mode:          kapv1alpha1.PolicyModeDryRun,
-			Rules: []kapv1alpha1.PolicyRule{{
-				Name: "no-secrets", Action: kapv1alpha1.RuleActionDeny,
-				Match: kapv1alpha1.RuleMatch{Tools: []string{"mock-tools/echo"}},
+			Mode:          kapv1beta1.PolicyModeDryRun,
+			Rules: []kapv1beta1.PolicyRule{{
+				Name: "no-secrets", Action: kapv1beta1.RuleActionDeny,
+				Match: kapv1beta1.RuleMatch{Tools: []string{"mock-tools/echo"}},
 				When:  `has(request.tool.arguments.secret)`,
 			}},
 		},
@@ -230,11 +230,11 @@ func TestGuardrails(t *testing.T) {
 		}
 	}
 
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "guarded", Labels: map[string]string{"guardrails": "on"}},
-		Spec: kapv1alpha1.AgentSpec{
-			Models: []kapv1alpha1.ModelAccess{{Provider: "mock", Allow: []string{"mock-1"}}},
-			Tools:  []kapv1alpha1.ToolAccess{{Server: "mock-tools", Allow: []string{"echo", "create_issue", "whoami"}}},
+		Spec: kapv1beta1.AgentSpec{
+			Models: []kapv1beta1.ModelAccess{{Provider: "mock", Allow: []string{"mock-1"}}},
+			Tools:  []kapv1beta1.ToolAccess{{Server: "mock-tools", Allow: []string{"echo", "create_issue", "whoami"}}},
 		},
 	}
 	_, results, logs := runTask(t, ns, agent, `
@@ -310,13 +310,13 @@ tool unstorable guard 'x\u0000' '{"y":"\u0000"}'
 func TestRunLimits(t *testing.T) {
 	ns := namespace(t)
 	governedMocks(t, ns)
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "limited"},
-		Spec: kapv1alpha1.AgentSpec{
-			Tools: []kapv1alpha1.ToolAccess{{Server: "mock-tools"}},
-			Limits: &kapv1alpha1.RunLimits{
+		Spec: kapv1beta1.AgentSpec{
+			Tools: []kapv1beta1.ToolAccess{{Server: "mock-tools"}},
+			Limits: &kapv1beta1.RunLimits{
 				MaxToolCalls:  ptr.To[int32](4),
-				LoopDetection: &kapv1alpha1.LoopDetection{MaxIdenticalToolCalls: 2},
+				LoopDetection: &kapv1beta1.LoopDetection{MaxIdenticalToolCalls: 2},
 			},
 		},
 	}
@@ -351,12 +351,12 @@ func TestStopRun(t *testing.T) {
 	ns := namespace(t)
 	governedMocks(t, ns)
 	ctx := context.Background()
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "stoppable", Namespace: ns},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode:  kapv1alpha1.AgentModeTask,
-			Tools: []kapv1alpha1.ToolAccess{{Server: "mock-tools"}},
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+		Spec: kapv1beta1.AgentSpec{
+			Mode:  kapv1beta1.AgentModeTask,
+			Tools: []kapv1beta1.ToolAccess{{Server: "mock-tools"}},
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{Containers: []corev1.Container{container(curlImage, "sh", "-c", callFunctions+`
 i=0
 while [ $i -lt 40 ]; do
@@ -370,9 +370,9 @@ echo DONE
 			}},
 		},
 	}
-	task := &kapv1alpha1.AgentTask{
+	task := &kapv1beta1.AgentTask{
 		ObjectMeta: metav1.ObjectMeta{Name: "stoppable", Namespace: ns},
-		Spec:       kapv1alpha1.AgentTaskSpec{Agent: "stoppable"},
+		Spec:       kapv1beta1.AgentTaskSpec{Agent: "stoppable"},
 	}
 	for _, obj := range []client.Object{agent, task} {
 		if err := c.Create(ctx, obj); err != nil {
@@ -383,7 +383,7 @@ echo DONE
 	// Stop run-a once both runs are under way.
 	eventually(t, "both runs to start", func(ctx context.Context) error {
 		pods := &corev1.PodList{}
-		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1alpha1.LabelAgentTask: "stoppable"}); err != nil {
+		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1beta1.LabelAgentTask: "stoppable"}); err != nil {
 			return err
 		}
 		if len(pods.Items) == 0 {
@@ -400,7 +400,7 @@ echo DONE
 	})
 	stopped := time.Now()
 	patch := []byte(`{"metadata":{"annotations":{"stop.kap.dev/run-a":"incident drill"}}}`)
-	if err := c.Patch(ctx, &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "stoppable", Namespace: ns}},
+	if err := c.Patch(ctx, &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "stoppable", Namespace: ns}},
 		client.RawPatch(types.MergePatchType, patch)); err != nil {
 		t.Fatal(err)
 	}
@@ -455,12 +455,12 @@ func TestAttachExistingWorkload(t *testing.T) {
 		t.Fatal(err)
 	}
 	labels := map[string]string{"app": "classifier"}
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "classifier", Namespace: ns},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode:     kapv1alpha1.AgentModeService,
-			Models:   []kapv1alpha1.ModelAccess{{Provider: "mock"}},
-			Workload: kapv1alpha1.AgentWorkload{Selector: &metav1.LabelSelector{MatchLabels: labels}},
+		Spec: kapv1beta1.AgentSpec{
+			Mode:     kapv1beta1.AgentModeService,
+			Models:   []kapv1beta1.ModelAccess{{Provider: "mock"}},
+			Workload: kapv1beta1.AgentWorkload{Selector: &metav1.LabelSelector{MatchLabels: labels}},
 		},
 	}
 	if err := c.Create(ctx, agent); err != nil {

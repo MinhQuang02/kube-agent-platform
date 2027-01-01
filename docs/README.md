@@ -6,6 +6,7 @@
 - [Helm chart reference](reference/helm.md): installation, database, monitoring, values, upgrade and uninstall
 - [Examples](../examples/README.md): LangGraph, OpenAI Agents SDK and CrewAI agents, and an attached workload
 - [Concepts](concepts.md): agents, runs, capabilities, guardrails, budgets and tasks
+- [API versions and compatibility](reference/versions.md): served versions, commitments and the move from `v1alpha1`
 - [Policy reference](reference/policy.md): how requests are authorized
 - [Sidecar injection reference](reference/injection.md): governed pods, injected containers and environment, pod requirements
 - [Sidecar reference](reference/sidecar.md): listeners, endpoints, run attribution and denial responses of the data plane

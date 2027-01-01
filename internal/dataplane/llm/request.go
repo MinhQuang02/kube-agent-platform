@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"strings"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/strictjson"
 )
 
@@ -68,11 +68,11 @@ func (r *Request) Generates() bool {
 
 // ClassifyEndpoint maps an HTTP method and an API path relative to the
 // provider's base URL to an endpoint.
-func ClassifyEndpoint(provider kapv1alpha1.ProviderType, method, path string) (Endpoint, error) {
+func ClassifyEndpoint(provider kapv1beta1.ProviderType, method, path string) (Endpoint, error) {
 	path = "/" + strings.Trim(path, "/")
 	var ep Endpoint
 	switch provider {
-	case kapv1alpha1.ProviderTypeOpenAI:
+	case kapv1beta1.ProviderTypeOpenAI:
 		switch path {
 		case "/chat/completions":
 			ep = EndpointChatCompletions
@@ -83,7 +83,7 @@ func ClassifyEndpoint(provider kapv1alpha1.ProviderType, method, path string) (E
 		case "/models":
 			ep = EndpointListModels
 		}
-	case kapv1alpha1.ProviderTypeAnthropic:
+	case kapv1beta1.ProviderTypeAnthropic:
 		switch path {
 		case "/v1/messages":
 			ep = EndpointMessages
@@ -119,7 +119,7 @@ type requestFields struct {
 // PrepareRequest parses a request body and returns the governance fields
 // together with the body to forward. For streamed chat completions it enables
 // usage reporting in the final stream chunk, which is otherwise omitted.
-func PrepareRequest(provider kapv1alpha1.ProviderType, endpoint Endpoint, body []byte) (Request, []byte, error) {
+func PrepareRequest(provider kapv1beta1.ProviderType, endpoint Endpoint, body []byte) (Request, []byte, error) {
 	req := Request{Endpoint: endpoint}
 	if endpoint == EndpointListModels {
 		return req, body, nil
@@ -135,7 +135,7 @@ func PrepareRequest(provider kapv1alpha1.ProviderType, endpoint Endpoint, body [
 	req.Stream = f.Stream
 	req.MaxOutputTokens = max(f.MaxTokens, f.MaxCompletionTokens, f.MaxOutputTokens)
 
-	if provider == kapv1alpha1.ProviderTypeOpenAI && endpoint == EndpointChatCompletions && f.Stream {
+	if provider == kapv1beta1.ProviderTypeOpenAI && endpoint == EndpointChatCompletions && f.Stream {
 		rewritten, err := enableStreamUsage(body)
 		if err != nil {
 			return req, nil, err

@@ -14,7 +14,7 @@ import (
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
@@ -75,7 +75,7 @@ func TestSamplePoliciesCompile(t *testing.T) {
 			continue
 		}
 		found = true
-		p := &kapv1alpha1.AgentPolicy{}
+		p := &kapv1beta1.AgentPolicy{}
 		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, p); err != nil {
 			t.Fatal(err)
 		}

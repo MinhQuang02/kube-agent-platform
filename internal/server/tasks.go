@@ -9,7 +9,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/task"
 )
 
@@ -19,7 +19,7 @@ import (
 const indexTaskRun = ".status.runID"
 
 func taskRun(o client.Object) []string {
-	if id := o.(*kapv1alpha1.AgentTask).Status.RunID; id != "" {
+	if id := o.(*kapv1beta1.AgentTask).Status.RunID; id != "" {
 		return []string{id}
 	}
 	return nil
@@ -28,8 +28,8 @@ func taskRun(o client.Object) []string {
 // taskOfPod returns the AgentTask that a pod executes, or nil. The controller
 // assigns pods to tasks by recording the pod's UID as the run of the task; nothing
 // that can be set on the pod itself determines its task.
-func taskOfPod(ctx context.Context, r client.Reader, namespace, podUID string) (*kapv1alpha1.AgentTask, error) {
-	tasks := &kapv1alpha1.AgentTaskList{}
+func taskOfPod(ctx context.Context, r client.Reader, namespace, podUID string) (*kapv1beta1.AgentTask, error) {
+	tasks := &kapv1beta1.AgentTaskList{}
 	if err := r.List(ctx, tasks, client.InNamespace(namespace), client.MatchingFields{indexTaskRun: podUID}); err != nil {
 		return nil, err
 	}
@@ -42,7 +42,7 @@ func taskOfPod(ctx context.Context, r client.Reader, namespace, podUID string) (
 // TrimTask removes what the server does not need from the AgentTasks in its cache:
 // the input of finished tasks and the record of field managers.
 func TrimTask(obj any) (any, error) {
-	if t, ok := obj.(*kapv1alpha1.AgentTask); ok {
+	if t, ok := obj.(*kapv1beta1.AgentTask); ok {
 		t.ManagedFields = nil
 		if t.IsFinished() {
 			t.Spec.Input = ""

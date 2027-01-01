@@ -21,7 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
 )
@@ -123,24 +123,24 @@ func TestDataPlane(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Name: "mock-llm", Namespace: ns},
 			StringData: map[string]string{"api-key": providerKey},
 		},
-		&kapv1alpha1.ModelProvider{
+		&kapv1beta1.ModelProvider{
 			ObjectMeta: metav1.ObjectMeta{Name: "mock", Namespace: ns},
-			Spec: kapv1alpha1.ModelProviderSpec{
-				Type:           kapv1alpha1.ProviderTypeOpenAI,
+			Spec: kapv1beta1.ModelProviderSpec{
+				Type:           kapv1beta1.ProviderTypeOpenAI,
 				BaseURL:        baseURL,
-				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
-				Models: []kapv1alpha1.ModelDefinition{{
+				CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
+				Models: []kapv1beta1.ModelDefinition{{
 					Name:    "mock-1",
-					Pricing: &kapv1alpha1.ModelPricing{InputPerMillionTokens: "1.00", OutputPerMillionTokens: "2.00"},
+					Pricing: &kapv1beta1.ModelPricing{InputPerMillionTokens: "1.00", OutputPerMillionTokens: "2.00"},
 				}},
 			},
 		},
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "caller", Namespace: ns},
-			Spec: kapv1alpha1.AgentSpec{
-				Mode:   kapv1alpha1.AgentModeTask,
-				Models: []kapv1alpha1.ModelAccess{{Provider: "mock"}},
-				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+			Spec: kapv1beta1.AgentSpec{
+				Mode:   kapv1beta1.AgentModeTask,
+				Models: []kapv1beta1.ModelAccess{{Provider: "mock"}},
+				Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 					Spec: corev1.PodSpec{Containers: []corev1.Container{container(curlImage, "sh", "-c", agentScript)}},
 				}},
 			},
@@ -151,9 +151,9 @@ func TestDataPlane(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	task := &kapv1alpha1.AgentTask{
+	task := &kapv1beta1.AgentTask{
 		ObjectMeta: metav1.ObjectMeta{Name: "call-model", Namespace: ns},
-		Spec:       kapv1alpha1.AgentTaskSpec{Agent: "caller"},
+		Spec:       kapv1beta1.AgentTaskSpec{Agent: "caller"},
 	}
 	if err := c.Create(ctx, task); err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func TestDataPlane(t *testing.T) {
 
 	var pod *corev1.Pod
 	eventually(t, "task to finish", func(ctx context.Context) error {
-		current := &kapv1alpha1.AgentTask{}
+		current := &kapv1beta1.AgentTask{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(task), current); err != nil {
 			return err
 		}
@@ -169,14 +169,14 @@ func TestDataPlane(t *testing.T) {
 			return fmt.Errorf("phase = %q", current.Status.Phase)
 		}
 		pods := &corev1.PodList{}
-		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1alpha1.LabelAgentTask: task.Name}); err != nil {
+		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1beta1.LabelAgentTask: task.Name}); err != nil {
 			return err
 		}
 		if len(pods.Items) == 0 {
 			return fmt.Errorf("task pod not found")
 		}
 		pod = &pods.Items[0]
-		if current.Status.Phase != kapv1alpha1.AgentTaskSucceeded {
+		if current.Status.Phase != kapv1beta1.AgentTaskSucceeded {
 			logs, _ := podLogs(ctx, ns, pod.Name, "agent")
 			sidecarLogs, _ := podLogs(ctx, ns, pod.Name, "kap-sidecar")
 			t.Fatalf("task phase %q: %s\nagent logs:\n%s\nsidecar logs:\n%s", current.Status.Phase, current.Status.Message, logs, sidecarLogs)
@@ -223,7 +223,7 @@ func TestDataPlane(t *testing.T) {
 
 	// The server reports the run's usage in the task's status.
 	eventually(t, "the task's usage", func(ctx context.Context) error {
-		current := &kapv1alpha1.AgentTask{}
+		current := &kapv1beta1.AgentTask{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(task), current); err != nil {
 			return err
 		}
@@ -620,11 +620,11 @@ curl -sS -f -H "$H" -H "Cookie: $COOKIE" "$C/api/audit/verify?namespace=%[2]s&ag
 func TestAdmissionRejectsBypass(t *testing.T) {
 	ns := namespace(t)
 	ctx := context.Background()
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "guarded", Namespace: ns},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode: kapv1alpha1.AgentModeTask,
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+		Spec: kapv1beta1.AgentSpec{
+			Mode: kapv1beta1.AgentModeTask,
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{Containers: []corev1.Container{container(busyboxImage, "true")}},
 			}},
 		},
@@ -637,7 +637,7 @@ func TestAdmissionRejectsBypass(t *testing.T) {
 	bypass.SecurityContext.Capabilities.Add = []corev1.Capability{"NET_ADMIN"}
 	bypass.SecurityContext.AllowPrivilegeEscalation = ptr.To(false)
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: "bypass", Namespace: ns, Labels: map[string]string{kapv1alpha1.LabelAgent: "guarded"}},
+		ObjectMeta: metav1.ObjectMeta{Name: "bypass", Namespace: ns, Labels: map[string]string{kapv1beta1.LabelAgent: "guarded"}},
 		Spec:       corev1.PodSpec{Containers: []corev1.Container{bypass}},
 	}
 	err := c.Create(ctx, pod)
@@ -646,7 +646,7 @@ func TestAdmissionRejectsBypass(t *testing.T) {
 	}
 
 	orphan := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: "orphan", Namespace: ns, Labels: map[string]string{kapv1alpha1.LabelAgent: "absent"}},
+		ObjectMeta: metav1.ObjectMeta{Name: "orphan", Namespace: ns, Labels: map[string]string{kapv1beta1.LabelAgent: "absent"}},
 		Spec:       corev1.PodSpec{Containers: []corev1.Container{container(busyboxImage, "true")}},
 	}
 	if err := c.Create(ctx, orphan); err == nil {

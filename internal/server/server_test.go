@@ -21,7 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 )
 
@@ -107,7 +107,7 @@ func testScheme(t *testing.T) *runtime.Scheme {
 	if err := clientgoscheme.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
-	if err := kapv1alpha1.AddToScheme(s); err != nil {
+	if err := kapv1beta1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -115,39 +115,39 @@ func testScheme(t *testing.T) *runtime.Scheme {
 
 func objects() []client.Object {
 	return []client.Object{
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a", Labels: map[string]string{"tier": "prod"}, Generation: 3,
 				Annotations: map[string]string{"kubectl.kubernetes.io/last-applied-configuration": "{}"}},
-			Spec: kapv1alpha1.AgentSpec{
-				Mode:     kapv1alpha1.AgentModeService,
-				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{}},
-				Models:   []kapv1alpha1.ModelAccess{{Provider: "openai"}, {Provider: "missing"}},
-				Tools:    []kapv1alpha1.ToolAccess{{Server: "tickets"}},
+			Spec: kapv1beta1.AgentSpec{
+				Mode:     kapv1beta1.AgentModeService,
+				Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{}},
+				Models:   []kapv1beta1.ModelAccess{{Provider: "openai"}, {Provider: "missing"}},
+				Tools:    []kapv1beta1.ToolAccess{{Server: "tickets"}},
 			},
 		},
-		&kapv1alpha1.AgentPolicy{
+		&kapv1beta1.AgentPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "prod", Namespace: "team-a"},
-			Spec:       kapv1alpha1.AgentPolicySpec{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"tier": "prod"}}},
+			Spec:       kapv1beta1.AgentPolicySpec{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"tier": "prod"}}},
 		},
-		&kapv1alpha1.AgentPolicy{
+		&kapv1beta1.AgentPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "dev", Namespace: "team-a"},
-			Spec:       kapv1alpha1.AgentPolicySpec{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"tier": "dev"}}},
+			Spec:       kapv1beta1.AgentPolicySpec{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"tier": "dev"}}},
 		},
-		&kapv1alpha1.AgentPolicy{
+		&kapv1beta1.AgentPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "other-namespace", Namespace: "team-b"},
 		},
-		&kapv1alpha1.ModelProvider{
+		&kapv1beta1.ModelProvider{
 			ObjectMeta: metav1.ObjectMeta{Name: "openai", Namespace: "team-a"},
-			Spec: kapv1alpha1.ModelProviderSpec{
-				Type:           kapv1alpha1.ProviderTypeOpenAI,
-				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "llm", Key: "openai"},
+			Spec: kapv1beta1.ModelProviderSpec{
+				Type:           kapv1beta1.ProviderTypeOpenAI,
+				CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "llm", Key: "openai"},
 			},
 		},
-		&kapv1alpha1.ToolServer{
+		&kapv1beta1.ToolServer{
 			ObjectMeta: metav1.ObjectMeta{Name: "tickets", Namespace: "team-a"},
-			Spec: kapv1alpha1.ToolServerSpec{
+			Spec: kapv1beta1.ToolServerSpec{
 				URL:            "http://tickets:8080/mcp",
-				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "tools", Key: "missing-key"},
+				CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "tools", Key: "missing-key"},
 			},
 		},
 		&corev1.Secret{
@@ -155,11 +155,11 @@ func objects() []client.Object {
 			Data:       map[string][]byte{"openai": []byte("sk-1"), "other": []byte("unrelated")},
 		},
 		&corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Name: "triage-abc", Namespace: "team-a", UID: "uid-1", Labels: map[string]string{kapv1alpha1.LabelAgent: "triage"}},
+			ObjectMeta: metav1.ObjectMeta{Name: "triage-abc", Namespace: "team-a", UID: "uid-1", Labels: map[string]string{kapv1beta1.LabelAgent: "triage"}},
 			Spec:       corev1.PodSpec{ServiceAccountName: "kap-agent-triage"},
 		},
 		&corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Name: "impostor", Namespace: "team-a", UID: "uid-2", Labels: map[string]string{kapv1alpha1.LabelAgent: "triage"}},
+			ObjectMeta: metav1.ObjectMeta{Name: "impostor", Namespace: "team-a", UID: "uid-2", Labels: map[string]string{kapv1beta1.LabelAgent: "triage"}},
 			Spec:       corev1.PodSpec{ServiceAccountName: "default"},
 		},
 		&corev1.Pod{
@@ -200,7 +200,7 @@ func TestBundleBuilder(t *testing.T) {
 	}
 
 	// The version changes with the configuration.
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	_ = c.Get(ctx, types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent)
 	agent.Spec.Suspend = true
 	if err := c.Update(ctx, agent); err != nil {
@@ -213,8 +213,8 @@ func TestBundleBuilder(t *testing.T) {
 
 	// Stop annotations become stopped runs.
 	_ = c.Get(ctx, types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent)
-	agent.Annotations[kapv1alpha1.AnnotationStopRunPrefix+"run-1"] = "runaway refunds"
-	agent.Annotations[kapv1alpha1.AnnotationStopRunPrefix+"run-2"] = ""
+	agent.Annotations[kapv1beta1.AnnotationStopRunPrefix+"run-1"] = "runaway refunds"
+	agent.Annotations[kapv1beta1.AnnotationStopRunPrefix+"run-2"] = ""
 	if err := c.Update(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
@@ -352,9 +352,9 @@ func TestConfigHandlerLongPoll(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	h.Notifier.NotifyAll() // a notification without a change keeps it waiting
 	time.Sleep(50 * time.Millisecond)
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent)
-	agent.Spec.Quarantine = &kapv1alpha1.QuarantineSpec{Reason: "incident"}
+	agent.Spec.Quarantine = &kapv1beta1.QuarantineSpec{Reason: "incident"}
 	_ = c.Update(context.Background(), agent)
 	h.Notifier.Notify(agentTopic("team-a", "triage"))
 	select {
@@ -386,19 +386,19 @@ func TestConfigHandlerLongPoll(t *testing.T) {
 // allow the calls it holds.
 func TestConfigHandlerDeniesApprovalsForOldSidecars(t *testing.T) {
 	h, c := newHandler(t)
-	p := &kapv1alpha1.AgentPolicy{
+	p := &kapv1beta1.AgentPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "approvals", Namespace: "team-a"},
-		Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{
-			{Name: "note", Action: kapv1alpha1.RuleActionAudit},
-			{Name: "close", Action: kapv1alpha1.RuleActionRequireApproval, Match: kapv1alpha1.RuleMatch{Tools: []string{"tickets/close"}},
-				Message: "Closing tickets needs a review.", Approval: &kapv1alpha1.ApprovalSettings{}},
+		Spec: kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{
+			{Name: "note", Action: kapv1beta1.RuleActionAudit},
+			{Name: "close", Action: kapv1beta1.RuleActionRequireApproval, Match: kapv1beta1.RuleMatch{Tools: []string{"tickets/close"}},
+				Message: "Closing tickets needs a review.", Approval: &kapv1beta1.ApprovalSettings{}},
 		}},
 	}
 	if err := c.Create(context.Background(), p); err != nil {
 		t.Fatal(err)
 	}
 	version := ""
-	rules := func(query string) []kapv1alpha1.PolicyRule {
+	rules := func(query string) []kapv1beta1.PolicyRule {
 		t.Helper()
 		var b config.Bundle
 		if err := json.Unmarshal(get(h, "agent", query).Body.Bytes(), &b); err != nil {
@@ -416,19 +416,19 @@ func TestConfigHandlerDeniesApprovalsForOldSidecars(t *testing.T) {
 
 	for _, query := range []string{"", "?features=other"} {
 		got := rules(query)
-		if got[0].Action != kapv1alpha1.RuleActionAudit || got[1].Action != kapv1alpha1.RuleActionDeny || got[1].Approval != nil ||
+		if got[0].Action != kapv1beta1.RuleActionAudit || got[1].Action != kapv1beta1.RuleActionDeny || got[1].Approval != nil ||
 			!strings.HasPrefix(got[1].Message, "Closing tickets needs a review. The call requires approval") {
 			t.Errorf("rules for a sidecar with query %q = %+v", query, got)
 		}
 	}
-	if got := rules("?features=other," + config.FeatureApprovals); got[1].Action != kapv1alpha1.RuleActionRequireApproval ||
+	if got := rules("?features=other," + config.FeatureApprovals); got[1].Action != kapv1beta1.RuleActionRequireApproval ||
 		got[1].Approval == nil || got[1].Message != "Closing tickets needs a review." {
 		t.Errorf("rules for a current sidecar = %+v", got[1])
 	}
 
 	// An old sidecar that received the unchanged rules from an old server
 	// during an upgrade gets the replaced ones, once.
-	if got := rules("?version=" + version); got[1].Action != kapv1alpha1.RuleActionDeny {
+	if got := rules("?version=" + version); got[1].Action != kapv1beta1.RuleActionDeny {
 		t.Errorf("rules for a sidecar with the original version = %+v", got[1])
 	}
 	if w := get(h, "agent", "?version="+version); w.Code != http.StatusNotModified {
@@ -450,11 +450,11 @@ func TestBearerPrefix(t *testing.T) {
 func TestBundleListsAdmittingAgents(t *testing.T) {
 	ctx := context.Background()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objects()...).Build()
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent); err != nil {
 		t.Fatal(err)
 	}
-	agent.Spec.Agents = []kapv1alpha1.AgentAccess{
+	agent.Spec.Agents = []kapv1beta1.AgentAccess{
 		{Agent: "local"}, {Agent: "remote", Namespace: "team-x"}, {Agent: "closed", Namespace: "team-x"}, {Agent: "silent"}, {Agent: "missing"},
 	}
 	if err := c.Update(ctx, agent); err != nil {
@@ -462,14 +462,14 @@ func TestBundleListsAdmittingAgents(t *testing.T) {
 	}
 	for _, a := range []struct {
 		namespace, name string
-		a2a             *kapv1alpha1.A2ASpec
+		a2a             *kapv1beta1.A2ASpec
 	}{
-		{"team-a", "local", &kapv1alpha1.A2ASpec{URL: "http://local"}},
-		{"team-x", "remote", &kapv1alpha1.A2ASpec{URL: "http://remote", Callers: []kapv1alpha1.A2ACaller{{Namespace: "team-a", Agent: "triage"}}}},
-		{"team-x", "closed", &kapv1alpha1.A2ASpec{URL: "http://closed"}},
+		{"team-a", "local", &kapv1beta1.A2ASpec{URL: "http://local"}},
+		{"team-x", "remote", &kapv1beta1.A2ASpec{URL: "http://remote", Callers: []kapv1beta1.A2ACaller{{Namespace: "team-a", Agent: "triage"}}}},
+		{"team-x", "closed", &kapv1beta1.A2ASpec{URL: "http://closed"}},
 		{"team-a", "silent", nil},
 	} {
-		if err := c.Create(ctx, &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: a.name, Namespace: a.namespace}, Spec: kapv1alpha1.AgentSpec{A2A: a.a2a}}); err != nil {
+		if err := c.Create(ctx, &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Name: a.name, Namespace: a.namespace}, Spec: kapv1beta1.AgentSpec{A2A: a.a2a}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -485,11 +485,11 @@ func TestBundleListsAdmittingAgents(t *testing.T) {
 
 func TestConfigHandlerDropsAgentRulesForOldSidecars(t *testing.T) {
 	h, c := newHandler(t)
-	p := &kapv1alpha1.AgentPolicy{
+	p := &kapv1beta1.AgentPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "delegation", Namespace: "team-a"},
-		Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{
-			{Name: "no-admin", Action: kapv1alpha1.RuleActionDeny, Match: kapv1alpha1.RuleMatch{Agents: []string{"team-b/admin"}}},
-			{Name: "no-shell", Action: kapv1alpha1.RuleActionDeny, Match: kapv1alpha1.RuleMatch{Tools: []string{"shell/*"}}},
+		Spec: kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{
+			{Name: "no-admin", Action: kapv1beta1.RuleActionDeny, Match: kapv1beta1.RuleMatch{Agents: []string{"team-b/admin"}}},
+			{Name: "no-shell", Action: kapv1beta1.RuleActionDeny, Match: kapv1beta1.RuleMatch{Tools: []string{"shell/*"}}},
 		}},
 	}
 	if err := c.Create(context.Background(), p); err != nil {

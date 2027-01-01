@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/task"
 )
 
@@ -36,7 +36,7 @@ func (p *Proxy) serveTask(w http.ResponseWriter, r *http.Request) {
 	case s == nil:
 		http.Error(w, "the sidecar has no configuration yet", http.StatusServiceUnavailable)
 		return
-	case s.Agent.Mode != kapv1alpha1.AgentModeTask:
+	case s.Agent.Mode != kapv1beta1.AgentModeTask:
 		http.Error(w, "the agent does not execute tasks: its mode is "+string(s.Agent.Mode), http.StatusNotFound)
 		return
 	case p.tasks == nil:

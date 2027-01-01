@@ -10,7 +10,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -104,44 +104,44 @@ func (u *upstream) lastRequest(t *testing.T) recordedRequest {
 func testBundle(llmURL, mcpURL string) *config.Bundle {
 	return &config.Bundle{
 		Version: "1",
-		Agent: kapv1alpha1.Agent{
+		Agent: kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a", Labels: map[string]string{"tier": "prod"}},
-			Spec: kapv1alpha1.AgentSpec{
-				Mode: kapv1alpha1.AgentModeService,
-				Models: []kapv1alpha1.ModelAccess{
+			Spec: kapv1beta1.AgentSpec{
+				Mode: kapv1beta1.AgentModeService,
+				Models: []kapv1beta1.ModelAccess{
 					{Provider: "openai", Allow: []string{"gpt-5*"}},
 					{Provider: "anthropic"},
 				},
-				Tools: []kapv1alpha1.ToolAccess{{Server: "tickets", Allow: []string{"search_*", "create_ticket"}}},
+				Tools: []kapv1beta1.ToolAccess{{Server: "tickets", Allow: []string{"search_*", "create_ticket"}}},
 			},
 		},
-		Providers: []kapv1alpha1.ModelProvider{
+		Providers: []kapv1beta1.ModelProvider{
 			{
 				ObjectMeta: metav1.ObjectMeta{Name: "openai"},
-				Spec: kapv1alpha1.ModelProviderSpec{
-					Type:           kapv1alpha1.ProviderTypeOpenAI,
+				Spec: kapv1beta1.ModelProviderSpec{
+					Type:           kapv1beta1.ProviderTypeOpenAI,
 					BaseURL:        llmURL + "/v1",
-					CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "openai", Key: "api-key"},
-					Models: []kapv1alpha1.ModelDefinition{{
+					CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "openai", Key: "api-key"},
+					Models: []kapv1beta1.ModelDefinition{{
 						Name:    "gpt-5-mini",
-						Pricing: &kapv1alpha1.ModelPricing{InputPerMillionTokens: "1.00", OutputPerMillionTokens: "2.00"},
+						Pricing: &kapv1beta1.ModelPricing{InputPerMillionTokens: "1.00", OutputPerMillionTokens: "2.00"},
 					}},
 				},
 			},
 			{
 				ObjectMeta: metav1.ObjectMeta{Name: "anthropic"},
-				Spec: kapv1alpha1.ModelProviderSpec{
-					Type:           kapv1alpha1.ProviderTypeAnthropic,
+				Spec: kapv1beta1.ModelProviderSpec{
+					Type:           kapv1beta1.ProviderTypeAnthropic,
 					BaseURL:        llmURL,
-					CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "anthropic", Key: "api-key"},
+					CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "anthropic", Key: "api-key"},
 				},
 			},
 		},
-		ToolServers: []kapv1alpha1.ToolServer{{
+		ToolServers: []kapv1beta1.ToolServer{{
 			ObjectMeta: metav1.ObjectMeta{Name: "tickets"},
-			Spec: kapv1alpha1.ToolServerSpec{
+			Spec: kapv1beta1.ToolServerSpec{
 				URL:            mcpURL + "/mcp",
-				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "tickets", Key: "token"},
+				CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "tickets", Key: "token"},
 			},
 		}},
 		Credentials: map[string]string{
@@ -177,12 +177,12 @@ func buildSnapshot(t *testing.T, b *config.Bundle) *config.Snapshot {
 	return s
 }
 
-func denyPolicy(rule kapv1alpha1.PolicyRule) kapv1alpha1.AgentPolicy {
-	return kapv1alpha1.AgentPolicy{
+func denyPolicy(rule kapv1beta1.PolicyRule) kapv1beta1.AgentPolicy {
+	return kapv1beta1.AgentPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "guardrails", Namespace: "team-a"},
-		Spec: kapv1alpha1.AgentPolicySpec{
+		Spec: kapv1beta1.AgentPolicySpec{
 			AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"tier": "prod"}},
-			Rules:         []kapv1alpha1.PolicyRule{rule},
+			Rules:         []kapv1beta1.PolicyRule{rule},
 		},
 	}
 }
@@ -239,7 +239,7 @@ func TestResolveRun(t *testing.T) {
 	}
 	p.activeRun = nil
 
-	b.Agent.Spec.Mode = kapv1alpha1.AgentModeTask
+	b.Agent.Spec.Mode = kapv1beta1.AgentModeTask
 	p.Update(buildSnapshot(t, b))
 	if ref := p.resolveRun(http.Header{}, p.Config()); ref.id != "pod-uid" || ref.ephemeral {
 		t.Errorf("task: %+v", ref)

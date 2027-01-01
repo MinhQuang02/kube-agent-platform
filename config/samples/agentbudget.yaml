@@ -1,5 +1,5 @@
 # A shared monthly budget for all agents of the namespace.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentBudget
 metadata:
   name: team-monthly
@@ -13,7 +13,7 @@ spec:
 ---
 # Each production agent may spend at most 20 dollars per day, and continues on a
 # cheaper model from 16 dollars on.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentBudget
 metadata:
   name: per-agent-daily

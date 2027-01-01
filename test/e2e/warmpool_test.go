@@ -18,7 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // taskScript makes a tool call before it reads its task, as agents that prepare
@@ -37,19 +37,19 @@ report answer
 
 // waitForWarmPool waits until every sandbox of an agent's pool is ready, and
 // returns the UIDs of the pods.
-func waitForWarmPool(t *testing.T, agent *kapv1alpha1.Agent) []types.UID {
+func waitForWarmPool(t *testing.T, agent *kapv1beta1.Agent) []types.UID {
 	t.Helper()
 	var uids []types.UID
 	eventually(t, "the sandboxes of "+agent.Name+" to be ready", func(ctx context.Context) error {
-		current := &kapv1alpha1.Agent{}
+		current := &kapv1beta1.Agent{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(agent), current); err != nil {
 			return err
 		}
-		if !meta.IsStatusConditionTrue(current.Status.Conditions, kapv1alpha1.ConditionWarmPoolReady) {
+		if !meta.IsStatusConditionTrue(current.Status.Conditions, kapv1beta1.ConditionWarmPoolReady) {
 			return fmt.Errorf("pool = %+v, conditions = %+v", current.Status.WarmPool, current.Status.Conditions)
 		}
 		pods := &corev1.PodList{}
-		if err := c.List(ctx, pods, client.InNamespace(agent.Namespace), client.MatchingLabels{kapv1alpha1.LabelAgent: agent.Name}); err != nil {
+		if err := c.List(ctx, pods, client.InNamespace(agent.Namespace), client.MatchingLabels{kapv1beta1.LabelAgent: agent.Name}); err != nil {
 			return err
 		}
 		uids = nil
@@ -66,11 +66,11 @@ func waitForWarmPool(t *testing.T, agent *kapv1alpha1.Agent) []types.UID {
 	return uids
 }
 
-func startTask(t *testing.T, ns, name, agent, input string) *kapv1alpha1.AgentTask {
+func startTask(t *testing.T, ns, name, agent, input string) *kapv1beta1.AgentTask {
 	t.Helper()
-	task := &kapv1alpha1.AgentTask{
+	task := &kapv1beta1.AgentTask{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-		Spec:       kapv1alpha1.AgentTaskSpec{Agent: agent, Input: input},
+		Spec:       kapv1beta1.AgentTaskSpec{Agent: agent, Input: input},
 	}
 	if err := c.Create(context.Background(), task); err != nil {
 		t.Fatal(err)
@@ -79,9 +79,9 @@ func startTask(t *testing.T, ns, name, agent, input string) *kapv1alpha1.AgentTa
 }
 
 // waitForPhase waits until a task has one of the phases and returns it.
-func waitForPhase(t *testing.T, task *kapv1alpha1.AgentTask, phases ...kapv1alpha1.AgentTaskPhase) *kapv1alpha1.AgentTask {
+func waitForPhase(t *testing.T, task *kapv1beta1.AgentTask, phases ...kapv1beta1.AgentTaskPhase) *kapv1beta1.AgentTask {
 	t.Helper()
-	current := &kapv1alpha1.AgentTask{}
+	current := &kapv1beta1.AgentTask{}
 	eventually(t, fmt.Sprintf("task %s to be %v", task.Name, phases), func(ctx context.Context) error {
 		if err := c.Get(ctx, client.ObjectKeyFromObject(task), current); err != nil {
 			return err
@@ -104,21 +104,21 @@ func TestWarmPool(t *testing.T) {
 	ns := namespace(t)
 	ctx := context.Background()
 	governedMocks(t, ns)
-	newAgent := func(name string, size int32, limit time.Duration) *kapv1alpha1.Agent {
-		agent := &kapv1alpha1.Agent{
+	newAgent := func(name string, size int32, limit time.Duration) *kapv1beta1.Agent {
+		agent := &kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-			Spec: kapv1alpha1.AgentSpec{
-				Mode: kapv1alpha1.AgentModeTask,
-				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+			Spec: kapv1beta1.AgentSpec{
+				Mode: kapv1beta1.AgentModeTask,
+				Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 					Spec: corev1.PodSpec{Containers: []corev1.Container{container(curlImage, "sh", "-c", taskScript)}},
 				}},
-				Models: []kapv1alpha1.ModelAccess{{Provider: "mock", Allow: []string{"mock-1"}}},
-				Tools:  []kapv1alpha1.ToolAccess{{Server: "mock-tools"}},
-				Limits: &kapv1alpha1.RunLimits{MaxDuration: &metav1.Duration{Duration: limit}},
+				Models: []kapv1beta1.ModelAccess{{Provider: "mock", Allow: []string{"mock-1"}}},
+				Tools:  []kapv1beta1.ToolAccess{{Server: "mock-tools"}},
+				Limits: &kapv1beta1.RunLimits{MaxDuration: &metav1.Duration{Duration: limit}},
 			},
 		}
 		if size > 0 {
-			agent.Spec.Runtime = &kapv1alpha1.RuntimeSpec{WarmPool: &kapv1alpha1.WarmPoolSpec{Size: size}}
+			agent.Spec.Runtime = &kapv1beta1.RuntimeSpec{WarmPool: &kapv1beta1.WarmPoolSpec{Size: size}}
 		}
 		if err := c.Create(ctx, agent); err != nil {
 			t.Fatal(err)
@@ -131,7 +131,7 @@ func TestWarmPool(t *testing.T) {
 	// grants of the agent.
 	warm := waitForWarmPool(t, worker)
 	started := time.Now()
-	first := waitForPhase(t, startTask(t, ns, "first", worker.Name, "first task"), kapv1alpha1.AgentTaskSucceeded)
+	first := waitForPhase(t, startTask(t, ns, "first", worker.Name, "first task"), kapv1beta1.AgentTaskSucceeded)
 	t.Logf("a task in a waiting sandbox took %s", time.Since(started).Round(time.Second))
 	if st := first.Status; !slices.Contains(warm, types.UID(st.RunID)) || st.SandboxClaimName != "first" || st.JobName != "" ||
 		st.StartTime.Before(&first.CreationTimestamp) {
@@ -158,24 +158,24 @@ func TestWarmPool(t *testing.T) {
 	})
 
 	started = time.Now()
-	waitForPhase(t, startTask(t, ns, "cold", cold.Name, "cold task"), kapv1alpha1.AgentTaskSucceeded)
+	waitForPhase(t, startTask(t, ns, "cold", cold.Name, "cold task"), kapv1beta1.AgentTaskSucceeded)
 	t.Logf("a task in a new pod took %s", time.Since(started).Round(time.Second))
 
 	// More tasks than sandboxes: each has a pod of its own.
 	runs := map[string]string{first.Status.RunID: first.Name}
-	var burst []*kapv1alpha1.AgentTask
+	var burst []*kapv1beta1.AgentTask
 	for i := range 3 {
 		burst = append(burst, startTask(t, ns, fmt.Sprintf("burst-%d", i), worker.Name, "burst"))
 	}
 	for _, task := range burst {
-		done := waitForPhase(t, task, kapv1alpha1.AgentTaskSucceeded)
+		done := waitForPhase(t, task, kapv1beta1.AgentTaskSucceeded)
 		if other, ok := runs[done.Status.RunID]; ok {
 			t.Errorf("tasks %s and %s ran in the same pod", other, task.Name)
 		}
 		runs[done.Status.RunID] = task.Name
 	}
 
-	failed := waitForPhase(t, startTask(t, ns, "failing", worker.Name, "fail"), kapv1alpha1.AgentTaskFailed)
+	failed := waitForPhase(t, startTask(t, ns, "failing", worker.Name, "fail"), kapv1beta1.AgentTaskFailed)
 	if !strings.Contains(failed.Status.Message, "exited with code 3") {
 		t.Errorf("message = %q", failed.Status.Message)
 	}
@@ -184,8 +184,8 @@ func TestWarmPool(t *testing.T) {
 	waitForWarmPool(t, stuck)
 	time.Sleep(25 * time.Second)
 	long := startTask(t, ns, "long", stuck.Name, "wait")
-	running := waitForPhase(t, long, kapv1alpha1.AgentTaskRunning, kapv1alpha1.AgentTaskTerminated)
-	terminated := waitForPhase(t, long, kapv1alpha1.AgentTaskTerminated)
+	running := waitForPhase(t, long, kapv1beta1.AgentTaskRunning, kapv1beta1.AgentTaskTerminated)
+	terminated := waitForPhase(t, long, kapv1beta1.AgentTaskTerminated)
 	if terminated.Status.Message != "maximum run duration exceeded" {
 		t.Errorf("message = %q", terminated.Status.Message)
 	}
@@ -195,10 +195,10 @@ func TestWarmPool(t *testing.T) {
 
 	// A change of the agent replaces the sandboxes.
 	old := waitForWarmPool(t, worker)
-	changeAgent(t, worker, func(a *kapv1alpha1.Agent) {
+	changeAgent(t, worker, func(a *kapv1beta1.Agent) {
 		a.Spec.Workload.Template.Spec.Containers[0].Env = []corev1.EnvVar{{Name: "RELEASE", Value: "2"}}
 	})
-	changed := waitForPhase(t, startTask(t, ns, "changed", worker.Name, "changed"), kapv1alpha1.AgentTaskSucceeded)
+	changed := waitForPhase(t, startTask(t, ns, "changed", worker.Name, "changed"), kapv1beta1.AgentTaskSucceeded)
 	if slices.Contains(old, types.UID(changed.Status.RunID)) {
 		t.Errorf("the task ran in a sandbox of the earlier settings: %+v", changed.Status)
 	}

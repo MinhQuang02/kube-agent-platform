@@ -22,7 +22,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
 )
 
@@ -132,14 +132,14 @@ func (g *globals) connect() (*session, error) {
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return nil, err
 	}
-	if err := kapv1alpha1.AddToScheme(scheme); err != nil {
+	if err := kapv1beta1.AddToScheme(scheme); err != nil {
 		return nil, err
 	}
 	// A static mapping of the few kinds the plugin uses avoids discovering
 	// every API of the cluster on each invocation.
 	mapper := meta.NewDefaultRESTMapper(nil)
-	mapper.Add(kapv1alpha1.GroupVersion.WithKind("Agent"), meta.RESTScopeNamespace)
-	mapper.Add(kapv1alpha1.GroupVersion.WithKind("AgentRevision"), meta.RESTScopeNamespace)
+	mapper.Add(kapv1beta1.GroupVersion.WithKind("Agent"), meta.RESTScopeNamespace)
+	mapper.Add(kapv1beta1.GroupVersion.WithKind("AgentRevision"), meta.RESTScopeNamespace)
 	mapper.Add(corev1.SchemeGroupVersion.WithKind("ConfigMap"), meta.RESTScopeNamespace)
 	kube, err := client.New(cfg, client.Options{Scheme: scheme, Mapper: mapper})
 	if err != nil {

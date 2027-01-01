@@ -8,39 +8,39 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 )
 
-func testSpec() *kapv1alpha1.AgentSpec {
-	return &kapv1alpha1.AgentSpec{
-		Models: []kapv1alpha1.ModelAccess{
+func testSpec() *kapv1beta1.AgentSpec {
+	return &kapv1beta1.AgentSpec{
+		Models: []kapv1beta1.ModelAccess{
 			{Provider: "openai", Allow: []string{"gpt-5*"}},
 			{Provider: "anthropic"},
 		},
-		Tools: []kapv1alpha1.ToolAccess{
+		Tools: []kapv1beta1.ToolAccess{
 			{Server: "jira", Allow: []string{"search_*", "create_issue"}},
 			{Server: "github"},
 		},
-		Agents: []kapv1alpha1.AgentAccess{{Agent: "researcher"}, {Agent: "billing", Namespace: "finance"}},
-		Egress: &kapv1alpha1.EgressSpec{AllowedHosts: []string{"pypi.org", "*.githubusercontent.com"}},
+		Agents: []kapv1beta1.AgentAccess{{Agent: "researcher"}, {Agent: "billing", Namespace: "finance"}},
+		Egress: &kapv1beta1.EgressSpec{AllowedHosts: []string{"pypi.org", "*.githubusercontent.com"}},
 	}
 }
 
 func modelReq(provider, model string) Request {
-	return Request{Operation: kapv1alpha1.OperationModelCall, Provider: provider, Model: model}
+	return Request{Operation: kapv1beta1.OperationModelCall, Provider: provider, Model: model}
 }
 
 func toolReq(server, tool string, args map[string]any) Request {
-	return Request{Operation: kapv1alpha1.OperationToolCall, Server: server, Tool: tool, Arguments: args}
+	return Request{Operation: kapv1beta1.OperationToolCall, Server: server, Tool: tool, Arguments: args}
 }
 
 func agentReq(namespace, name string) Request {
-	return Request{Operation: kapv1alpha1.OperationAgentCall, Peer: AgentRef{Namespace: namespace, Name: name}, Method: "message/send"}
+	return Request{Operation: kapv1beta1.OperationAgentCall, Peer: AgentRef{Namespace: namespace, Name: name}, Method: "message/send"}
 }
 
 func egressReq(host string) Request {
-	return Request{Operation: kapv1alpha1.OperationEgress, Host: host, Port: 443}
+	return Request{Operation: kapv1beta1.OperationEgress, Host: host, Port: 443}
 }
 
 func TestCapabilities(t *testing.T) {
@@ -81,7 +81,7 @@ func TestCapabilities(t *testing.T) {
 }
 
 func TestZeroCapabilitiesDenyEverything(t *testing.T) {
-	caps := NewCapabilities("team-a", &kapv1alpha1.AgentSpec{})
+	caps := NewCapabilities("team-a", &kapv1beta1.AgentSpec{})
 	for _, req := range []Request{modelReq("openai", "gpt-5"), toolReq("jira", "x", nil), agentReq("team-a", "x"), egressReq("pypi.org")} {
 		if ok, _ := caps.Check(req); ok {
 			t.Errorf("request %+v allowed by empty capabilities", req)
@@ -113,15 +113,15 @@ func TestGrantHelpers(t *testing.T) {
 	}
 }
 
-func compile(t *testing.T, name string, mode kapv1alpha1.PolicyMode, selector map[string]string, rules ...kapv1alpha1.PolicyRule) *CompiledPolicy {
+func compile(t *testing.T, name string, mode kapv1beta1.PolicyMode, selector map[string]string, rules ...kapv1beta1.PolicyRule) *CompiledPolicy {
 	t.Helper()
 	c, err := NewCompiler()
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &kapv1alpha1.AgentPolicy{
+	p := &kapv1beta1.AgentPolicy{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: name},
-		Spec: kapv1alpha1.AgentPolicySpec{
+		Spec: kapv1beta1.AgentPolicySpec{
 			AgentSelector: metav1.LabelSelector{MatchLabels: selector},
 			Mode:          mode,
 			Rules:         rules,
@@ -136,7 +136,7 @@ func compile(t *testing.T, name string, mode kapv1alpha1.PolicyMode, selector ma
 
 func input(req Request) Input {
 	return Input{
-		Agent:   Agent{Name: "triage", Namespace: "team-a", Mode: kapv1alpha1.AgentModeTask, Labels: map[string]string{"tier": "prod"}},
+		Agent:   Agent{Name: "triage", Namespace: "team-a", Mode: kapv1beta1.AgentModeTask, Labels: map[string]string{"tier": "prod"}},
 		Run:     Run{ID: "run-1", Steps: 3, Cost: money.MustParse("0.40")},
 		Request: req,
 	}
@@ -144,22 +144,22 @@ func input(req Request) Input {
 
 func TestAuthorizeGuardrails(t *testing.T) {
 	caps := NewCapabilities("team-a", testSpec())
-	jiraProject := compile(t, "jira", kapv1alpha1.PolicyModeEnforce, nil, kapv1alpha1.PolicyRule{
+	jiraProject := compile(t, "jira", kapv1beta1.PolicyModeEnforce, nil, kapv1beta1.PolicyRule{
 		Name:    "ops-project-only",
-		Action:  kapv1alpha1.RuleActionDeny,
-		Match:   kapv1alpha1.RuleMatch{Tools: []string{"jira/create_issue"}},
+		Action:  kapv1beta1.RuleActionDeny,
+		Match:   kapv1beta1.RuleMatch{Tools: []string{"jira/create_issue"}},
 		When:    `request.tool.arguments.project != "OPS"`,
 		Message: "issues may only be created in the OPS project",
 	})
-	noDelete := compile(t, "no-delete", kapv1alpha1.PolicyModeEnforce, nil, kapv1alpha1.PolicyRule{
+	noDelete := compile(t, "no-delete", kapv1beta1.PolicyModeEnforce, nil, kapv1beta1.PolicyRule{
 		Name:   "deny-delete",
-		Action: kapv1alpha1.RuleActionDeny,
-		Match:  kapv1alpha1.RuleMatch{Operations: []kapv1alpha1.Operation{kapv1alpha1.OperationToolCall}, Tools: []string{"*/delete_*"}},
+		Action: kapv1beta1.RuleActionDeny,
+		Match:  kapv1beta1.RuleMatch{Operations: []kapv1beta1.Operation{kapv1beta1.OperationToolCall}, Tools: []string{"*/delete_*"}},
 	})
-	expensive := compile(t, "cost", kapv1alpha1.PolicyModeEnforce, nil, kapv1alpha1.PolicyRule{
+	expensive := compile(t, "cost", kapv1beta1.PolicyModeEnforce, nil, kapv1beta1.PolicyRule{
 		Name:   "large-models-early-only",
-		Action: kapv1alpha1.RuleActionDeny,
-		Match:  kapv1alpha1.RuleMatch{Models: []string{"anthropic/*opus*"}},
+		Action: kapv1beta1.RuleActionDeny,
+		Match:  kapv1beta1.RuleMatch{Models: []string{"anthropic/*opus*"}},
 		When:   `run.cost > 0.25`,
 	})
 	policies := []*CompiledPolicy{jiraProject, noDelete, expensive}
@@ -202,15 +202,15 @@ func TestAuthorizeGuardrails(t *testing.T) {
 
 func TestAuthorizeDryRunAndAudit(t *testing.T) {
 	caps := NewCapabilities("team-a", testSpec())
-	dry := compile(t, "dry", kapv1alpha1.PolicyModeDryRun, nil, kapv1alpha1.PolicyRule{
+	dry := compile(t, "dry", kapv1beta1.PolicyModeDryRun, nil, kapv1beta1.PolicyRule{
 		Name:   "would-deny",
-		Action: kapv1alpha1.RuleActionDeny,
-		Match:  kapv1alpha1.RuleMatch{Hosts: []string{"pypi.org"}},
+		Action: kapv1beta1.RuleActionDeny,
+		Match:  kapv1beta1.RuleMatch{Hosts: []string{"pypi.org"}},
 	})
-	audit := compile(t, "audit", kapv1alpha1.PolicyModeEnforce, nil, kapv1alpha1.PolicyRule{
+	audit := compile(t, "audit", kapv1beta1.PolicyModeEnforce, nil, kapv1beta1.PolicyRule{
 		Name:   "log-egress",
-		Action: kapv1alpha1.RuleActionAudit,
-		Match:  kapv1alpha1.RuleMatch{Operations: []kapv1alpha1.Operation{kapv1alpha1.OperationEgress}},
+		Action: kapv1beta1.RuleActionAudit,
+		Match:  kapv1beta1.RuleMatch{Operations: []kapv1beta1.Operation{kapv1beta1.OperationEgress}},
 	})
 	d := Authorize(caps, []*CompiledPolicy{dry, audit}, input(egressReq("pypi.org")))
 	if !d.Allowed {
@@ -222,17 +222,17 @@ func TestAuthorizeDryRunAndAudit(t *testing.T) {
 	if !d.Matches[0].DryRun || d.Matches[0].Rule != "would-deny" {
 		t.Errorf("first match = %+v, want dry-run would-deny", d.Matches[0])
 	}
-	if d.Matches[1].Action != kapv1alpha1.RuleActionAudit {
+	if d.Matches[1].Action != kapv1beta1.RuleActionAudit {
 		t.Errorf("second match = %+v, want audit", d.Matches[1])
 	}
 }
 
 func TestTargetMatchingAcrossOperations(t *testing.T) {
 	caps := NewCapabilities("team-a", testSpec())
-	hostsOnly := compile(t, "hosts", kapv1alpha1.PolicyModeEnforce, nil, kapv1alpha1.PolicyRule{
+	hostsOnly := compile(t, "hosts", kapv1beta1.PolicyModeEnforce, nil, kapv1beta1.PolicyRule{
 		Name:   "deny-pypi",
-		Action: kapv1alpha1.RuleActionDeny,
-		Match:  kapv1alpha1.RuleMatch{Hosts: []string{"pypi.org"}},
+		Action: kapv1beta1.RuleActionDeny,
+		Match:  kapv1beta1.RuleMatch{Hosts: []string{"pypi.org"}},
 	})
 	// A rule that targets hosts must not apply to model or tool calls.
 	if d := Authorize(caps, []*CompiledPolicy{hostsOnly}, input(modelReq("openai", "gpt-5"))); !d.Allowed {
@@ -241,9 +241,9 @@ func TestTargetMatchingAcrossOperations(t *testing.T) {
 	if d := Authorize(caps, []*CompiledPolicy{hostsOnly}, input(egressReq("pypi.org"))); d.Allowed {
 		t.Error("host rule did not apply to matching egress")
 	}
-	catchAll := compile(t, "all", kapv1alpha1.PolicyModeEnforce, nil, kapv1alpha1.PolicyRule{
+	catchAll := compile(t, "all", kapv1beta1.PolicyModeEnforce, nil, kapv1beta1.PolicyRule{
 		Name:   "prod-only",
-		Action: kapv1alpha1.RuleActionDeny,
+		Action: kapv1beta1.RuleActionDeny,
 		When:   `agent.labels["tier"] != "prod"`,
 	})
 	if d := Authorize(caps, []*CompiledPolicy{catchAll}, input(modelReq("openai", "gpt-5"))); !d.Allowed {
@@ -253,23 +253,23 @@ func TestTargetMatchingAcrossOperations(t *testing.T) {
 
 func TestAuthorizeAgentCalls(t *testing.T) {
 	caps := NewCapabilities("team-a", testSpec())
-	policies := []*CompiledPolicy{compile(t, "agents", kapv1alpha1.PolicyModeEnforce, nil,
-		kapv1alpha1.PolicyRule{
+	policies := []*CompiledPolicy{compile(t, "agents", kapv1beta1.PolicyModeEnforce, nil,
+		kapv1beta1.PolicyRule{
 			Name:   "no-card-numbers",
-			Action: kapv1alpha1.RuleActionDeny,
-			Match:  kapv1alpha1.RuleMatch{Agents: []string{"finance/*"}},
+			Action: kapv1beta1.RuleActionDeny,
+			Match:  kapv1beta1.RuleMatch{Agents: []string{"finance/*"}},
 			When:   `request.agent.text.contains("4111")`,
 		},
-		kapv1alpha1.PolicyRule{
+		kapv1beta1.PolicyRule{
 			Name:   "metadata",
-			Action: kapv1alpha1.RuleActionDeny,
-			Match:  kapv1alpha1.RuleMatch{Operations: []kapv1alpha1.Operation{kapv1alpha1.OperationAgentCall}},
+			Action: kapv1beta1.RuleActionDeny,
+			Match:  kapv1beta1.RuleMatch{Operations: []kapv1beta1.Operation{kapv1beta1.OperationAgentCall}},
 			When:   `has(request.agent.message.metadata) && has(request.agent.message.metadata.internal)`,
 		},
-		kapv1alpha1.PolicyRule{
+		kapv1beta1.PolicyRule{
 			Name:   "delegated-runs-read-only",
-			Action: kapv1alpha1.RuleActionDeny,
-			Match:  kapv1alpha1.RuleMatch{Tools: []string{"*/delete_*"}},
+			Action: kapv1beta1.RuleActionDeny,
+			Match:  kapv1beta1.RuleMatch{Tools: []string{"*/delete_*"}},
 			When:   `run.depth > 0 && run.caller.agent != "supervisor"`,
 		},
 	)}
@@ -315,13 +315,13 @@ func TestCompileErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &kapv1alpha1.AgentPolicy{
+	p := &kapv1beta1.AgentPolicy{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "bad"},
-		Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{
-			{Name: "syntax", Action: kapv1alpha1.RuleActionDeny, When: `request.tool.name ==`},
-			{Name: "not-bool", Action: kapv1alpha1.RuleActionDeny, When: `"string"`},
-			{Name: "unknown-var", Action: kapv1alpha1.RuleActionDeny, When: `user.name == "x"`},
-			{Name: "ok", Action: kapv1alpha1.RuleActionDeny, When: `run.steps > 10`},
+		Spec: kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{
+			{Name: "syntax", Action: kapv1beta1.RuleActionDeny, When: `request.tool.name ==`},
+			{Name: "not-bool", Action: kapv1beta1.RuleActionDeny, When: `"string"`},
+			{Name: "unknown-var", Action: kapv1beta1.RuleActionDeny, When: `user.name == "x"`},
+			{Name: "ok", Action: kapv1beta1.RuleActionDeny, When: `run.steps > 10`},
 		}},
 	}
 	_, err = c.Compile(p)
@@ -339,8 +339,8 @@ func TestCompileErrors(t *testing.T) {
 }
 
 func TestPolicySelector(t *testing.T) {
-	p := compile(t, "sel", kapv1alpha1.PolicyModeEnforce, map[string]string{"tier": "prod"}, kapv1alpha1.PolicyRule{
-		Name: "r", Action: kapv1alpha1.RuleActionAudit,
+	p := compile(t, "sel", kapv1beta1.PolicyModeEnforce, map[string]string{"tier": "prod"}, kapv1beta1.PolicyRule{
+		Name: "r", Action: kapv1beta1.RuleActionAudit,
 	})
 	if !p.Selects(map[string]string{"tier": "prod", "team": "a"}) {
 		t.Error("policy should select prod agent")
@@ -350,9 +350,9 @@ func TestPolicySelector(t *testing.T) {
 	}
 }
 
-func approvalRule(name string, tools ...string) kapv1alpha1.PolicyRule {
-	return kapv1alpha1.PolicyRule{Name: name, Action: kapv1alpha1.RuleActionRequireApproval,
-		Match: kapv1alpha1.RuleMatch{Tools: tools}}
+func approvalRule(name string, tools ...string) kapv1beta1.PolicyRule {
+	return kapv1beta1.PolicyRule{Name: name, Action: kapv1beta1.RuleActionRequireApproval,
+		Match: kapv1beta1.RuleMatch{Tools: tools}}
 }
 
 func TestAuthorizeRequireApproval(t *testing.T) {
@@ -360,12 +360,12 @@ func TestAuthorizeRequireApproval(t *testing.T) {
 	refunds := approvalRule("large-issues", "jira/create_issue")
 	refunds.When = `request.tool.arguments.priority == "P1"`
 	refunds.Message = "P1 issues page the on-call engineer."
-	approvals := compile(t, "approvals", kapv1alpha1.PolicyModeEnforce, nil, refunds, approvalRule("repos", "github/*_repo"))
-	second := compile(t, "second", kapv1alpha1.PolicyModeEnforce, nil, approvalRule("deletes", "*/delete_*"))
-	deny := compile(t, "deny", kapv1alpha1.PolicyModeEnforce, nil, kapv1alpha1.PolicyRule{
-		Name: "no-archive", Action: kapv1alpha1.RuleActionDeny, Match: kapv1alpha1.RuleMatch{Tools: []string{"github/archive_repo"}},
+	approvals := compile(t, "approvals", kapv1beta1.PolicyModeEnforce, nil, refunds, approvalRule("repos", "github/*_repo"))
+	second := compile(t, "second", kapv1beta1.PolicyModeEnforce, nil, approvalRule("deletes", "*/delete_*"))
+	deny := compile(t, "deny", kapv1beta1.PolicyModeEnforce, nil, kapv1beta1.PolicyRule{
+		Name: "no-archive", Action: kapv1beta1.RuleActionDeny, Match: kapv1beta1.RuleMatch{Tools: []string{"github/archive_repo"}},
 	})
-	dry := compile(t, "dry", kapv1alpha1.PolicyModeDryRun, nil, approvalRule("would-hold", "github/get_*"))
+	dry := compile(t, "dry", kapv1beta1.PolicyModeDryRun, nil, approvalRule("would-hold", "github/get_*"))
 	policies := []*CompiledPolicy{approvals, second, deny, dry}
 
 	tests := []struct {
@@ -405,7 +405,7 @@ func TestAuthorizeRequireApproval(t *testing.T) {
 // A RequireApproval rule that reaches a request other than a tool call, which
 // the API server's validation prevents, denies it.
 func TestRequireApprovalDeniesOtherOperations(t *testing.T) {
-	p := &CompiledPolicy{Key: "team-a/broken", Rules: []CompiledRule{{Name: "hold-all", Action: kapv1alpha1.RuleActionRequireApproval}}}
+	p := &CompiledPolicy{Key: "team-a/broken", Rules: []CompiledRule{{Name: "hold-all", Action: kapv1beta1.RuleActionRequireApproval}}}
 	d := Authorize(NewCapabilities("team-a", testSpec()), []*CompiledPolicy{p}, input(egressReq("pypi.org")))
 	if d.Allowed || d.Source != SourcePolicy || d.Approval != nil || !strings.Contains(d.Reason, "tool calls only") {
 		t.Fatalf("decision = %+v, want a policy denial", d)
@@ -417,29 +417,29 @@ func TestCompileApprovalErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	timeout := func(d time.Duration) *kapv1alpha1.ApprovalSettings {
-		return &kapv1alpha1.ApprovalSettings{Timeout: &metav1.Duration{Duration: d}}
+	timeout := func(d time.Duration) *kapv1beta1.ApprovalSettings {
+		return &kapv1beta1.ApprovalSettings{Timeout: &metav1.Duration{Duration: d}}
 	}
 	tests := []struct {
 		name string
-		rule kapv1alpha1.PolicyRule
+		rule kapv1beta1.PolicyRule
 		want string
 	}{
-		{"approval on deny rule", kapv1alpha1.PolicyRule{Name: "r", Action: kapv1alpha1.RuleActionDeny,
-			Approval: &kapv1alpha1.ApprovalSettings{}}, "only valid with the RequireApproval action"},
-		{"no tool match", kapv1alpha1.PolicyRule{Name: "r", Action: kapv1alpha1.RuleActionRequireApproval}, "tool calls only"},
-		{"mixed operations", kapv1alpha1.PolicyRule{Name: "r", Action: kapv1alpha1.RuleActionRequireApproval,
-			Match: kapv1alpha1.RuleMatch{Operations: []kapv1alpha1.Operation{kapv1alpha1.OperationToolCall, kapv1alpha1.OperationEgress}}}, "tool calls only"},
-		{"timeout too short", kapv1alpha1.PolicyRule{Name: "r", Action: kapv1alpha1.RuleActionRequireApproval,
-			Match: kapv1alpha1.RuleMatch{Tools: []string{"*"}}, Approval: timeout(time.Second)}, "between 10s and 24h0m0s"},
-		{"timeout too long", kapv1alpha1.PolicyRule{Name: "r", Action: kapv1alpha1.RuleActionRequireApproval,
-			Match: kapv1alpha1.RuleMatch{Tools: []string{"*"}}, Approval: timeout(48 * time.Hour)}, "between 10s and 24h0m0s"},
+		{"approval on deny rule", kapv1beta1.PolicyRule{Name: "r", Action: kapv1beta1.RuleActionDeny,
+			Approval: &kapv1beta1.ApprovalSettings{}}, "only valid with the RequireApproval action"},
+		{"no tool match", kapv1beta1.PolicyRule{Name: "r", Action: kapv1beta1.RuleActionRequireApproval}, "tool calls only"},
+		{"mixed operations", kapv1beta1.PolicyRule{Name: "r", Action: kapv1beta1.RuleActionRequireApproval,
+			Match: kapv1beta1.RuleMatch{Operations: []kapv1beta1.Operation{kapv1beta1.OperationToolCall, kapv1beta1.OperationEgress}}}, "tool calls only"},
+		{"timeout too short", kapv1beta1.PolicyRule{Name: "r", Action: kapv1beta1.RuleActionRequireApproval,
+			Match: kapv1beta1.RuleMatch{Tools: []string{"*"}}, Approval: timeout(time.Second)}, "between 10s and 24h0m0s"},
+		{"timeout too long", kapv1beta1.PolicyRule{Name: "r", Action: kapv1beta1.RuleActionRequireApproval,
+			Match: kapv1beta1.RuleMatch{Tools: []string{"*"}}, Approval: timeout(48 * time.Hour)}, "between 10s and 24h0m0s"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := c.Compile(&kapv1alpha1.AgentPolicy{
+			_, err := c.Compile(&kapv1beta1.AgentPolicy{
 				ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "p"},
-				Spec:       kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{tt.rule}},
+				Spec:       kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{tt.rule}},
 			})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("Compile() error = %v, want it to contain %q", err, tt.want)
@@ -447,15 +447,15 @@ func TestCompileApprovalErrors(t *testing.T) {
 		})
 	}
 
-	ok := kapv1alpha1.PolicyRule{Name: "r", Action: kapv1alpha1.RuleActionRequireApproval,
-		Match: kapv1alpha1.RuleMatch{Operations: []kapv1alpha1.Operation{kapv1alpha1.OperationToolCall}}, Approval: timeout(time.Hour)}
-	if _, err := c.Compile(&kapv1alpha1.AgentPolicy{Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{ok}}}); err != nil {
+	ok := kapv1beta1.PolicyRule{Name: "r", Action: kapv1beta1.RuleActionRequireApproval,
+		Match: kapv1beta1.RuleMatch{Operations: []kapv1beta1.Operation{kapv1beta1.OperationToolCall}}, Approval: timeout(time.Hour)}
+	if _, err := c.Compile(&kapv1beta1.AgentPolicy{Spec: kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{ok}}}); err != nil {
 		t.Fatalf("Compile() error = %v for a valid rule", err)
 	}
 	if got := ApprovalTimeout(&ok); got != time.Hour {
 		t.Errorf("ApprovalTimeout() = %s, want 1h", got)
 	}
-	if got := ApprovalTimeout(&kapv1alpha1.PolicyRule{}); got != kapv1alpha1.DefaultApprovalTimeout {
+	if got := ApprovalTimeout(&kapv1beta1.PolicyRule{}); got != kapv1beta1.DefaultApprovalTimeout {
 		t.Errorf("ApprovalTimeout() = %s, want the default", got)
 	}
 }

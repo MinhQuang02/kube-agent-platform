@@ -11,7 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // TestAnomalies checks that an agent's first use of a tool and a run with far
@@ -22,10 +22,10 @@ func TestAnomalies(t *testing.T) {
 	ns := namespace(t)
 	governedMocks(t, ns)
 	ctx := context.Background()
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "habitual"},
-		Spec: kapv1alpha1.AgentSpec{
-			Tools: []kapv1alpha1.ToolAccess{{Server: "mock-tools", Allow: []string{"echo", "whoami"}}},
+		Spec: kapv1beta1.AgentSpec{
+			Tools: []kapv1beta1.ToolAccess{{Server: "mock-tools", Allow: []string{"echo", "whoami"}}},
 		},
 	}
 	// The first task makes the agent's history: runs with one call each. The
@@ -45,9 +45,9 @@ fi
 		t.Fatalf("anomalies of a new agent = %+v", got)
 	}
 
-	task := &kapv1alpha1.AgentTask{
+	task := &kapv1beta1.AgentTask{
 		ObjectMeta: metav1.ObjectMeta{Name: "burst", Namespace: ns},
-		Spec:       kapv1alpha1.AgentTaskSpec{Agent: agent.Name, Input: "burst"},
+		Spec:       kapv1beta1.AgentTaskSpec{Agent: agent.Name, Input: "burst"},
 	}
 	if err := c.Create(ctx, task); err != nil {
 		t.Fatal(err)

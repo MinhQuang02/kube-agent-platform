@@ -34,7 +34,7 @@ are enforced.
 ## AgentPolicy
 
 ```yaml
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentPolicy
 metadata:
   name: guardrails

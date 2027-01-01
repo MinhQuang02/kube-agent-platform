@@ -18,7 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/access"
 	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
@@ -40,10 +40,10 @@ const DefaultAccessPeriod = 14 * 24 * time.Hour
 // accessSources are the objects that the access graphs of the agents of a
 // namespace, or of all namespaces, are computed from.
 type accessSources struct {
-	providers   map[client.ObjectKey]*kapv1alpha1.ModelProvider
-	toolServers map[client.ObjectKey]*kapv1alpha1.ToolServer
+	providers   map[client.ObjectKey]*kapv1beta1.ModelProvider
+	toolServers map[client.ObjectKey]*kapv1beta1.ToolServer
 	// agents are the agents of all namespaces, which may be called from any.
-	agents   map[client.ObjectKey]*kapv1alpha1.Agent
+	agents   map[client.ObjectKey]*kapv1beta1.Agent
 	pods     map[client.ObjectKey][]corev1.Pod
 	rbac     *access.RBAC
 	observed map[client.ObjectKey][]store.Access
@@ -54,26 +54,26 @@ type accessSources struct {
 // of the agents of a namespace, or of one agent, need.
 func (a *RecordsAPI) accessSources(ctx context.Context, ns, agent string) (*accessSources, error) {
 	src := &accessSources{
-		providers:   map[client.ObjectKey]*kapv1alpha1.ModelProvider{},
-		toolServers: map[client.ObjectKey]*kapv1alpha1.ToolServer{},
-		agents:      map[client.ObjectKey]*kapv1alpha1.Agent{},
+		providers:   map[client.ObjectKey]*kapv1beta1.ModelProvider{},
+		toolServers: map[client.ObjectKey]*kapv1beta1.ToolServer{},
+		agents:      map[client.ObjectKey]*kapv1beta1.Agent{},
 		pods:        map[client.ObjectKey][]corev1.Pod{},
 	}
-	providers := &kapv1alpha1.ModelProviderList{}
+	providers := &kapv1beta1.ModelProviderList{}
 	if err := a.Agents.List(ctx, providers, client.InNamespace(ns)); err != nil {
 		return nil, err
 	}
 	for i := range providers.Items {
 		src.providers[client.ObjectKeyFromObject(&providers.Items[i])] = &providers.Items[i]
 	}
-	servers := &kapv1alpha1.ToolServerList{}
+	servers := &kapv1beta1.ToolServerList{}
 	if err := a.Agents.List(ctx, servers, client.InNamespace(ns)); err != nil {
 		return nil, err
 	}
 	for i := range servers.Items {
 		src.toolServers[client.ObjectKeyFromObject(&servers.Items[i])] = &servers.Items[i]
 	}
-	agents := &kapv1alpha1.AgentList{}
+	agents := &kapv1beta1.AgentList{}
 	if err := a.Agents.List(ctx, agents); err != nil {
 		return nil, err
 	}
@@ -82,9 +82,9 @@ func (a *RecordsAPI) accessSources(ctx context.Context, ns, agent string) (*acce
 		src.agents[client.ObjectKeyFromObject(ag)] = a.withRevisions(ctx, ag)
 	}
 	pods := &corev1.PodList{}
-	var podSel client.ListOption = client.HasLabels{kapv1alpha1.LabelAgent}
+	var podSel client.ListOption = client.HasLabels{kapv1beta1.LabelAgent}
 	if agent != "" {
-		podSel = client.MatchingLabels{kapv1alpha1.LabelAgent: agent}
+		podSel = client.MatchingLabels{kapv1beta1.LabelAgent: agent}
 	}
 	if err := a.Agents.List(ctx, pods, client.InNamespace(ns), podSel); err != nil {
 		return nil, err
@@ -94,7 +94,7 @@ func (a *RecordsAPI) accessSources(ctx context.Context, ns, agent string) (*acce
 		if p.DeletionTimestamp != nil || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
 			continue
 		}
-		key := client.ObjectKey{Namespace: p.Namespace, Name: p.Labels[kapv1alpha1.LabelAgent]}
+		key := client.ObjectKey{Namespace: p.Namespace, Name: p.Labels[kapv1beta1.LabelAgent]}
 		src.pods[key] = append(src.pods[key], *p)
 	}
 
@@ -130,7 +130,7 @@ func (a *RecordsAPI) accessSources(ctx context.Context, ns, agent string) (*acce
 
 // withRevisions returns the agent with the grants of all revisions that govern
 // its pods: during a rollout, the agent may reach what any of them may.
-func (a *RecordsAPI) withRevisions(ctx context.Context, agent *kapv1alpha1.Agent) *kapv1alpha1.Agent {
+func (a *RecordsAPI) withRevisions(ctx context.Context, agent *kapv1beta1.Agent) *kapv1beta1.Agent {
 	out, err := revision.Union(ctx, a.Agents, agent)
 	if err != nil {
 		a.log().Error("reading the revisions of an agent failed", "namespace", agent.Namespace, "agent", agent.Name, "error", err)
@@ -140,11 +140,11 @@ func (a *RecordsAPI) withRevisions(ctx context.Context, agent *kapv1alpha1.Agent
 }
 
 // compute returns the access graph of an agent.
-func (src *accessSources) compute(agent *kapv1alpha1.Agent) recordsv1alpha1.AgentAccess {
+func (src *accessSources) compute(agent *kapv1beta1.Agent) recordsv1alpha1.AgentAccess {
 	in := &access.Inputs{
 		Agent:         agent,
-		Providers:     map[string]*kapv1alpha1.ModelProvider{},
-		ToolServers:   map[string]*kapv1alpha1.ToolServer{},
+		Providers:     map[string]*kapv1beta1.ModelProvider{},
+		ToolServers:   map[string]*kapv1beta1.ToolServer{},
 		Agents:        src.agents,
 		Pods:          src.pods[client.ObjectKeyFromObject(agent)],
 		RBAC:          src.rbac,
@@ -229,7 +229,7 @@ func (a *RecordsAPI) getAccess(w http.ResponseWriter, r *http.Request) {
 	if !a.authorize(w, r, attrs) {
 		return
 	}
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := a.Agents.Get(r.Context(), client.ObjectKey{Namespace: ns, Name: name}, agent); err != nil {
 		if apierrors.IsNotFound(err) {
 			writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound,

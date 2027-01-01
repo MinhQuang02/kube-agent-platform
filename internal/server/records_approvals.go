@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/duration"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
@@ -225,9 +225,9 @@ func ineligibleReviewer(u *User, ap *store.Approval) string {
 		if len(rule.Reviewers) == 0 {
 			continue
 		}
-		if !slices.ContainsFunc(rule.Reviewers, func(rv kapv1alpha1.Reviewer) bool {
-			return (rv.Kind == kapv1alpha1.ReviewerKindUser && rv.Name == u.Name) ||
-				(rv.Kind == kapv1alpha1.ReviewerKindGroup && slices.Contains(u.Groups, rv.Name))
+		if !slices.ContainsFunc(rule.Reviewers, func(rv kapv1beta1.Reviewer) bool {
+			return (rv.Kind == kapv1beta1.ReviewerKindUser && rv.Name == u.Name) ||
+				(rv.Kind == kapv1beta1.ReviewerKindGroup && slices.Contains(u.Groups, rv.Name))
 		}) {
 			return fmt.Sprintf("user %q is not a reviewer of policy %s rule %q", u.Name, rule.Policy, rule.Rule)
 		}

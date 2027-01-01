@@ -14,7 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // PrometheusRuleGVK is the kind of the Prometheus Operator's rule objects.
@@ -24,7 +24,7 @@ var PrometheusRuleGVK = schema.GroupVersionKind{Group: "monitoring.coreos.com", 
 const sloRuleSuffix = "-slos"
 
 // SLORuleName returns the name of the PrometheusRule of an agent's SLOs.
-func SLORuleName(agent *kapv1alpha1.Agent) string { return agent.Name + sloRuleSuffix }
+func SLORuleName(agent *kapv1beta1.Agent) string { return agent.Name + sloRuleSuffix }
 
 // errorRatioWindows are the windows over which the error ratio of every SLO is
 // recorded: the short and long windows of the burn rate alerts.
@@ -71,7 +71,7 @@ type rule struct {
 // sloRuleGroups returns a rule group for every SLO of the agent, with
 // recording rules for the error ratio, the objective and the remaining error
 // budget, and burn rate alerts.
-func sloRuleGroups(agent *kapv1alpha1.Agent) ([]ruleGroup, error) {
+func sloRuleGroups(agent *kapv1beta1.Agent) ([]ruleGroup, error) {
 	groups := make([]ruleGroup, 0, len(agent.Spec.SLOs))
 	for i := range agent.Spec.SLOs {
 		g, err := sloRuleGroup(agent, &agent.Spec.SLOs[i])
@@ -83,7 +83,7 @@ func sloRuleGroups(agent *kapv1alpha1.Agent) ([]ruleGroup, error) {
 	return groups, nil
 }
 
-func sloRuleGroup(agent *kapv1alpha1.Agent, slo *kapv1alpha1.ServiceLevelObjective) (ruleGroup, error) {
+func sloRuleGroup(agent *kapv1beta1.Agent, slo *kapv1beta1.ServiceLevelObjective) (ruleGroup, error) {
 	errorRatio, err := errorRatioExpr(agent, slo)
 	if err != nil {
 		return ruleGroup{}, err
@@ -184,7 +184,7 @@ func sloRuleGroup(agent *kapv1alpha1.Agent, slo *kapv1alpha1.ServiceLevelObjecti
 
 // errorRatioExpr returns a function that builds the expression of the SLO's
 // error ratio over a window.
-func errorRatioExpr(agent *kapv1alpha1.Agent, slo *kapv1alpha1.ServiceLevelObjective) (func(string) string, error) {
+func errorRatioExpr(agent *kapv1beta1.Agent, slo *kapv1beta1.ServiceLevelObjective) (func(string) string, error) {
 	sel := func(extra ...string) string {
 		m := append([]string{fmt.Sprintf("namespace=%q", agent.Namespace), fmt.Sprintf("agent=%q", agent.Name)}, extra...)
 		return "{" + strings.Join(m, ",") + "}"
@@ -211,13 +211,13 @@ func errorRatioExpr(agent *kapv1alpha1.Agent, slo *kapv1alpha1.ServiceLevelObjec
 
 	op := slo.Operation
 	if op == "" {
-		op = kapv1alpha1.StepKindModelCall
+		op = kapv1beta1.StepKindModelCall
 	}
 	kind := fmt.Sprintf("kind=%q", op)
 	switch slo.Indicator {
-	case kapv1alpha1.SLIAvailability:
+	case kapv1beta1.SLIAvailability:
 		return badOverTotal("kap_step_errors_total", sel(kind), "kap_steps_total", sel(kind, `decision="allowed"`)), nil
-	case kapv1alpha1.SLILatency:
+	case kapv1beta1.SLILatency:
 		d, err := time.ParseDuration(slo.Threshold)
 		if err != nil {
 			return nil, fmt.Errorf("latency threshold %q: %w", slo.Threshold, err)
@@ -227,12 +227,12 @@ func errorRatioExpr(agent *kapv1alpha1.Agent, slo *kapv1alpha1.ServiceLevelObjec
 			return nil, fmt.Errorf("latency threshold %q: %w", slo.Threshold, err)
 		}
 		return notWithin("kap_step_duration_seconds", le, kind), nil
-	case kapv1alpha1.SLIDenials:
+	case kapv1beta1.SLIDenials:
 		return badOverTotal("kap_steps_total", sel(`decision="denied"`), "kap_steps_total", sel()), nil
-	case kapv1alpha1.SLIToolErrors:
+	case kapv1beta1.SLIToolErrors:
 		return badOverTotal("kap_tool_call_errors_total", sel(),
 			"kap_steps_total", sel(`kind="ToolCall"`, `decision="allowed"`)), nil
-	case kapv1alpha1.SLIRunCost:
+	case kapv1beta1.SLIRunCost:
 		cost, err := strconv.ParseFloat(slo.Threshold, 64)
 		if err != nil {
 			return nil, fmt.Errorf("run cost threshold %q: %w", slo.Threshold, err)
@@ -275,7 +275,7 @@ func ratString(r *big.Rat) string {
 }
 
 // desiredSLORule returns the PrometheusRule of the agent's SLOs.
-func desiredSLORule(agent *kapv1alpha1.Agent, extraLabels map[string]string) (*unstructured.Unstructured, error) {
+func desiredSLORule(agent *kapv1beta1.Agent, extraLabels map[string]string) (*unstructured.Unstructured, error) {
 	groups, err := sloRuleGroups(agent)
 	if err != nil {
 		return nil, err
@@ -313,7 +313,7 @@ type sloOutcome struct {
 
 // reconcileSLOs applies the PrometheusRule of the agent's SLOs, or deletes it
 // when the agent has none.
-func (r *AgentReconciler) reconcileSLOs(ctx context.Context, agent *kapv1alpha1.Agent) (*sloOutcome, error) {
+func (r *AgentReconciler) reconcileSLOs(ctx context.Context, agent *kapv1beta1.Agent) (*sloOutcome, error) {
 	_, err := r.RESTMapper().RESTMapping(PrometheusRuleGVK.GroupKind(), PrometheusRuleGVK.Version)
 	available := err == nil
 	if err != nil && !meta.IsNoMatchError(err) {
@@ -332,21 +332,21 @@ func (r *AgentReconciler) reconcileSLOs(ctx context.Context, agent *kapv1alpha1.
 	}
 	if !available {
 		return &sloOutcome{
-			reason:  kapv1alpha1.ReasonPrometheusOperatorMissing,
+			reason:  kapv1beta1.ReasonPrometheusOperatorMissing,
 			message: "the PrometheusRule API (monitoring.coreos.com/v1) is not available; install the Prometheus Operator",
 			retry:   true,
 		}, nil
 	}
 	desired, err := desiredSLORule(agent, r.RuleLabels)
 	if err != nil {
-		return &sloOutcome{reason: kapv1alpha1.ReasonReconcileFailed, message: err.Error()}, nil //nolint:nilerr // reported in the condition; retrying cannot fix invalid SLOs
+		return &sloOutcome{reason: kapv1beta1.ReasonReconcileFailed, message: err.Error()}, nil //nolint:nilerr // reported in the condition; retrying cannot fix invalid SLOs
 	}
 	if err := r.applyOwned(ctx, agent, desired); err != nil {
-		return &sloOutcome{reason: kapv1alpha1.ReasonReconcileFailed, message: err.Error()}, err
+		return &sloOutcome{reason: kapv1beta1.ReasonReconcileFailed, message: err.Error()}, err
 	}
 	return &sloOutcome{
 		ready:   true,
-		reason:  kapv1alpha1.ReasonRulesApplied,
+		reason:  kapv1beta1.ReasonRulesApplied,
 		message: fmt.Sprintf("PrometheusRule %s applied", desired.GetName()),
 	}, nil
 }

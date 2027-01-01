@@ -13,7 +13,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // Secret names and keys.
@@ -163,7 +163,7 @@ func (m *Manager) newSecret(name string, typ corev1.SecretType, data map[string]
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      name,
 			Namespace: m.Namespace,
-			Labels:    map[string]string{kapv1alpha1.LabelManagedBy: kapv1alpha1.ManagedByValue},
+			Labels:    map[string]string{kapv1beta1.LabelManagedBy: kapv1beta1.ManagedByValue},
 		},
 		Type: typ,
 		Data: data,
@@ -184,7 +184,7 @@ func (m *Manager) PublishCA(ctx context.Context, caCert []byte) error {
 		if apierrors.IsNotFound(err) {
 			cm = &corev1.ConfigMap{
 				ObjectMeta: metav1.ObjectMeta{Name: CABundleConfigMapName, Namespace: m.Namespace,
-					Labels: map[string]string{kapv1alpha1.LabelManagedBy: kapv1alpha1.ManagedByValue}},
+					Labels: map[string]string{kapv1beta1.LabelManagedBy: kapv1beta1.ManagedByValue}},
 				Data: map[string]string{KeyCACert: string(caCert)},
 			}
 			err = m.Client.Create(ctx, cm)

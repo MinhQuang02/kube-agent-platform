@@ -17,7 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // loadResult is a line of the load generator's output.
@@ -79,24 +79,24 @@ func TestSidecarOverhead(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Name: "mock-llm", Namespace: ns},
 			StringData: map[string]string{"api-key": providerKey},
 		},
-		&kapv1alpha1.ModelProvider{
+		&kapv1beta1.ModelProvider{
 			ObjectMeta: metav1.ObjectMeta{Name: "mock", Namespace: ns},
-			Spec: kapv1alpha1.ModelProviderSpec{
-				Type:           kapv1alpha1.ProviderTypeOpenAI,
+			Spec: kapv1beta1.ModelProviderSpec{
+				Type:           kapv1beta1.ProviderTypeOpenAI,
 				BaseURL:        baseURL,
-				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
-				Models: []kapv1alpha1.ModelDefinition{{
+				CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
+				Models: []kapv1beta1.ModelDefinition{{
 					Name:    "mock-1",
-					Pricing: &kapv1alpha1.ModelPricing{InputPerMillionTokens: "1.00", OutputPerMillionTokens: "2.00"},
+					Pricing: &kapv1beta1.ModelPricing{InputPerMillionTokens: "1.00", OutputPerMillionTokens: "2.00"},
 				}},
 			},
 		},
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "loadgen", Namespace: ns},
-			Spec: kapv1alpha1.AgentSpec{
-				Mode:   kapv1alpha1.AgentModeTask,
-				Models: []kapv1alpha1.ModelAccess{{Provider: "mock"}},
-				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+			Spec: kapv1beta1.AgentSpec{
+				Mode:   kapv1beta1.AgentModeTask,
+				Models: []kapv1beta1.ModelAccess{{Provider: "mock"}},
+				Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 					Spec: corev1.PodSpec{Containers: []corev1.Container{{
 						Name:            "agent",
 						Image:           mockLLMImage(),
@@ -107,9 +107,9 @@ func TestSidecarOverhead(t *testing.T) {
 				}},
 			},
 		},
-		&kapv1alpha1.AgentTask{
+		&kapv1beta1.AgentTask{
 			ObjectMeta: metav1.ObjectMeta{Name: "load", Namespace: ns},
-			Spec:       kapv1alpha1.AgentTaskSpec{Agent: "loadgen"},
+			Spec:       kapv1beta1.AgentTaskSpec{Agent: "loadgen"},
 		},
 	}
 	for _, obj := range objs {
@@ -120,7 +120,7 @@ func TestSidecarOverhead(t *testing.T) {
 	var pod corev1.Pod
 	eventually(t, "the task's pod to start", func(ctx context.Context) error {
 		pods := &corev1.PodList{}
-		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1alpha1.LabelAgentTask: "load"}); err != nil {
+		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1beta1.LabelAgentTask: "load"}); err != nil {
 			return err
 		}
 		if len(pods.Items) == 0 || pods.Items[0].Status.Phase == corev1.PodPending {

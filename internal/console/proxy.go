@@ -37,11 +37,11 @@ const name = `[a-z0-9]([-a-z0-9.]*[a-z0-9])?`
 var routes = []route{
 	{method: http.MethodGet, path: regexp.MustCompile(`^/api/v1/namespaces(/` + name + `)?$`)},
 	{method: http.MethodGet, path: regexp.MustCompile(`^/api/v1(/namespaces/` + name + `)?/(pods|events)(/` + name + `)?$`)},
-	{method: http.MethodGet, path: regexp.MustCompile(`^/apis/kap\.dev/v1alpha1(/[-a-z0-9./]*)?$`)},
+	{method: http.MethodGet, path: regexp.MustCompile(`^/apis/kap\.dev/v1beta1(/[-a-z0-9./]*)?$`)},
 	{method: http.MethodGet, path: regexp.MustCompile(`^/apis/records\.kap\.dev/v1alpha1(/[-a-z0-9./]*)?$`)},
 	{
 		method:       http.MethodPatch,
-		path:         regexp.MustCompile(`^/apis/kap\.dev/v1alpha1/namespaces/` + name + `/agents/` + name + `$`),
+		path:         regexp.MustCompile(`^/apis/kap\.dev/v1beta1/namespaces/` + name + `/agents/` + name + `$`),
 		contentTypes: []string{"application/merge-patch+json"},
 	},
 	{

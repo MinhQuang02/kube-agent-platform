@@ -7,14 +7,14 @@ import (
 	"strings"
 	"testing"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
 func TestFromPolicy(t *testing.T) {
 	d := FromPolicy(policy.Decision{
 		Source: policy.SourcePolicy, Reason: "no", Policy: "team-a/p", Rule: "r",
-		Matches: []policy.RuleMatch{{Policy: "team-a/p", Rule: "r", Action: kapv1alpha1.RuleActionDeny}},
+		Matches: []policy.RuleMatch{{Policy: "team-a/p", Rule: "r", Action: kapv1beta1.RuleActionDeny}},
 	})
 	if d.Allowed || d.Source != policy.SourcePolicy || d.Policy != "team-a/p" || d.Rule != "r" || len(d.Matches) != 1 {
 		t.Errorf("FromPolicy() = %+v", d)

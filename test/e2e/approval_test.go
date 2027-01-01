@@ -16,7 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 	"github.com/MinhQuang02/kube-agent-platform/internal/server"
@@ -37,31 +37,31 @@ func TestApprovals(t *testing.T) {
 	if err := c.Create(ctx, hooks); err != nil {
 		t.Fatal(err)
 	}
-	url := kapv1alpha1.SecretKeyReference{Name: "hooks", Key: "url"}
-	p := &kapv1alpha1.AgentPolicy{
+	url := kapv1beta1.SecretKeyReference{Name: "hooks", Key: "url"}
+	p := &kapv1beta1.AgentPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "issues", Namespace: ns},
-		Spec: kapv1alpha1.AgentPolicySpec{
+		Spec: kapv1beta1.AgentPolicySpec{
 			AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"approvals": "on"}},
-			Rules: []kapv1alpha1.PolicyRule{{
-				Name: "review-issues", Action: kapv1alpha1.RuleActionRequireApproval,
-				Match:   kapv1alpha1.RuleMatch{Tools: []string{"mock-tools/create_issue"}},
+			Rules: []kapv1beta1.PolicyRule{{
+				Name: "review-issues", Action: kapv1beta1.RuleActionRequireApproval,
+				Match:   kapv1beta1.RuleMatch{Tools: []string{"mock-tools/create_issue"}},
 				When:    `request.tool.arguments.project != "QA"`,
 				Message: "Issues outside QA need a reviewer.",
-				Approval: &kapv1alpha1.ApprovalSettings{
+				Approval: &kapv1beta1.ApprovalSettings{
 					Timeout: &metav1.Duration{Duration: 2 * time.Minute},
-					Webhooks: []kapv1alpha1.ApprovalWebhook{{
+					Webhooks: []kapv1beta1.ApprovalWebhook{{
 						URLSecretRef:        url,
-						SigningKeySecretRef: &kapv1alpha1.SecretKeyReference{Name: "hooks", Key: "signing-key"},
+						SigningKeySecretRef: &kapv1beta1.SecretKeyReference{Name: "hooks", Key: "signing-key"},
 						IncludeArguments:    true,
 					}},
 				},
 			}, {
-				Name: "review-qa", Action: kapv1alpha1.RuleActionRequireApproval,
-				Match: kapv1alpha1.RuleMatch{Tools: []string{"mock-tools/create_issue"}},
+				Name: "review-qa", Action: kapv1beta1.RuleActionRequireApproval,
+				Match: kapv1beta1.RuleMatch{Tools: []string{"mock-tools/create_issue"}},
 				When:  `request.tool.arguments.project == "QA"`,
-				Approval: &kapv1alpha1.ApprovalSettings{
+				Approval: &kapv1beta1.ApprovalSettings{
 					Timeout:  &metav1.Duration{Duration: 10 * time.Second},
-					Webhooks: []kapv1alpha1.ApprovalWebhook{{URLSecretRef: url}},
+					Webhooks: []kapv1beta1.ApprovalWebhook{{URLSecretRef: url}},
 				},
 			}},
 		},
@@ -76,10 +76,10 @@ func TestApprovals(t *testing.T) {
 	reviewed := make(chan error, 1)
 	go func() { reviewed <- review(reviewCtx, ns) }()
 
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "reviewed", Labels: map[string]string{"approvals": "on"}},
-		Spec: kapv1alpha1.AgentSpec{
-			Tools: []kapv1alpha1.ToolAccess{{Server: "mock-tools", Allow: []string{"create_issue", "echo"}}},
+		Spec: kapv1beta1.AgentSpec{
+			Tools: []kapv1beta1.ToolAccess{{Server: "mock-tools", Allow: []string{"create_issue", "echo"}}},
 		},
 	}
 	_, results, logs := runTask(t, ns, agent, `

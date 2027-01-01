@@ -25,7 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 const (
@@ -43,7 +43,7 @@ var (
 func TestMain(m *testing.M) {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(kapv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(kapv1beta1.AddToScheme(scheme))
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "loading kubeconfig: %v\n", err)
@@ -66,10 +66,10 @@ func TestMain(m *testing.M) {
 // createInRuntimeClass creates an object. Agents run with the RuntimeClass that
 // AGENT_RUNTIME_CLASS names, so that the tests also cover sandboxed runtimes.
 func createInRuntimeClass(ctx context.Context, w client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
-	agent, ok := obj.(*kapv1alpha1.Agent)
+	agent, ok := obj.(*kapv1beta1.Agent)
 	if class := os.Getenv("AGENT_RUNTIME_CLASS"); ok && class != "" && agent.Spec.Workload.Template != nil {
 		if agent.Spec.Runtime == nil {
-			agent.Spec.Runtime = &kapv1alpha1.RuntimeSpec{}
+			agent.Spec.Runtime = &kapv1beta1.RuntimeSpec{}
 		}
 		agent.Spec.Runtime.RuntimeClassName = &class
 	}
@@ -92,13 +92,13 @@ func namespace(t *testing.T) string {
 }
 
 func dumpNamespace(t *testing.T, ns string) {
-	agents := &kapv1alpha1.AgentList{}
+	agents := &kapv1beta1.AgentList{}
 	if err := c.List(context.Background(), agents, client.InNamespace(ns)); err == nil {
 		for i := range agents.Items {
 			t.Logf("agent %s status: %+v", agents.Items[i].Name, agents.Items[i].Status)
 		}
 	}
-	tasks := &kapv1alpha1.AgentTaskList{}
+	tasks := &kapv1beta1.AgentTaskList{}
 	if err := c.List(context.Background(), tasks, client.InNamespace(ns)); err == nil {
 		for i := range tasks.Items {
 			t.Logf("task %s status: %+v", tasks.Items[i].Name, tasks.Items[i].Status)
@@ -138,12 +138,12 @@ func container(image string, command ...string) corev1.Container {
 func TestServiceAgent(t *testing.T) {
 	ns := namespace(t)
 	ctx := context.Background()
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "service", Namespace: ns},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode:     kapv1alpha1.AgentModeService,
+		Spec: kapv1beta1.AgentSpec{
+			Mode:     kapv1beta1.AgentModeService,
 			Replicas: ptr.To[int32](1),
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{Containers: []corev1.Container{container(pauseImage)}},
 			}},
 		},
@@ -163,11 +163,11 @@ func TestServiceAgent(t *testing.T) {
 		return nil
 	})
 	eventually(t, "agent to report its running pod", func(ctx context.Context) error {
-		current := &kapv1alpha1.Agent{}
+		current := &kapv1beta1.Agent{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(agent), current); err != nil {
 			return err
 		}
-		if !meta.IsStatusConditionTrue(current.Status.Conditions, kapv1alpha1.ConditionReady) {
+		if !meta.IsStatusConditionTrue(current.Status.Conditions, kapv1beta1.ConditionReady) {
 			return fmt.Errorf("agent not ready: %+v", current.Status.Conditions)
 		}
 		if current.Status.Pods != 1 {
@@ -178,11 +178,11 @@ func TestServiceAgent(t *testing.T) {
 
 	// Quarantine isolates the agent's pods with a deny-all NetworkPolicy.
 	eventually(t, "quarantine update", func(ctx context.Context) error {
-		current := &kapv1alpha1.Agent{}
+		current := &kapv1beta1.Agent{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(agent), current); err != nil {
 			return err
 		}
-		current.Spec.Quarantine = &kapv1alpha1.QuarantineSpec{Reason: "e2e"}
+		current.Spec.Quarantine = &kapv1beta1.QuarantineSpec{Reason: "e2e"}
 		return c.Update(ctx, current)
 	})
 	eventually(t, "quarantine network policy", func(ctx context.Context) error {
@@ -191,7 +191,7 @@ func TestServiceAgent(t *testing.T) {
 
 	// Suspending scales the agent to zero pods.
 	eventually(t, "suspend update", func(ctx context.Context) error {
-		current := &kapv1alpha1.Agent{}
+		current := &kapv1beta1.Agent{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(agent), current); err != nil {
 			return err
 		}
@@ -199,7 +199,7 @@ func TestServiceAgent(t *testing.T) {
 		return c.Update(ctx, current)
 	})
 	eventually(t, "agent to have no pods", func(ctx context.Context) error {
-		current := &kapv1alpha1.Agent{}
+		current := &kapv1beta1.Agent{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(agent), current); err != nil {
 			return err
 		}
@@ -213,34 +213,34 @@ func TestServiceAgent(t *testing.T) {
 func TestTaskAgent(t *testing.T) {
 	ns := namespace(t)
 	ctx := context.Background()
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: ns},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode: kapv1alpha1.AgentModeTask,
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+		Spec: kapv1beta1.AgentSpec{
+			Mode: kapv1beta1.AgentModeTask,
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{Containers: []corev1.Container{
 					container(busyboxImage, "sh", "-c", `test -n "$KAP_TASK_INPUT" && echo "$KAP_TASK_INPUT"`),
 				}},
 			}},
-			Limits: &kapv1alpha1.RunLimits{MaxDuration: &metav1.Duration{Duration: 2 * time.Minute}},
+			Limits: &kapv1beta1.RunLimits{MaxDuration: &metav1.Duration{Duration: 2 * time.Minute}},
 		},
 	}
 	if err := c.Create(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	task := &kapv1alpha1.AgentTask{
+	task := &kapv1beta1.AgentTask{
 		ObjectMeta: metav1.ObjectMeta{Name: "echo", Namespace: ns},
-		Spec:       kapv1alpha1.AgentTaskSpec{Agent: "worker", Input: "hello from e2e"},
+		Spec:       kapv1beta1.AgentTaskSpec{Agent: "worker", Input: "hello from e2e"},
 	}
 	if err := c.Create(ctx, task); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "task to succeed", func(ctx context.Context) error {
-		current := &kapv1alpha1.AgentTask{}
+		current := &kapv1beta1.AgentTask{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(task), current); err != nil {
 			return err
 		}
-		if current.Status.Phase != kapv1alpha1.AgentTaskSucceeded {
+		if current.Status.Phase != kapv1beta1.AgentTaskSucceeded {
 			return fmt.Errorf("phase = %q, message = %q", current.Status.Phase, current.Status.Message)
 		}
 		if current.Status.RunID == "" {
@@ -250,32 +250,32 @@ func TestTaskAgent(t *testing.T) {
 	})
 
 	// A task that outlives the agent's maximum run duration is terminated.
-	sleeper := &kapv1alpha1.Agent{
+	sleeper := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "sleeper", Namespace: ns},
-		Spec: kapv1alpha1.AgentSpec{
-			Mode: kapv1alpha1.AgentModeTask,
-			Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+		Spec: kapv1beta1.AgentSpec{
+			Mode: kapv1beta1.AgentModeTask,
+			Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{Containers: []corev1.Container{container(busyboxImage, "sleep", "600")}},
 			}},
-			Limits: &kapv1alpha1.RunLimits{MaxDuration: &metav1.Duration{Duration: 5 * time.Second}},
+			Limits: &kapv1beta1.RunLimits{MaxDuration: &metav1.Duration{Duration: 5 * time.Second}},
 		},
 	}
 	if err := c.Create(ctx, sleeper); err != nil {
 		t.Fatal(err)
 	}
-	slow := &kapv1alpha1.AgentTask{
+	slow := &kapv1beta1.AgentTask{
 		ObjectMeta: metav1.ObjectMeta{Name: "slow", Namespace: ns},
-		Spec:       kapv1alpha1.AgentTaskSpec{Agent: "sleeper"},
+		Spec:       kapv1beta1.AgentTaskSpec{Agent: "sleeper"},
 	}
 	if err := c.Create(ctx, slow); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "slow task to be terminated", func(ctx context.Context) error {
-		current := &kapv1alpha1.AgentTask{}
+		current := &kapv1beta1.AgentTask{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(slow), current); err != nil {
 			return err
 		}
-		if current.Status.Phase != kapv1alpha1.AgentTaskTerminated {
+		if current.Status.Phase != kapv1beta1.AgentTaskTerminated {
 			return fmt.Errorf("phase = %q", current.Status.Phase)
 		}
 		return nil
@@ -285,22 +285,22 @@ func TestTaskAgent(t *testing.T) {
 func TestAgentPolicyValidation(t *testing.T) {
 	ns := namespace(t)
 	ctx := context.Background()
-	p := &kapv1alpha1.AgentPolicy{
+	p := &kapv1beta1.AgentPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "broken", Namespace: ns},
-		Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{
-			{Name: "bad", Action: kapv1alpha1.RuleActionDeny, When: "request.tool.name =="},
+		Spec: kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{
+			{Name: "bad", Action: kapv1beta1.RuleActionDeny, When: "request.tool.name =="},
 		}},
 	}
 	if err := c.Create(ctx, p); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "policy to be rejected", func(ctx context.Context) error {
-		current := &kapv1alpha1.AgentPolicy{}
+		current := &kapv1beta1.AgentPolicy{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(p), current); err != nil {
 			return err
 		}
-		cond := meta.FindStatusCondition(current.Status.Conditions, kapv1alpha1.ConditionReady)
-		if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != kapv1alpha1.ReasonPolicyInvalid {
+		cond := meta.FindStatusCondition(current.Status.Conditions, kapv1beta1.ConditionReady)
+		if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != kapv1beta1.ReasonPolicyInvalid {
 			return fmt.Errorf("ready condition = %+v", cond)
 		}
 		return nil

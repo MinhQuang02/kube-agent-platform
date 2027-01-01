@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/budget"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
@@ -99,7 +99,7 @@ func TestModelCallBudgetsWithoutServer(t *testing.T) {
 func TestModelFallback(t *testing.T) {
 	llm := fakeLLM(t)
 	b := testBundle(llm.URL, "http://mcp.invalid")
-	b.Budgets = []config.BudgetRef{{Name: "team", Enforce: true, Fallback: &kapv1alpha1.ModelFallback{AtPercent: 80}}}
+	b.Budgets = []config.BudgetRef{{Name: "team", Enforce: true, Fallback: &kapv1beta1.ModelFallback{AtPercent: 80}}}
 	budgets := &fakeBudgets{fallback: map[string]string{"gpt-5": "gpt-5-mini", "gpt-5.1": "gpt-4o", "gpt-4o": "gpt-5-mini"}}
 	p, rec := newTestProxy(t, b, func(o *Options) { o.Budgets = budgets })
 	if f := budgets.budgets[0].Fallback; f == nil || f.AtPercent != 80 {

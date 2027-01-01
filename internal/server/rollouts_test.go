@@ -13,7 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
@@ -26,41 +26,41 @@ func TestEvaluateGate(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		gate    kapv1alpha1.RolloutGate
+		gate    kapv1beta1.RolloutGate
 		stable  *store.RevisionStats
-		result  kapv1alpha1.GateResult
+		result  kapv1beta1.GateResult
 		value   string
 		limit   string
 		message string
 	}{
-		{"threshold met", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureErrorRate, Threshold: "5"}, idle,
-			kapv1alpha1.GatePassed, "5", "5", ""},
-		{"threshold exceeded", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureErrorRate, Threshold: "4.9"}, idle,
-			kapv1alpha1.GateFailed, "5", "4.9", "the percentage of failed calls is 5, and must be at most 4.9"},
-		{"rates regress in percentage points", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureErrorRate, MaxRegression: "2"}, stable,
-			kapv1alpha1.GatePassed, "5", "5", ""},
-		{"rate regressed", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureDenialRate, MaxRegression: "1"}, stable,
-			kapv1alpha1.GateFailed, "2", "1", "the percentage of denied requests is 2, and must be at most 1 (0 for the stable revision)"},
-		{"the value of the stable revision is context for a threshold", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureErrorRate, Threshold: "4"}, stable,
-			kapv1alpha1.GateFailed, "5", "4", "the percentage of failed calls is 5, and must be at most 4 (3 for the stable revision)"},
-		{"no tool calls", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureToolErrorRate, Threshold: "0"}, idle,
-			kapv1alpha1.GatePassed, "0", "0", ""},
-		{"totals regress in percent", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureCostPerRun, MaxRegression: "20"}, stable,
-			kapv1alpha1.GatePassed, "0.000012", "0.000012", ""},
-		{"tokens", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureTokensPerRun, MaxRegression: "50"}, stable,
-			kapv1alpha1.GateFailed, "2000", "1500", "the number of tokens per run is 2000, and must be at most 1500 (1000 for the stable revision)"},
-		{"the stricter limit applies", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureDurationPerRun, Threshold: "4.2", MaxRegression: "50"}, stable,
-			kapv1alpha1.GateFailed, "4.5", "4.2", "the duration per run in seconds is 4.5, and must be at most 4.2 (4 for the stable revision)"},
-		{"higher scores are better", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureScore, Score: "helpful", Threshold: "0.8", MinRuns: ptr.To[int32](5)}, idle,
-			kapv1alpha1.GatePassed, "0.8", "0.8", ""},
-		{"score regressed", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureScore, Score: "helpful", MaxRegression: "10", MinRuns: ptr.To[int32](5)}, stable,
-			kapv1alpha1.GateFailed, "0.8", "0.81", "the mean score helpful is 0.8, and must be at least 0.81 (0.9 for the stable revision)"},
-		{"too few scored runs", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureScore, Score: "helpful", Threshold: "0.9"}, idle,
-			kapv1alpha1.GatePending, "0.8", "0.9", "the candidate has 5 of 10 runs with a score"},
-		{"no baseline", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureStepsPerRun, MaxRegression: "10"}, idle,
-			kapv1alpha1.GatePending, "12.5", "", "the stable revision has 0 of 10 runs to compare with"},
-		{"the threshold does not need a baseline to fail", kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureStepsPerRun, Threshold: "12", MaxRegression: "10"}, idle,
-			kapv1alpha1.GateFailed, "12.5", "12", "the number of steps per run is 12.5, and must be at most 12"},
+		{"threshold met", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureErrorRate, Threshold: "5"}, idle,
+			kapv1beta1.GatePassed, "5", "5", ""},
+		{"threshold exceeded", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureErrorRate, Threshold: "4.9"}, idle,
+			kapv1beta1.GateFailed, "5", "4.9", "the percentage of failed calls is 5, and must be at most 4.9"},
+		{"rates regress in percentage points", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureErrorRate, MaxRegression: "2"}, stable,
+			kapv1beta1.GatePassed, "5", "5", ""},
+		{"rate regressed", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureDenialRate, MaxRegression: "1"}, stable,
+			kapv1beta1.GateFailed, "2", "1", "the percentage of denied requests is 2, and must be at most 1 (0 for the stable revision)"},
+		{"the value of the stable revision is context for a threshold", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureErrorRate, Threshold: "4"}, stable,
+			kapv1beta1.GateFailed, "5", "4", "the percentage of failed calls is 5, and must be at most 4 (3 for the stable revision)"},
+		{"no tool calls", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureToolErrorRate, Threshold: "0"}, idle,
+			kapv1beta1.GatePassed, "0", "0", ""},
+		{"totals regress in percent", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureCostPerRun, MaxRegression: "20"}, stable,
+			kapv1beta1.GatePassed, "0.000012", "0.000012", ""},
+		{"tokens", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureTokensPerRun, MaxRegression: "50"}, stable,
+			kapv1beta1.GateFailed, "2000", "1500", "the number of tokens per run is 2000, and must be at most 1500 (1000 for the stable revision)"},
+		{"the stricter limit applies", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureDurationPerRun, Threshold: "4.2", MaxRegression: "50"}, stable,
+			kapv1beta1.GateFailed, "4.5", "4.2", "the duration per run in seconds is 4.5, and must be at most 4.2 (4 for the stable revision)"},
+		{"higher scores are better", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureScore, Score: "helpful", Threshold: "0.8", MinRuns: ptr.To[int32](5)}, idle,
+			kapv1beta1.GatePassed, "0.8", "0.8", ""},
+		{"score regressed", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureScore, Score: "helpful", MaxRegression: "10", MinRuns: ptr.To[int32](5)}, stable,
+			kapv1beta1.GateFailed, "0.8", "0.81", "the mean score helpful is 0.8, and must be at least 0.81 (0.9 for the stable revision)"},
+		{"too few scored runs", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureScore, Score: "helpful", Threshold: "0.9"}, idle,
+			kapv1beta1.GatePending, "0.8", "0.9", "the candidate has 5 of 10 runs with a score"},
+		{"no baseline", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureStepsPerRun, MaxRegression: "10"}, idle,
+			kapv1beta1.GatePending, "12.5", "", "the stable revision has 0 of 10 runs to compare with"},
+		{"the threshold does not need a baseline to fail", kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureStepsPerRun, Threshold: "12", MaxRegression: "10"}, idle,
+			kapv1beta1.GateFailed, "12.5", "12", "the number of steps per run is 12.5, and must be at most 12"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -71,7 +71,7 @@ func TestEvaluateGate(t *testing.T) {
 			}
 		})
 	}
-	if got := evaluateGate(&kapv1alpha1.RolloutGate{Measure: kapv1alpha1.MeasureErrorRate, Threshold: "1"}, idle, idle, 1); got.Result != kapv1alpha1.GatePending || got.Value != "" {
+	if got := evaluateGate(&kapv1beta1.RolloutGate{Measure: kapv1beta1.MeasureErrorRate, Threshold: "1"}, idle, idle, 1); got.Result != kapv1beta1.GatePending || got.Value != "" {
 		t.Errorf("without runs: %+v", got)
 	}
 }
@@ -92,26 +92,26 @@ func TestRolloutAnalyzer(t *testing.T) {
 	start := metav1.NewTime(time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC))
 	stepStart := metav1.NewTime(start.Add(time.Hour))
 	now := start.Add(2 * time.Hour)
-	agent := &kapv1alpha1.Agent{
+	agent := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage"},
-		Spec: kapv1alpha1.AgentSpec{Rollout: &kapv1alpha1.RolloutSpec{
-			Steps: []kapv1alpha1.RolloutStep{{Weight: 10, MinRuns: ptr.To[int32](5)}, {Weight: 50}},
-			Gates: []kapv1alpha1.RolloutGate{
-				{Name: "errors", Measure: kapv1alpha1.MeasureErrorRate, MaxRegression: "1"},
-				{Name: "quality", Measure: kapv1alpha1.MeasureScore, Score: "helpful", Threshold: "0.7"},
+		Spec: kapv1beta1.AgentSpec{Rollout: &kapv1beta1.RolloutSpec{
+			Steps: []kapv1beta1.RolloutStep{{Weight: 10, MinRuns: ptr.To[int32](5)}, {Weight: 50}},
+			Gates: []kapv1beta1.RolloutGate{
+				{Name: "errors", Measure: kapv1beta1.MeasureErrorRate, MaxRegression: "1"},
+				{Name: "quality", Measure: kapv1beta1.MeasureScore, Score: "helpful", Threshold: "0.7"},
 			},
 		}},
-		Status: kapv1alpha1.AgentStatus{StableRevision: "triage-1", CandidateRevision: "triage-2",
-			Rollout: &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutProgressing, Step: 2, StartedAt: &start, StepStartedAt: &stepStart}},
+		Status: kapv1beta1.AgentStatus{StableRevision: "triage-1", CandidateRevision: "triage-2",
+			Rollout: &kapv1beta1.RolloutStatus{Phase: kapv1beta1.RolloutProgressing, Step: 2, StartedAt: &start, StepStartedAt: &stepStart}},
 	}
-	complete := &kapv1alpha1.Agent{
+	complete := &kapv1beta1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "worker"},
-		Spec:       kapv1alpha1.AgentSpec{Rollout: &kapv1alpha1.RolloutSpec{}},
-		Status:     kapv1alpha1.AgentStatus{StableRevision: "worker-1", Rollout: &kapv1alpha1.RolloutStatus{Phase: kapv1alpha1.RolloutComplete}},
+		Spec:       kapv1beta1.AgentSpec{Rollout: &kapv1beta1.RolloutSpec{}},
+		Status:     kapv1beta1.AgentStatus{StableRevision: "worker-1", Rollout: &kapv1beta1.RolloutStatus{Phase: kapv1beta1.RolloutComplete}},
 	}
-	rev := &kapv1alpha1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage-2"},
-		Spec: kapv1alpha1.AgentRevisionSpec{Agent: "triage", Revision: 2}, Status: kapv1alpha1.AgentRevisionStatus{Phase: kapv1alpha1.RevisionCandidate}}
-	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(agent, complete, rev).WithStatusSubresource(&kapv1alpha1.AgentRevision{}).Build()
+	rev := &kapv1beta1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "triage-2"},
+		Spec: kapv1beta1.AgentRevisionSpec{Agent: "triage", Revision: 2}, Status: kapv1beta1.AgentRevisionStatus{Phase: kapv1beta1.RevisionCandidate}}
+	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(agent, complete, rev).WithStatusSubresource(&kapv1beta1.AgentRevision{}).Build()
 	runs := &fakeRevisions{stats: map[string]*store.RevisionStats{
 		"triage-1": {Runs: 100, Calls: 100, Errors: 1},
 		"triage-2": {Runs: 8, StepRuns: 3, Calls: 100, Errors: 1, Scores: map[string]store.ScoreStats{"helpful": {Runs: 2, Sum: 2}}},
@@ -119,16 +119,16 @@ func TestRolloutAnalyzer(t *testing.T) {
 	a := &RolloutAnalyzer{Client: c, Runs: runs, now: func() time.Time { return now }}
 	reg := prometheus.NewRegistry()
 	a.RegisterMetrics(reg)
-	analysis := func() *kapv1alpha1.AgentRevision {
+	analysis := func() *kapv1beta1.AgentRevision {
 		t.Helper()
 		if err := a.Sync(ctx); err != nil {
 			t.Fatal(err)
 		}
-		got := &kapv1alpha1.AgentRevision{}
+		got := &kapv1beta1.AgentRevision{}
 		if err := c.Get(ctx, client.ObjectKeyFromObject(rev), got); err != nil {
 			t.Fatal(err)
 		}
-		if got.Status.Analysis == nil || got.Status.Phase != kapv1alpha1.RevisionCandidate {
+		if got.Status.Analysis == nil || got.Status.Phase != kapv1beta1.RevisionCandidate {
 			t.Fatalf("status = %+v", got.Status)
 		}
 		return got
@@ -139,7 +139,7 @@ func TestRolloutAnalyzer(t *testing.T) {
 	if got.Step != 2 || got.Runs != 8 || got.StepRuns != 3 || got.StableRuns != 100 || len(got.Gates) != 2 || !got.ObservedAt.Time.Equal(now) {
 		t.Errorf("analysis = %+v", got)
 	}
-	if got.Gates[0].Result != kapv1alpha1.GatePassed || got.Gates[1].Result != kapv1alpha1.GatePending {
+	if got.Gates[0].Result != kapv1beta1.GatePassed || got.Gates[1].Result != kapv1beta1.GatePending {
 		t.Errorf("gates = %+v", got.Gates)
 	}
 	if len(runs.queries) != 2 {
@@ -173,7 +173,7 @@ func TestRolloutAnalyzer(t *testing.T) {
 	// Changes are written at once.
 	runs.stats["triage-2"].Errors = 10
 	now = now.Add(time.Second)
-	if failed := analysis().Status.Analysis; failed.Gates[0].Result != kapv1alpha1.GateFailed || !failed.ObservedAt.Time.Equal(now) {
+	if failed := analysis().Status.Analysis; failed.Gates[0].Result != kapv1beta1.GateFailed || !failed.ObservedAt.Time.Equal(now) {
 		t.Errorf("analysis = %+v", failed)
 	}
 

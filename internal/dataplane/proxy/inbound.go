@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/a2a"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
@@ -120,7 +120,7 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 			http.Error(w, "the data plane is not configured yet", http.StatusServiceUnavailable)
 			return
 		}
-		if s.Agent.Mode != kapv1alpha1.AgentModeService {
+		if s.Agent.Mode != kapv1beta1.AgentModeService {
 			rp.ServeHTTP(w, r)
 			return
 		}

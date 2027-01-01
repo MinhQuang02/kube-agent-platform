@@ -14,7 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/task"
 )
@@ -22,7 +22,7 @@ import (
 func newTasksHandler(t *testing.T, tasks ...client.Object) (*TasksHandler, client.Client) {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objects()...).WithObjects(tasks...).
-		WithStatusSubresource(&kapv1alpha1.AgentTask{}).WithIndex(&kapv1alpha1.AgentTask{}, indexTaskRun, taskRun).Build()
+		WithStatusSubresource(&kapv1beta1.AgentTask{}).WithIndex(&kapv1beta1.AgentTask{}, indexTaskRun, taskRun).Build()
 	return &TasksHandler{
 		Auth: staticAuth{
 			"agent":    {Namespace: "team-a", ServiceAccount: "kap-agent-triage", PodName: "triage-abc", PodUID: "uid-1"},
@@ -32,11 +32,11 @@ func newTasksHandler(t *testing.T, tasks ...client.Object) (*TasksHandler, clien
 	}, c
 }
 
-func agentTask(name, agent, run string) *kapv1alpha1.AgentTask {
-	return &kapv1alpha1.AgentTask{
+func agentTask(name, agent, run string) *kapv1beta1.AgentTask {
+	return &kapv1beta1.AgentTask{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team-a"},
-		Spec:       kapv1alpha1.AgentTaskSpec{Agent: agent, Input: "input of " + name},
-		Status:     kapv1alpha1.AgentTaskStatus{Phase: kapv1alpha1.AgentTaskPending, RunID: run},
+		Spec:       kapv1beta1.AgentTaskSpec{Agent: agent, Input: "input of " + name},
+		Status:     kapv1beta1.AgentTaskStatus{Phase: kapv1beta1.AgentTaskPending, RunID: run},
 	}
 }
 
@@ -67,7 +67,7 @@ func TestTasksHandler(t *testing.T) {
 
 	// The response arrives as soon as the controller assigns the pod to a task.
 	time.AfterFunc(50*time.Millisecond, func() {
-		assigned := &kapv1alpha1.AgentTask{}
+		assigned := &kapv1beta1.AgentTask{}
 		if err := c.Get(context.Background(), types.NamespacedName{Namespace: "team-a", Name: "waiting"}, assigned); err != nil {
 			t.Error(err)
 		}
@@ -89,8 +89,8 @@ func TestTasksHandler(t *testing.T) {
 
 func TestTasksHandlerIgnoresTasksOfOtherAgents(t *testing.T) {
 	finished := agentTask("finished", "triage", "uid-1")
-	finished.Status.Phase = kapv1alpha1.AgentTaskFailed
-	for _, other := range []*kapv1alpha1.AgentTask{agentTask("foreign", "research", "uid-1"), finished} {
+	finished.Status.Phase = kapv1beta1.AgentTaskFailed
+	for _, other := range []*kapv1beta1.AgentTask{agentTask("foreign", "research", "uid-1"), finished} {
 		h, _ := newTasksHandler(t, other)
 		if w, _ := getTask(h, "agent", ""); w.Code != http.StatusNoContent {
 			t.Errorf("%s: %d %s", other.Name, w.Code, w.Body)
@@ -101,8 +101,8 @@ func TestTasksHandlerIgnoresTasksOfOtherAgents(t *testing.T) {
 func TestTrimTask(t *testing.T) {
 	running, done := agentTask("running", "triage", "uid-1"), agentTask("done", "triage", "uid-2")
 	running.ManagedFields = []metav1.ManagedFieldsEntry{{Manager: "kubectl"}}
-	done.Status.Phase = kapv1alpha1.AgentTaskSucceeded
-	for _, o := range []*kapv1alpha1.AgentTask{running, done} {
+	done.Status.Phase = kapv1beta1.AgentTaskSucceeded
+	for _, o := range []*kapv1beta1.AgentTask{running, done} {
 		if _, err := TrimTask(o); err != nil {
 			t.Fatal(err)
 		}
@@ -120,14 +120,14 @@ func TestTrimTask(t *testing.T) {
 func TestTaskUsageOfSandboxes(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "worker-abcde", Namespace: "team-a", UID: "sandbox-uid"}}
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(pod, agentTask("summarize", "worker", "sandbox-uid")).
-		WithStatusSubresource(&kapv1alpha1.AgentTask{}).WithIndex(&kapv1alpha1.AgentTask{}, indexTaskRun, taskRun).Build()
+		WithStatusSubresource(&kapv1beta1.AgentTask{}).WithIndex(&kapv1beta1.AgentTask{}, indexTaskRun, taskRun).Build()
 	u := &TaskUsage{Pods: c, Tasks: c}
 	err := u.Record(context.Background(), []event.Step{{Kind: event.KindRunEnded, Namespace: "team-a", Agent: "worker",
-		Mode: kapv1alpha1.AgentModeTask, Pod: pod.Name, RunID: "sandbox-uid", RunUsage: &event.RunUsage{Steps: 2, Tokens: 40}}})
+		Mode: kapv1beta1.AgentModeTask, Pod: pod.Name, RunID: "sandbox-uid", RunUsage: &event.RunUsage{Steps: 2, Tokens: 40}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := &kapv1alpha1.AgentTask{}
+	got := &kapv1beta1.AgentTask{}
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "team-a", Name: "summarize"}, got); err != nil {
 		t.Fatal(err)
 	}

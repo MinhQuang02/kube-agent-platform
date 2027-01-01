@@ -15,7 +15,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 )
 
@@ -126,18 +126,18 @@ func denyApprovals(b *config.Bundle) {
 	replaced := false
 	for i := range b.Policies {
 		p := &b.Policies[i]
-		if !slices.ContainsFunc(p.Spec.Rules, func(r kapv1alpha1.PolicyRule) bool { return r.Action == kapv1alpha1.RuleActionRequireApproval }) {
+		if !slices.ContainsFunc(p.Spec.Rules, func(r kapv1beta1.PolicyRule) bool { return r.Action == kapv1beta1.RuleActionRequireApproval }) {
 			continue
 		}
 		// The rules may be shared with the informer cache.
 		p.Spec.Rules = slices.Clone(p.Spec.Rules)
 		for j := range p.Spec.Rules {
 			r := &p.Spec.Rules[j]
-			if r.Action != kapv1alpha1.RuleActionRequireApproval {
+			if r.Action != kapv1beta1.RuleActionRequireApproval {
 				continue
 			}
 			replaced = true
-			r.Action, r.Approval = kapv1alpha1.RuleActionDeny, nil
+			r.Action, r.Approval = kapv1beta1.RuleActionDeny, nil
 			r.Message = strings.TrimSpace(r.Message + " The call requires approval, which the sidecar of this pod does not support; recreate the pod to update it.")
 		}
 	}
@@ -151,7 +151,7 @@ func denyApprovals(b *config.Bundle) {
 // would apply them to every request. Such sidecars do not relay calls to other
 // agents. Like in denyApprovals, the bundle gets a version of its own.
 func dropAgentRules(b *config.Bundle) {
-	matchesAgents := func(r kapv1alpha1.PolicyRule) bool { return len(r.Match.Agents) > 0 }
+	matchesAgents := func(r kapv1beta1.PolicyRule) bool { return len(r.Match.Agents) > 0 }
 	dropped := false
 	for i := range b.Policies {
 		p := &b.Policies[i]
@@ -172,7 +172,7 @@ func dropAgentRules(b *config.Bundle) {
 // the bundle gets a version of its own.
 func dropUserTools(b *config.Bundle) {
 	n := len(b.ToolServers)
-	b.ToolServers = slices.DeleteFunc(b.ToolServers, func(ts kapv1alpha1.ToolServer) bool { return ts.Spec.UserToken != nil })
+	b.ToolServers = slices.DeleteFunc(b.ToolServers, func(ts kapv1beta1.ToolServer) bool { return ts.Spec.UserToken != nil })
 	if len(b.ToolServers) < n {
 		b.Version += "-no-users"
 	}

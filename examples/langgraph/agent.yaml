@@ -1,6 +1,6 @@
 # A LangGraph agent served over HTTP. Each inbound request is a run, bounded
 # by the run limits below.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: ops-assistant

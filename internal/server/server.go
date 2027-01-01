@@ -19,7 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/task"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
@@ -114,9 +114,9 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		o.SecretTTL = time.Minute
 	}
 	notifier := &Notifier{}
-	for _, obj := range []client.Object{&kapv1alpha1.Agent{}, &kapv1alpha1.AgentPolicy{}, &kapv1alpha1.AgentBudget{},
-		&kapv1alpha1.ModelProvider{}, &kapv1alpha1.ToolServer{}, &kapv1alpha1.IdentityProvider{}, &kapv1alpha1.AgentRevision{},
-		&kapv1alpha1.AgentTask{}} {
+	for _, obj := range []client.Object{&kapv1beta1.Agent{}, &kapv1beta1.AgentPolicy{}, &kapv1beta1.AgentBudget{},
+		&kapv1beta1.ModelProvider{}, &kapv1beta1.ToolServer{}, &kapv1beta1.IdentityProvider{}, &kapv1beta1.AgentRevision{},
+		&kapv1beta1.AgentTask{}} {
 		informer, err := mgr.GetCache().GetInformer(context.Background(), obj)
 		if err != nil {
 			return nil, fmt.Errorf("creating informer: %w", err)
@@ -126,7 +126,7 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		}
 	}
 
-	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &kapv1alpha1.AgentTask{}, indexTaskRun, taskRun); err != nil {
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &kapv1beta1.AgentTask{}, indexTaskRun, taskRun); err != nil {
 		return nil, fmt.Errorf("indexing tasks: %w", err)
 	}
 

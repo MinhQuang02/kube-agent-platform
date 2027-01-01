@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
@@ -91,13 +91,13 @@ type Fallback struct {
 type Step struct {
 	// ID identifies the step, so that a step delivered more than once is
 	// recorded once.
-	ID        string                `json:"id,omitempty"`
-	Time      time.Time             `json:"time"`
-	Kind      Kind                  `json:"kind"`
-	Namespace string                `json:"namespace"`
-	Agent     string                `json:"agent"`
-	Mode      kapv1alpha1.AgentMode `json:"mode,omitempty"`
-	Pod       string                `json:"pod,omitempty"`
+	ID        string               `json:"id,omitempty"`
+	Time      time.Time            `json:"time"`
+	Kind      Kind                 `json:"kind"`
+	Namespace string               `json:"namespace"`
+	Agent     string               `json:"agent"`
+	Mode      kapv1beta1.AgentMode `json:"mode,omitempty"`
+	Pod       string               `json:"pod,omitempty"`
 	// Revision is the revision of the agent that the pod runs, if the agent
 	// has revisions.
 	Revision string `json:"revision,omitempty"`

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // clock is a settable time source for tests.
@@ -36,7 +36,7 @@ func approvalRequest(run, args string) ApprovalRequest {
 		Namespace: "team-a", Agent: "triage", Run: run, Pod: "triage-0", ServiceAccount: "triage",
 		ToolServer: "payments", Tool: "refund", Arguments: json.RawMessage(args), Timeout: 10 * time.Minute,
 		Rules: []recordsv1alpha1.ApprovalRule{{Policy: "finance", Rule: "large-refunds", Message: "Refunds need approval.",
-			Reviewers: []kapv1alpha1.Reviewer{{Kind: kapv1alpha1.ReviewerKindGroup, Name: "finance"}}}},
+			Reviewers: []kapv1beta1.Reviewer{{Kind: kapv1beta1.ReviewerKindGroup, Name: "finance"}}}},
 	}
 }
 

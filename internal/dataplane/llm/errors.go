@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // ErrorKind classifies errors returned by the proxy to agents.
@@ -42,10 +42,10 @@ var errorSpecs = map[ErrorKind]errorSpec{
 
 // WriteError writes an error response in the format of the provider's API, so
 // that agent SDKs surface it as a regular API error.
-func WriteError(w http.ResponseWriter, provider kapv1alpha1.ProviderType, kind ErrorKind, message string) {
+func WriteError(w http.ResponseWriter, provider kapv1beta1.ProviderType, kind ErrorKind, message string) {
 	spec := errorSpecs[kind]
 	var body any
-	if provider == kapv1alpha1.ProviderTypeAnthropic {
+	if provider == kapv1beta1.ProviderTypeAnthropic {
 		body = map[string]any{
 			"type":  "error",
 			"error": map[string]string{"type": spec.anthropicType, "message": message},

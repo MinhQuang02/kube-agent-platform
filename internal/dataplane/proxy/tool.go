@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/mcp"
@@ -147,7 +147,7 @@ func (p *Proxy) serveToolCall(w http.ResponseWriter, r *http.Request, s *config.
 		Agent: s.Agent,
 		Run:   p.runState(rn),
 		Request: policy.Request{
-			Operation: kapv1alpha1.OperationToolCall,
+			Operation: kapv1beta1.OperationToolCall,
 			Server:    name,
 			Tool:      call.Name,
 			Arguments: call.Arguments,

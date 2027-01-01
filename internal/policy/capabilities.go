@@ -3,7 +3,7 @@ package policy
 import (
 	"fmt"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/match"
 )
 
@@ -24,7 +24,7 @@ type Capabilities struct {
 
 // NewCapabilities builds the capability set declared by the spec of an Agent
 // in a namespace.
-func NewCapabilities(namespace string, spec *kapv1alpha1.AgentSpec) *Capabilities {
+func NewCapabilities(namespace string, spec *kapv1beta1.AgentSpec) *Capabilities {
 	c := &Capabilities{
 		models: make(map[string][]string, len(spec.Models)),
 		tools:  make(map[string][]string, len(spec.Tools)),
@@ -49,16 +49,16 @@ func NewCapabilities(namespace string, spec *kapv1alpha1.AgentSpec) *Capabilitie
 // string explains why.
 func (c *Capabilities) Check(req Request) (bool, string) {
 	switch req.Operation {
-	case kapv1alpha1.OperationModelCall:
+	case kapv1beta1.OperationModelCall:
 		return checkNamed(c.models, req.Provider, req.Model, "model provider", "model")
-	case kapv1alpha1.OperationToolCall:
+	case kapv1beta1.OperationToolCall:
 		return checkNamed(c.tools, req.Server, req.Tool, "tool server", "tool")
-	case kapv1alpha1.OperationAgentCall:
+	case kapv1beta1.OperationAgentCall:
 		if c.agents[req.Peer] {
 			return true, ""
 		}
 		return false, fmt.Sprintf("agent %q is not granted to the agent", req.Peer)
-	case kapv1alpha1.OperationEgress:
+	case kapv1beta1.OperationEgress:
 		if match.AnyHost(c.hosts, req.Host) {
 			return true, ""
 		}

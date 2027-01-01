@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 const RECORDS = "/api/k8s/apis/records.kap.dev/v1alpha1";
-const KAP = "/api/k8s/apis/kap.dev/v1alpha1";
+const KAP = "/api/k8s/apis/kap.dev/v1beta1";
 
 const summary = {
   metadata: { name: "triage", namespace: "team-a" },

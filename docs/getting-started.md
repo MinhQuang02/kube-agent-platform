@@ -106,7 +106,7 @@ Service agents are long-running. KAP manages a Deployment for them and reports
 the number of governed pods:
 
 ```yaml
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: assistant

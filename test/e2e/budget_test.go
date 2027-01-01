@@ -15,7 +15,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // budgetScript calls the model six times and prints the status codes.
@@ -44,33 +44,33 @@ func TestModelFallback(t *testing.T) {
 	ns := namespace(t)
 	ctx := context.Background()
 	baseURL := deployMockLLM(t, ns)
-	price := &kapv1alpha1.ModelPricing{InputPerMillionTokens: "1", OutputPerMillionTokens: "1"}
-	budget := &kapv1alpha1.AgentBudget{
+	price := &kapv1beta1.ModelPricing{InputPerMillionTokens: "1", OutputPerMillionTokens: "1"}
+	budget := &kapv1beta1.AgentBudget{
 		ObjectMeta: metav1.ObjectMeta{Name: "team", Namespace: ns},
-		Spec: kapv1alpha1.AgentBudgetSpec{
+		Spec: kapv1beta1.AgentBudgetSpec{
 			// Every completion uses 17 tokens: the third call reaches 40 percent, and the
 			// sixth the limit.
-			Period: kapv1alpha1.BudgetPeriodDaily, Limit: kapv1alpha1.BudgetLimit{Tokens: ptr.To[int64](100)},
-			ModelFallback: &kapv1alpha1.ModelFallback{AtPercent: 40, Models: []kapv1alpha1.ModelReplacement{{Provider: "mock", With: "mock-small"}}},
+			Period: kapv1beta1.BudgetPeriodDaily, Limit: kapv1beta1.BudgetLimit{Tokens: ptr.To[int64](100)},
+			ModelFallback: &kapv1beta1.ModelFallback{AtPercent: 40, Models: []kapv1beta1.ModelReplacement{{Provider: "mock", With: "mock-small"}}},
 		},
 	}
 	for _, obj := range []client.Object{
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "mock-llm", Namespace: ns}, StringData: map[string]string{"api-key": providerKey}},
-		&kapv1alpha1.ModelProvider{
+		&kapv1beta1.ModelProvider{
 			ObjectMeta: metav1.ObjectMeta{Name: "mock", Namespace: ns},
-			Spec: kapv1alpha1.ModelProviderSpec{
-				Type: kapv1alpha1.ProviderTypeOpenAI, BaseURL: baseURL,
-				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
-				Models:         []kapv1alpha1.ModelDefinition{{Name: "mock-large", Pricing: price}, {Name: "mock-small", Pricing: price}},
+			Spec: kapv1beta1.ModelProviderSpec{
+				Type: kapv1beta1.ProviderTypeOpenAI, BaseURL: baseURL,
+				CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
+				Models:         []kapv1beta1.ModelDefinition{{Name: "mock-large", Pricing: price}, {Name: "mock-small", Pricing: price}},
 			},
 		},
 		budget,
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "spender", Namespace: ns},
-			Spec: kapv1alpha1.AgentSpec{
-				Mode:   kapv1alpha1.AgentModeTask,
-				Models: []kapv1alpha1.ModelAccess{{Provider: "mock", Allow: []string{"mock-*"}}},
-				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+			Spec: kapv1beta1.AgentSpec{
+				Mode:   kapv1beta1.AgentModeTask,
+				Models: []kapv1beta1.ModelAccess{{Provider: "mock", Allow: []string{"mock-*"}}},
+				Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 					Spec: corev1.PodSpec{Containers: []corev1.Container{container(curlImage, "sh", "-c", fallbackScript)}},
 				}},
 			},
@@ -81,7 +81,7 @@ func TestModelFallback(t *testing.T) {
 		}
 	}
 
-	task := waitForPhase(t, startTask(t, ns, "spend", "spender", ""), kapv1alpha1.AgentTaskSucceeded)
+	task := waitForPhase(t, startTask(t, ns, "spend", "spender", ""), kapv1beta1.AgentTaskSucceeded)
 	logs, err := podLogs(ctx, ns, task.Status.PodName, "agent")
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestModelFallback(t *testing.T) {
 		if err := c.Get(ctx, client.ObjectKeyFromObject(budget), budget); err != nil {
 			return err
 		}
-		if !meta.IsStatusConditionTrue(budget.Status.Conditions, kapv1alpha1.ConditionFallbackActive) || !meta.IsStatusConditionTrue(budget.Status.Conditions, "Ready") {
+		if !meta.IsStatusConditionTrue(budget.Status.Conditions, kapv1beta1.ConditionFallbackActive) || !meta.IsStatusConditionTrue(budget.Status.Conditions, "Ready") {
 			return fmt.Errorf("conditions = %+v", budget.Status.Conditions)
 		}
 		return nil
@@ -123,34 +123,34 @@ func TestBudget(t *testing.T) {
 	// call that leases allow.
 	objs := []client.Object{
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "mock-llm", Namespace: ns}, StringData: map[string]string{"api-key": providerKey}},
-		&kapv1alpha1.ModelProvider{
+		&kapv1beta1.ModelProvider{
 			ObjectMeta: metav1.ObjectMeta{Name: "mock", Namespace: ns},
-			Spec: kapv1alpha1.ModelProviderSpec{
-				Type: kapv1alpha1.ProviderTypeOpenAI, BaseURL: baseURL,
-				CredentialsRef: &kapv1alpha1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
-				Models:         []kapv1alpha1.ModelDefinition{{Name: "mock-1"}},
+			Spec: kapv1beta1.ModelProviderSpec{
+				Type: kapv1beta1.ProviderTypeOpenAI, BaseURL: baseURL,
+				CredentialsRef: &kapv1beta1.SecretKeyReference{Name: "mock-llm", Key: "api-key"},
+				Models:         []kapv1beta1.ModelDefinition{{Name: "mock-1"}},
 			},
 		},
-		&kapv1alpha1.AgentBudget{
+		&kapv1beta1.AgentBudget{
 			ObjectMeta: metav1.ObjectMeta{Name: "tight", Namespace: ns},
-			Spec: kapv1alpha1.AgentBudgetSpec{
-				Period: kapv1alpha1.BudgetPeriodDaily,
-				Limit:  kapv1alpha1.BudgetLimit{Tokens: ptr.To[int64](40)},
+			Spec: kapv1beta1.AgentBudgetSpec{
+				Period: kapv1beta1.BudgetPeriodDaily,
+				Limit:  kapv1beta1.BudgetLimit{Tokens: ptr.To[int64](40)},
 			},
 		},
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "spender", Namespace: ns},
-			Spec: kapv1alpha1.AgentSpec{
-				Mode:   kapv1alpha1.AgentModeTask,
-				Models: []kapv1alpha1.ModelAccess{{Provider: "mock"}},
-				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{
+			Spec: kapv1beta1.AgentSpec{
+				Mode:   kapv1beta1.AgentModeTask,
+				Models: []kapv1beta1.ModelAccess{{Provider: "mock"}},
+				Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{
 					Spec: corev1.PodSpec{Containers: []corev1.Container{container(curlImage, "sh", "-c", budgetScript)}},
 				}},
 			},
 		},
-		&kapv1alpha1.AgentTask{
+		&kapv1beta1.AgentTask{
 			ObjectMeta: metav1.ObjectMeta{Name: "spend", Namespace: ns},
-			Spec:       kapv1alpha1.AgentTaskSpec{Agent: "spender"},
+			Spec:       kapv1beta1.AgentTaskSpec{Agent: "spender"},
 		},
 	}
 	for _, obj := range objs {
@@ -161,15 +161,15 @@ func TestBudget(t *testing.T) {
 
 	var pod corev1.Pod
 	eventually(t, "task to finish", func(ctx context.Context) error {
-		task := &kapv1alpha1.AgentTask{}
+		task := &kapv1beta1.AgentTask{}
 		if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "spend"}, task); err != nil {
 			return err
 		}
-		if task.Status.Phase != kapv1alpha1.AgentTaskSucceeded {
+		if task.Status.Phase != kapv1beta1.AgentTaskSucceeded {
 			return fmt.Errorf("phase = %q", task.Status.Phase)
 		}
 		pods := &corev1.PodList{}
-		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1alpha1.LabelAgentTask: "spend"}); err != nil {
+		if err := c.List(ctx, pods, client.InNamespace(ns), client.MatchingLabels{kapv1beta1.LabelAgentTask: "spend"}); err != nil {
 			return err
 		}
 		if len(pods.Items) == 0 {
@@ -188,7 +188,7 @@ func TestBudget(t *testing.T) {
 	}
 
 	eventually(t, "budget status to report exhaustion", func(ctx context.Context) error {
-		b := &kapv1alpha1.AgentBudget{}
+		b := &kapv1beta1.AgentBudget{}
 		if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "tight"}, b); err != nil {
 			return err
 		}

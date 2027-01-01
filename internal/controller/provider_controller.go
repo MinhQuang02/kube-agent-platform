@@ -11,7 +11,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // credentialsRecheckInterval is how often referenced Secrets are checked again.
@@ -23,7 +23,7 @@ const credentialsRecheckInterval = 5 * time.Minute
 
 // checkCredentials reports whether the referenced Secret key exists. A nil
 // reference is valid: the endpoint does not require credentials.
-func checkCredentials(ctx context.Context, reader client.Reader, namespace string, ref *kapv1alpha1.SecretKeyReference) (bool, string, error) {
+func checkCredentials(ctx context.Context, reader client.Reader, namespace string, ref *kapv1beta1.SecretKeyReference) (bool, string, error) {
 	if ref == nil {
 		return true, "no credentials configured", nil
 	}
@@ -52,7 +52,7 @@ type ModelProviderReconciler struct {
 
 // Reconcile updates the Ready condition of a ModelProvider.
 func (r *ModelProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	p := &kapv1alpha1.ModelProvider{}
+	p := &kapv1beta1.ModelProvider{}
 	if err := r.Get(ctx, req.NamespacedName, p); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -61,12 +61,12 @@ func (r *ModelProviderReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	reason := kapv1alpha1.ReasonCredentialsFound
+	reason := kapv1beta1.ReasonCredentialsFound
 	if !ok {
-		reason = kapv1alpha1.ReasonCredentialsMissing
+		reason = kapv1beta1.ReasonCredentialsMissing
 	}
 	p.Status.ObservedGeneration = p.Generation
-	setCondition(&p.Status.Conditions, p.Generation, kapv1alpha1.ConditionReady, ok, reason, msg)
+	setCondition(&p.Status.Conditions, p.Generation, kapv1beta1.ConditionReady, ok, reason, msg)
 	if err := r.Status().Patch(ctx, p, client.MergeFrom(original)); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -76,7 +76,7 @@ func (r *ModelProviderReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 // SetupWithManager registers the reconciler with the manager.
 func (r *ModelProviderReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&kapv1alpha1.ModelProvider{}).
+		For(&kapv1beta1.ModelProvider{}).
 		Named("modelprovider").
 		Complete(r)
 }
@@ -93,7 +93,7 @@ type ToolServerReconciler struct {
 
 // Reconcile updates the Ready condition of a ToolServer.
 func (r *ToolServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	s := &kapv1alpha1.ToolServer{}
+	s := &kapv1beta1.ToolServer{}
 	if err := r.Get(ctx, req.NamespacedName, s); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -102,12 +102,12 @@ func (r *ToolServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	reason := kapv1alpha1.ReasonCredentialsFound
+	reason := kapv1beta1.ReasonCredentialsFound
 	if !ok {
-		reason = kapv1alpha1.ReasonCredentialsMissing
+		reason = kapv1beta1.ReasonCredentialsMissing
 	}
 	s.Status.ObservedGeneration = s.Generation
-	setCondition(&s.Status.Conditions, s.Generation, kapv1alpha1.ConditionReady, ok, reason, msg)
+	setCondition(&s.Status.Conditions, s.Generation, kapv1beta1.ConditionReady, ok, reason, msg)
 	if err := r.Status().Patch(ctx, s, client.MergeFrom(original)); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -117,7 +117,7 @@ func (r *ToolServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 // SetupWithManager registers the reconciler with the manager.
 func (r *ToolServerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&kapv1alpha1.ToolServer{}).
+		For(&kapv1beta1.ToolServer{}).
 		Named("toolserver").
 		Complete(r)
 }
@@ -134,7 +134,7 @@ type IdentityProviderReconciler struct {
 
 // Reconcile updates the Ready condition of an IdentityProvider.
 func (r *IdentityProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	p := &kapv1alpha1.IdentityProvider{}
+	p := &kapv1beta1.IdentityProvider{}
 	if err := r.Get(ctx, req.NamespacedName, p); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -143,12 +143,12 @@ func (r *IdentityProviderReconciler) Reconcile(ctx context.Context, req ctrl.Req
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	reason := kapv1alpha1.ReasonCredentialsFound
+	reason := kapv1beta1.ReasonCredentialsFound
 	if !ok {
-		reason = kapv1alpha1.ReasonCredentialsMissing
+		reason = kapv1beta1.ReasonCredentialsMissing
 	}
 	p.Status.ObservedGeneration = p.Generation
-	setCondition(&p.Status.Conditions, p.Generation, kapv1alpha1.ConditionReady, ok, reason, msg)
+	setCondition(&p.Status.Conditions, p.Generation, kapv1beta1.ConditionReady, ok, reason, msg)
 	if err := r.Status().Patch(ctx, p, client.MergeFrom(original)); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -158,7 +158,7 @@ func (r *IdentityProviderReconciler) Reconcile(ctx context.Context, req ctrl.Req
 // SetupWithManager registers the reconciler with the manager.
 func (r *IdentityProviderReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&kapv1alpha1.IdentityProvider{}).
+		For(&kapv1beta1.IdentityProvider{}).
 		Named("identityprovider").
 		Complete(r)
 }

@@ -9,18 +9,18 @@ import (
 	"strings"
 	"testing"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 )
 
 const (
-	openAI    = kapv1alpha1.ProviderTypeOpenAI
-	anthropic = kapv1alpha1.ProviderTypeAnthropic
+	openAI    = kapv1beta1.ProviderTypeOpenAI
+	anthropic = kapv1beta1.ProviderTypeAnthropic
 )
 
 func TestClassifyEndpoint(t *testing.T) {
 	tests := []struct {
-		provider kapv1alpha1.ProviderType
+		provider kapv1beta1.ProviderType
 		method   string
 		path     string
 		want     Endpoint
@@ -93,7 +93,7 @@ func TestPrepareRequest(t *testing.T) {
 	}
 }
 
-func record(t *testing.T, provider kapv1alpha1.ProviderType, stream bool, chunks ...string) (Usage, bool) {
+func record(t *testing.T, provider kapv1beta1.ProviderType, stream bool, chunks ...string) (Usage, bool) {
 	t.Helper()
 	r := NewUsageRecorder(provider, stream)
 	for _, c := range chunks {
@@ -193,8 +193,8 @@ func TestUsageStreamWithoutTrailingNewline(t *testing.T) {
 }
 
 func TestPricingCost(t *testing.T) {
-	cached := kapv1alpha1.Money("0.30")
-	p, err := PricingFrom(&kapv1alpha1.ModelPricing{
+	cached := kapv1beta1.Money("0.30")
+	p, err := PricingFrom(&kapv1beta1.ModelPricing{
 		InputPerMillionTokens:       "3.00",
 		OutputPerMillionTokens:      "15.00",
 		CachedInputPerMillionTokens: &cached,
@@ -210,7 +210,7 @@ func TestPricingCost(t *testing.T) {
 	if p, err := PricingFrom(nil); err != nil || p.Cost(u) != 0 {
 		t.Errorf("nil pricing = %+v, %v", p, err)
 	}
-	noCache, err := PricingFrom(&kapv1alpha1.ModelPricing{InputPerMillionTokens: "1", OutputPerMillionTokens: "2"})
+	noCache, err := PricingFrom(&kapv1beta1.ModelPricing{InputPerMillionTokens: "1", OutputPerMillionTokens: "2"})
 	if err != nil || noCache.CachedInput != noCache.Input {
 		t.Errorf("cached input price does not default to input price: %+v, %v", noCache, err)
 	}
@@ -276,12 +276,12 @@ func TestReplaceModel(t *testing.T) {
 }
 
 func TestStreamUsageCannotBeDisabled(t *testing.T) {
-	_, body, err := PrepareRequest(kapv1alpha1.ProviderTypeOpenAI, EndpointChatCompletions,
+	_, body, err := PrepareRequest(kapv1beta1.ProviderTypeOpenAI, EndpointChatCompletions,
 		[]byte(`{"model":"a","stream":true,"streamOptions":{"include_usage":false,"x":1}}`))
 	if err != nil || string(body) != `{"model":"a","stream":true,"stream_options":{"include_usage":true,"x":1}}` {
 		t.Errorf("body = %s, %v", body, err)
 	}
-	if _, _, err := PrepareRequest(kapv1alpha1.ProviderTypeOpenAI, EndpointChatCompletions,
+	if _, _, err := PrepareRequest(kapv1beta1.ProviderTypeOpenAI, EndpointChatCompletions,
 		[]byte(`{"model":"a","stream":true,"stream_options":{},"Stream_Options":{}}`)); err == nil {
 		t.Error("a body with two stream options was accepted")
 	}

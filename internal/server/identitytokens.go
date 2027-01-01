@@ -19,7 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
 	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
 	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
@@ -201,7 +201,7 @@ func (h *TokensHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := h.Reader.Get(ctx, types.NamespacedName{Namespace: caller.Namespace, Name: agentName}, agent); err != nil {
 		http.Error(w, "the agent could not be read", http.StatusServiceUnavailable)
 		return
@@ -274,11 +274,11 @@ func refuse(status int, format string, args ...any) (string, *refusal) {
 }
 
 // toolServerAudience returns the audience of the tokens for a tool server.
-func (h *TokensHandler) toolServerAudience(ctx context.Context, agent *kapv1alpha1.Agent, name string) (string, *refusal) {
-	if !slices.ContainsFunc(agent.Spec.Tools, func(t kapv1alpha1.ToolAccess) bool { return t.Server == name }) {
+func (h *TokensHandler) toolServerAudience(ctx context.Context, agent *kapv1beta1.Agent, name string) (string, *refusal) {
+	if !slices.ContainsFunc(agent.Spec.Tools, func(t kapv1beta1.ToolAccess) bool { return t.Server == name }) {
 		return refuse(http.StatusForbidden, "tool server %q is not granted to the agent", name)
 	}
-	ts := &kapv1alpha1.ToolServer{}
+	ts := &kapv1beta1.ToolServer{}
 	switch err := h.Reader.Get(ctx, types.NamespacedName{Namespace: agent.Namespace, Name: name}, ts); {
 	case apierrors.IsNotFound(err):
 		return refuse(http.StatusNotFound, "tool server %q does not exist", name)
@@ -291,14 +291,14 @@ func (h *TokensHandler) toolServerAudience(ctx context.Context, agent *kapv1alph
 }
 
 // agentAudience returns the audience of the tokens for calls to an agent.
-func (h *TokensHandler) agentAudience(ctx context.Context, agent *kapv1alpha1.Agent, callee *AgentName, d *identity.Delegation) (string, *refusal) {
-	granted := slices.ContainsFunc(agent.Spec.Agents, func(a kapv1alpha1.AgentAccess) bool {
+func (h *TokensHandler) agentAudience(ctx context.Context, agent *kapv1beta1.Agent, callee *AgentName, d *identity.Delegation) (string, *refusal) {
+	granted := slices.ContainsFunc(agent.Spec.Agents, func(a kapv1beta1.AgentAccess) bool {
 		return a.Agent == callee.Name && a.NamespaceOr(agent.Namespace) == callee.Namespace
 	})
 	if !granted {
 		return refuse(http.StatusForbidden, "agent %s/%s is not granted to the agent", callee.Namespace, callee.Name)
 	}
-	depth := kapv1alpha1.DefaultMaxDelegationDepth
+	depth := kapv1beta1.DefaultMaxDelegationDepth
 	if l := agent.Spec.Limits; l != nil && l.MaxDelegationDepth != nil {
 		depth = int(*l.MaxDelegationDepth)
 	}
@@ -308,7 +308,7 @@ func (h *TokensHandler) agentAudience(ctx context.Context, agent *kapv1alpha1.Ag
 	if r := d.Root; r != nil && (len(r.Namespace) > 63 || len(r.Agent) > 253 || len(r.Run) > maxRunIDLength) {
 		return refuse(http.StatusBadRequest, "the root run is not valid")
 	}
-	peer := &kapv1alpha1.Agent{}
+	peer := &kapv1beta1.Agent{}
 	err := h.Reader.Get(ctx, types.NamespacedName{Namespace: callee.Namespace, Name: callee.Name}, peer)
 	if client.IgnoreNotFound(err) != nil {
 		return refuse(http.StatusServiceUnavailable, "the called agent could not be read")

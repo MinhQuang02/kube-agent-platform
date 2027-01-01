@@ -20,7 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/budget"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -61,27 +61,27 @@ func (f *fakeLedger) MarkAlerted(_ context.Context, uid, subject string, _ time.
 
 func budgets() []client.Object {
 	return []client.Object{
-		&kapv1alpha1.AgentBudget{
+		&kapv1beta1.AgentBudget{
 			ObjectMeta: metav1.ObjectMeta{Name: "team", Namespace: "team-a", UID: "uid-team", Generation: 2},
-			Spec: kapv1alpha1.AgentBudgetSpec{
-				Period: kapv1alpha1.BudgetPeriodDaily,
-				Limit:  kapv1alpha1.BudgetLimit{Cost: ptr.To(kapv1alpha1.Money("10.00")), Tokens: ptr.To[int64](1000000)},
-				Scope:  kapv1alpha1.BudgetScopeShared, AlertThresholds: []int32{50, 80},
+			Spec: kapv1beta1.AgentBudgetSpec{
+				Period: kapv1beta1.BudgetPeriodDaily,
+				Limit:  kapv1beta1.BudgetLimit{Cost: ptr.To(kapv1beta1.Money("10.00")), Tokens: ptr.To[int64](1000000)},
+				Scope:  kapv1beta1.BudgetScopeShared, AlertThresholds: []int32{50, 80},
 			},
 		},
-		&kapv1alpha1.AgentBudget{
+		&kapv1beta1.AgentBudget{
 			ObjectMeta: metav1.ObjectMeta{Name: "per-agent", Namespace: "team-a", UID: "uid-per-agent"},
-			Spec: kapv1alpha1.AgentBudgetSpec{
-				Period: kapv1alpha1.BudgetPeriodMonthly, Scope: kapv1alpha1.BudgetScopePerAgent,
-				Limit:       kapv1alpha1.BudgetLimit{Tokens: ptr.To[int64](500)},
-				OnExhausted: kapv1alpha1.ExhaustionActionAlert,
+			Spec: kapv1beta1.AgentBudgetSpec{
+				Period: kapv1beta1.BudgetPeriodMonthly, Scope: kapv1beta1.BudgetScopePerAgent,
+				Limit:       kapv1beta1.BudgetLimit{Tokens: ptr.To[int64](500)},
+				OnExhausted: kapv1beta1.ExhaustionActionAlert,
 			},
 		},
-		&kapv1alpha1.AgentBudget{
+		&kapv1beta1.AgentBudget{
 			ObjectMeta: metav1.ObjectMeta{Name: "dev-only", Namespace: "team-a", UID: "uid-dev"},
-			Spec: kapv1alpha1.AgentBudgetSpec{
+			Spec: kapv1beta1.AgentBudgetSpec{
 				AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"tier": "dev"}},
-				Period:        kapv1alpha1.BudgetPeriodDaily, Limit: kapv1alpha1.BudgetLimit{Tokens: ptr.To[int64](1)},
+				Period:        kapv1beta1.BudgetPeriodDaily, Limit: kapv1beta1.BudgetLimit{Tokens: ptr.To[int64](1)},
 			},
 		},
 	}
@@ -203,7 +203,7 @@ var _ events.EventRecorder = &fakeRecorder{}
 
 func TestBudgetStatus(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(budgets()...).
-		WithStatusSubresource(&kapv1alpha1.AgentBudget{}).Build()
+		WithStatusSubresource(&kapv1beta1.AgentBudget{}).Build()
 	ledger := &fakeLedger{usage: []store.BudgetUsage{{Subject: "", CostMicros: 8500000, Tokens: 1200}}}
 	rec := &fakeRecorder{}
 	bs := &BudgetStatus{Client: c, Ledger: ledger, Recorder: rec, now: func() time.Time { return leaseNow }}
@@ -211,14 +211,14 @@ func TestBudgetStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ab := &kapv1alpha1.AgentBudget{}
+	ab := &kapv1beta1.AgentBudget{}
 	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "team"}, ab); err != nil {
 		t.Fatal(err)
 	}
 	if ab.Status.Usage.Cost != "8.50" || ab.Status.Usage.Tokens != 1200 || !ab.Status.PeriodStart.Time.Equal(time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("status = %+v", ab.Status)
 	}
-	if cond := meta.FindStatusCondition(ab.Status.Conditions, kapv1alpha1.ConditionExhausted); cond == nil || cond.Status != metav1.ConditionFalse {
+	if cond := meta.FindStatusCondition(ab.Status.Conditions, kapv1beta1.ConditionExhausted); cond == nil || cond.Status != metav1.ConditionFalse {
 		t.Errorf("exhausted condition = %+v", cond)
 	}
 	// Usage of 85% of the team budget crosses its 80% threshold; the lower
@@ -242,7 +242,7 @@ func TestBudgetStatus(t *testing.T) {
 	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "per-agent"}, ab); err != nil {
 		t.Fatal(err)
 	}
-	cond := meta.FindStatusCondition(ab.Status.Conditions, kapv1alpha1.ConditionExhausted)
+	cond := meta.FindStatusCondition(ab.Status.Conditions, kapv1beta1.ConditionExhausted)
 	if cond == nil || cond.Status != metav1.ConditionTrue || strings.Contains(cond.Message, "blocked") {
 		t.Errorf("exhausted condition of an alerting budget = %+v", cond)
 	}
@@ -258,12 +258,12 @@ func TestBudgetStatus(t *testing.T) {
 
 func TestBundleBuilderBudgets(t *testing.T) {
 	objs := append(objects(), budgets()...)
-	objs = append(objs, &kapv1alpha1.AgentBudget{
+	objs = append(objs, &kapv1beta1.AgentBudget{
 		ObjectMeta: metav1.ObjectMeta{Name: "broken", Namespace: "team-a"},
-		Spec: kapv1alpha1.AgentBudgetSpec{AgentSelector: metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+		Spec: kapv1beta1.AgentBudgetSpec{AgentSelector: metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
 			{Key: "tier", Operator: "Bogus"},
 		}}},
-	}, &kapv1alpha1.AgentBudget{ObjectMeta: metav1.ObjectMeta{Name: "elsewhere", Namespace: "team-b"}})
+	}, &kapv1beta1.AgentBudget{ObjectMeta: metav1.ObjectMeta{Name: "elsewhere", Namespace: "team-b"}})
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
 	b := &BundleBuilder{Reader: c, Secrets: c}
 	bundle, err := b.Build(context.Background(), "team-a", "triage", "")
@@ -287,9 +287,9 @@ func TestBundleBuilderBudgets(t *testing.T) {
 }
 
 func TestBudgetStatusOfAFallback(t *testing.T) {
-	ab := budgets()[0].(*kapv1alpha1.AgentBudget)
+	ab := budgets()[0].(*kapv1beta1.AgentBudget)
 	ab.Spec.AlertThresholds = []int32{50}
-	ab.Spec.ModelFallback = &kapv1alpha1.ModelFallback{Models: []kapv1alpha1.ModelReplacement{{Provider: "openai", With: "gpt-5-mini"}}}
+	ab.Spec.ModelFallback = &kapv1beta1.ModelFallback{Models: []kapv1beta1.ModelReplacement{{Provider: "openai", With: "gpt-5-mini"}}}
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(ab).WithStatusSubresource(ab).Build()
 	ledger := &fakeLedger{usage: []store.BudgetUsage{{CostMicros: 7900000}}}
 	rec := &fakeRecorder{}
@@ -302,7 +302,7 @@ func TestBudgetStatusOfAFallback(t *testing.T) {
 		if err := c.Get(context.Background(), client.ObjectKeyFromObject(ab), ab); err != nil {
 			t.Fatal(err)
 		}
-		return meta.FindStatusCondition(ab.Status.Conditions, kapv1alpha1.ConditionFallbackActive)
+		return meta.FindStatusCondition(ab.Status.Conditions, kapv1beta1.ConditionFallbackActive)
 	}
 	if cond := sync(); cond == nil || cond.Status != metav1.ConditionFalse || !strings.Contains(cond.Message, "80%") {
 		t.Errorf("condition below the threshold = %+v", cond)

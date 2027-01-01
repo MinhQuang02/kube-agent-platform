@@ -20,7 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -230,31 +230,31 @@ func (c *testClock) Advance(d time.Duration) {
 func approvalObjects() []client.Object {
 	objs := objects()
 	objs = append(objs,
-		&kapv1alpha1.AgentPolicy{
+		&kapv1beta1.AgentPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "approvals", Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{
-				{Name: "close", Action: kapv1alpha1.RuleActionRequireApproval, Match: kapv1alpha1.RuleMatch{Tools: []string{"tickets/close"}},
+			Spec: kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{
+				{Name: "close", Action: kapv1beta1.RuleActionRequireApproval, Match: kapv1beta1.RuleMatch{Tools: []string{"tickets/close"}},
 					Message: "Closing tickets needs a second pair of eyes.",
-					Approval: &kapv1alpha1.ApprovalSettings{Timeout: &metav1.Duration{Duration: 5 * time.Minute},
-						Reviewers: []kapv1alpha1.Reviewer{{Kind: kapv1alpha1.ReviewerKindGroup, Name: "support-leads"}}}},
-				{Name: "audit", Action: kapv1alpha1.RuleActionAudit},
+					Approval: &kapv1beta1.ApprovalSettings{Timeout: &metav1.Duration{Duration: 5 * time.Minute},
+						Reviewers: []kapv1beta1.Reviewer{{Kind: kapv1beta1.ReviewerKindGroup, Name: "support-leads"}}}},
+				{Name: "audit", Action: kapv1beta1.RuleActionAudit},
 			}},
 		},
-		&kapv1alpha1.AgentPolicy{
+		&kapv1beta1.AgentPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "second", Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{
-				{Name: "all-tools", Action: kapv1alpha1.RuleActionRequireApproval, Match: kapv1alpha1.RuleMatch{Tools: []string{"*"}}},
+			Spec: kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{
+				{Name: "all-tools", Action: kapv1beta1.RuleActionRequireApproval, Match: kapv1beta1.RuleMatch{Tools: []string{"*"}}},
 			}},
 		},
-		&kapv1alpha1.AgentPolicy{
+		&kapv1beta1.AgentPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "dry", Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentPolicySpec{Mode: kapv1alpha1.PolicyModeDryRun, Rules: []kapv1alpha1.PolicyRule{
-				{Name: "hold", Action: kapv1alpha1.RuleActionRequireApproval, Match: kapv1alpha1.RuleMatch{Tools: []string{"*"}}},
+			Spec: kapv1beta1.AgentPolicySpec{Mode: kapv1beta1.PolicyModeDryRun, Rules: []kapv1beta1.PolicyRule{
+				{Name: "hold", Action: kapv1beta1.RuleActionRequireApproval, Match: kapv1beta1.RuleMatch{Tools: []string{"*"}}},
 			}},
 		},
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "billing", Namespace: "team-a"},
-			Spec:       kapv1alpha1.AgentSpec{Mode: kapv1alpha1.AgentModeService, Workload: kapv1alpha1.AgentWorkload{Selector: &metav1.LabelSelector{}}},
+			Spec:       kapv1beta1.AgentSpec{Mode: kapv1beta1.AgentModeService, Workload: kapv1beta1.AgentWorkload{Selector: &metav1.LabelSelector{}}},
 		},
 	)
 	return objs

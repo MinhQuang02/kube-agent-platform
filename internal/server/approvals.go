@@ -23,7 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -251,7 +251,7 @@ func (a *Approvals) event(ctx context.Context, ap *store.Approval, eventType, re
 	if a.Recorder == nil || a.Reader == nil {
 		return
 	}
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := a.Reader.Get(ctx, types.NamespacedName{Namespace: ap.Namespace, Name: ap.Agent}, agent); err != nil {
 		return
 	}
@@ -411,7 +411,7 @@ func (h *approvalsHandler) request(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := h.approvals.Reader.Get(ctx, types.NamespacedName{Namespace: caller.Namespace, Name: agentName}, agent); err != nil {
 		http.Error(w, "the agent could not be read", http.StatusServiceUnavailable)
 		return
@@ -444,10 +444,10 @@ func (h *approvalsHandler) request(w http.ResponseWriter, r *http.Request) {
 // returns those that still apply to the agent with the shortest of their
 // timeouts. Rules that changed since the sidecar's configuration was built
 // are ignored.
-func (a *Approvals) resolveRules(ctx context.Context, agent *kapv1alpha1.Agent, refs []policy.RuleRef) ([]recordsv1alpha1.ApprovalRule, time.Duration, error) {
+func (a *Approvals) resolveRules(ctx context.Context, agent *kapv1beta1.Agent, refs []policy.RuleRef) ([]recordsv1alpha1.ApprovalRule, time.Duration, error) {
 	var rules []recordsv1alpha1.ApprovalRule
-	timeout := kapv1alpha1.MaxApprovalTimeout
-	policies := map[string]*kapv1alpha1.AgentPolicy{}
+	timeout := kapv1beta1.MaxApprovalTimeout
+	policies := map[string]*kapv1beta1.AgentPolicy{}
 	for _, ref := range refs {
 		ns, name, ok := strings.Cut(ref.Policy, "/")
 		if !ok || ns != agent.Namespace {
@@ -455,7 +455,7 @@ func (a *Approvals) resolveRules(ctx context.Context, agent *kapv1alpha1.Agent, 
 		}
 		p, seen := policies[name]
 		if !seen {
-			p = &kapv1alpha1.AgentPolicy{}
+			p = &kapv1beta1.AgentPolicy{}
 			if err := a.Reader.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, p); err != nil {
 				if client.IgnoreNotFound(err) != nil {
 					return nil, 0, errors.New("the policies could not be read")
@@ -464,11 +464,11 @@ func (a *Approvals) resolveRules(ctx context.Context, agent *kapv1alpha1.Agent, 
 			}
 			policies[name] = p
 		}
-		if p == nil || p.Spec.Mode == kapv1alpha1.PolicyModeDryRun || !policySelects(p, agent) {
+		if p == nil || p.Spec.Mode == kapv1beta1.PolicyModeDryRun || !policySelects(p, agent) {
 			continue
 		}
-		i := slices.IndexFunc(p.Spec.Rules, func(r kapv1alpha1.PolicyRule) bool { return r.Name == ref.Rule })
-		if i < 0 || p.Spec.Rules[i].Action != kapv1alpha1.RuleActionRequireApproval {
+		i := slices.IndexFunc(p.Spec.Rules, func(r kapv1beta1.PolicyRule) bool { return r.Name == ref.Rule })
+		if i < 0 || p.Spec.Rules[i].Action != kapv1beta1.RuleActionRequireApproval {
 			continue
 		}
 		rule := &p.Spec.Rules[i]
@@ -482,7 +482,7 @@ func (a *Approvals) resolveRules(ctx context.Context, agent *kapv1alpha1.Agent, 
 	return rules, timeout, nil
 }
 
-func policySelects(p *kapv1alpha1.AgentPolicy, agent *kapv1alpha1.Agent) bool {
+func policySelects(p *kapv1beta1.AgentPolicy, agent *kapv1beta1.Agent) bool {
 	sel, err := metav1.LabelSelectorAsSelector(&p.Spec.AgentSelector)
 	return err == nil && sel.Matches(labels.Set(agent.Labels))
 }

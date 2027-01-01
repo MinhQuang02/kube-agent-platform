@@ -27,7 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
@@ -206,11 +206,11 @@ func (n *ApprovalNotifier) deliver(ctx context.Context, nt notice) {
 func (n *ApprovalNotifier) targets(ctx context.Context, ap *store.Approval) []webhookTarget {
 	var targets []webhookTarget
 	index := map[string]int{}
-	policies := map[string]*kapv1alpha1.AgentPolicy{}
+	policies := map[string]*kapv1beta1.AgentPolicy{}
 	for _, r := range ap.Rules {
 		p, ok := policies[r.Policy]
 		if !ok {
-			p = &kapv1alpha1.AgentPolicy{}
+			p = &kapv1beta1.AgentPolicy{}
 			if err := n.Reader.Get(ctx, types.NamespacedName{Namespace: ap.Namespace, Name: r.Policy}, p); err != nil {
 				p = nil
 			}
@@ -246,7 +246,7 @@ func (n *ApprovalNotifier) targets(ctx context.Context, ap *store.Approval) []we
 	return targets
 }
 
-func (n *ApprovalNotifier) resolve(ctx context.Context, namespace string, w *kapv1alpha1.ApprovalWebhook) (webhookTarget, error) {
+func (n *ApprovalNotifier) resolve(ctx context.Context, namespace string, w *kapv1beta1.ApprovalWebhook) (webhookTarget, error) {
 	raw, err := n.secretValue(ctx, namespace, &w.URLSecretRef)
 	if err != nil {
 		return webhookTarget{}, err
@@ -264,7 +264,7 @@ func (n *ApprovalNotifier) resolve(ctx context.Context, namespace string, w *kap
 	return t, nil
 }
 
-func (n *ApprovalNotifier) secretValue(ctx context.Context, namespace string, ref *kapv1alpha1.SecretKeyReference) ([]byte, error) {
+func (n *ApprovalNotifier) secretValue(ctx context.Context, namespace string, ref *kapv1beta1.SecretKeyReference) ([]byte, error) {
 	s := &corev1.Secret{}
 	if err := n.Secrets.Get(ctx, types.NamespacedName{Namespace: namespace, Name: ref.Name}, s); err != nil {
 		return nil, fmt.Errorf("reading Secret %s: %w", ref.Name, err)

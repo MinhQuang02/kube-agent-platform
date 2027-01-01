@@ -15,7 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/oidc"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -240,8 +240,8 @@ func TestRequestsThatReadDoNotHideTheRun(t *testing.T) {
 func TestLimitsCoverRunsNamedByAgent(t *testing.T) {
 	llm := fakeLLM(t)
 	b := testBundle(llm.URL, "http://mcp.invalid")
-	b.Agent.Spec.Limits = &kapv1alpha1.RunLimits{MaxSteps: ptr.To[int32](2)}
-	b.Agent.Spec.Concurrency = &kapv1alpha1.ConcurrencySpec{MaxRunsPerPod: 1}
+	b.Agent.Spec.Limits = &kapv1beta1.RunLimits{MaxSteps: ptr.To[int32](2)}
+	b.Agent.Spec.Concurrency = &kapv1beta1.ConcurrencySpec{MaxRunsPerPod: 1}
 	p, rec := newTestProxy(t, b)
 	call := func(run string) int {
 		h := http.Header{"Content-Type": {"application/json"}}
@@ -286,8 +286,8 @@ func TestLimitsCoverRunsNamedByAgent(t *testing.T) {
 
 func TestBusyPodRejectsRequests(t *testing.T) {
 	b := testBundle("http://llm.invalid", "http://mcp.invalid")
-	b.Agent.Spec.Concurrency = &kapv1alpha1.ConcurrencySpec{MaxRunsPerPod: 1, MaxWait: &metav1.Duration{}}
-	b.Agent.Spec.A2A = &kapv1alpha1.A2ASpec{URL: "http://agent.invalid"}
+	b.Agent.Spec.Concurrency = &kapv1beta1.ConcurrencySpec{MaxRunsPerPod: 1, MaxWait: &metav1.Duration{}}
+	b.Agent.Spec.A2A = &kapv1beta1.A2ASpec{URL: "http://agent.invalid"}
 	p, _ := newTestProxy(t, b)
 	entered, release := make(chan struct{}), make(chan struct{})
 	agent := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {

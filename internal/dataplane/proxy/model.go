@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/llm"
@@ -37,7 +37,7 @@ func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request) {
 	prov := s.Providers[name]
 	if prov == nil {
 		step.Decision = event.Decision{Source: policy.SourceCapability, Reason: fmt.Sprintf("model provider %q is not granted to the agent", name)}
-		llm.WriteError(w, kapv1alpha1.ProviderTypeOpenAI, llm.ErrorDenied, step.Decision.Reason)
+		llm.WriteError(w, kapv1beta1.ProviderTypeOpenAI, llm.ErrorDenied, step.Decision.Reason)
 		p.emit(step, start)
 		return
 	}
@@ -175,7 +175,7 @@ func (p *Proxy) authorizeModel(s *config.Snapshot, rn *run.Run, provider, model 
 	return policy.Authorize(s.Capabilities, s.Policies, policy.Input{
 		Agent:   s.Agent,
 		Run:     p.runState(rn),
-		Request: policy.Request{Operation: kapv1alpha1.OperationModelCall, Provider: provider, Model: model},
+		Request: policy.Request{Operation: kapv1beta1.OperationModelCall, Provider: provider, Model: model},
 	})
 }
 
@@ -184,7 +184,7 @@ func setProviderCredential(h http.Header, prov *config.Provider) {
 		return
 	}
 	switch prov.Type {
-	case kapv1alpha1.ProviderTypeAnthropic:
+	case kapv1beta1.ProviderTypeAnthropic:
 		h.Set("X-Api-Key", prov.Credential)
 	default:
 		h.Set("Authorization", "Bearer "+prov.Credential)

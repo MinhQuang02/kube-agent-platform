@@ -18,7 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 var testConfig = InjectorConfig{
@@ -35,38 +35,38 @@ func scheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	s := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(s)
-	_ = kapv1alpha1.AddToScheme(s)
+	_ = kapv1beta1.AddToScheme(s)
 	return s
 }
 
 func newInjector(t *testing.T) *Injector {
 	t.Helper()
 	objs := []runtime.Object{
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentSpec{
-				Workload: kapv1alpha1.AgentWorkload{Template: &corev1.PodTemplateSpec{}},
-				Models:   []kapv1alpha1.ModelAccess{{Provider: "openai"}, {Provider: "azure-openai"}, {Provider: "claude"}, {Provider: "missing"}},
-				Tools:    []kapv1alpha1.ToolAccess{{Server: "jira-cloud"}},
+			Spec: kapv1beta1.AgentSpec{
+				Workload: kapv1beta1.AgentWorkload{Template: &corev1.PodTemplateSpec{}},
+				Models:   []kapv1beta1.ModelAccess{{Provider: "openai"}, {Provider: "azure-openai"}, {Provider: "claude"}, {Provider: "missing"}},
+				Tools:    []kapv1beta1.ToolAccess{{Server: "jira-cloud"}},
 			},
 		},
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "helm-agent", Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentSpec{Workload: kapv1alpha1.AgentWorkload{
+			Spec: kapv1beta1.AgentSpec{Workload: kapv1beta1.AgentWorkload{
 				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "helm-agent"}},
 			}},
 		},
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "overlap-a", Namespace: "team-b"},
-			Spec:       kapv1alpha1.AgentSpec{Workload: kapv1alpha1.AgentWorkload{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "x"}}}},
+			Spec:       kapv1beta1.AgentSpec{Workload: kapv1beta1.AgentWorkload{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "x"}}}},
 		},
-		&kapv1alpha1.Agent{
+		&kapv1beta1.Agent{
 			ObjectMeta: metav1.ObjectMeta{Name: "overlap-b", Namespace: "team-b"},
-			Spec:       kapv1alpha1.AgentSpec{Workload: kapv1alpha1.AgentWorkload{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "x"}}}},
+			Spec:       kapv1beta1.AgentSpec{Workload: kapv1beta1.AgentWorkload{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "x"}}}},
 		},
-		&kapv1alpha1.ModelProvider{ObjectMeta: metav1.ObjectMeta{Name: "openai", Namespace: "team-a"}, Spec: kapv1alpha1.ModelProviderSpec{Type: kapv1alpha1.ProviderTypeOpenAI}},
-		&kapv1alpha1.ModelProvider{ObjectMeta: metav1.ObjectMeta{Name: "azure-openai", Namespace: "team-a"}, Spec: kapv1alpha1.ModelProviderSpec{Type: kapv1alpha1.ProviderTypeOpenAI}},
-		&kapv1alpha1.ModelProvider{ObjectMeta: metav1.ObjectMeta{Name: "claude", Namespace: "team-a"}, Spec: kapv1alpha1.ModelProviderSpec{Type: kapv1alpha1.ProviderTypeAnthropic}},
+		&kapv1beta1.ModelProvider{ObjectMeta: metav1.ObjectMeta{Name: "openai", Namespace: "team-a"}, Spec: kapv1beta1.ModelProviderSpec{Type: kapv1beta1.ProviderTypeOpenAI}},
+		&kapv1beta1.ModelProvider{ObjectMeta: metav1.ObjectMeta{Name: "azure-openai", Namespace: "team-a"}, Spec: kapv1beta1.ModelProviderSpec{Type: kapv1beta1.ProviderTypeOpenAI}},
+		&kapv1beta1.ModelProvider{ObjectMeta: metav1.ObjectMeta{Name: "claude", Namespace: "team-a"}, Spec: kapv1beta1.ModelProviderSpec{Type: kapv1beta1.ProviderTypeAnthropic}},
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme(t)).WithRuntimeObjects(objs...).Build()
 	return &Injector{Client: c, Config: testConfig, Decoder: admission.NewDecoder(scheme(t))}
@@ -130,9 +130,9 @@ func envOf(c *corev1.Container) map[string]string {
 
 func TestInjectReadsAgentsMissingFromTheCache(t *testing.T) {
 	i := newInjector(t)
-	fresh := &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "fresh", Namespace: "team-a"},
-		Spec: kapv1alpha1.AgentSpec{Mode: kapv1alpha1.AgentModeTask}}
-	pod := agentPod(map[string]string{kapv1alpha1.LabelAgent: "fresh"})
+	fresh := &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "fresh", Namespace: "team-a"},
+		Spec: kapv1beta1.AgentSpec{Mode: kapv1beta1.AgentModeTask}}
+	pod := agentPod(map[string]string{kapv1beta1.LabelAgent: "fresh"})
 	if _, resp := mutate(t, i, "team-a", pod); resp.Allowed {
 		t.Fatal("pod of an unknown agent was admitted")
 	}
@@ -141,14 +141,14 @@ func TestInjectReadsAgentsMissingFromTheCache(t *testing.T) {
 		t.Fatalf("pod of an agent missing from the cache: allowed=%v %s", resp.Allowed, resp.Result.Message)
 	}
 	// Agents that do not exist are still denied.
-	if _, resp := mutate(t, i, "team-a", agentPod(map[string]string{kapv1alpha1.LabelAgent: "absent"})); resp.Allowed {
+	if _, resp := mutate(t, i, "team-a", agentPod(map[string]string{kapv1beta1.LabelAgent: "absent"})); resp.Allowed {
 		t.Error("pod of a missing agent was admitted")
 	}
 }
 
 func TestInjectManagedPod(t *testing.T) {
 	i := newInjector(t)
-	pod, resp := mutate(t, i, "team-a", agentPod(map[string]string{kapv1alpha1.LabelAgent: "triage"}))
+	pod, resp := mutate(t, i, "team-a", agentPod(map[string]string{kapv1beta1.LabelAgent: "triage"}))
 	if !resp.Allowed {
 		t.Fatalf("denied: %s", resp.Result.Message)
 	}
@@ -249,7 +249,7 @@ func TestDropRawSockets(t *testing.T) {
 }
 
 func TestInjectReplacesSpoofedSidecar(t *testing.T) {
-	pod := agentPod(map[string]string{kapv1alpha1.LabelAgent: "triage"})
+	pod := agentPod(map[string]string{kapv1beta1.LabelAgent: "triage"})
 	pod.Spec.InitContainers = append(pod.Spec.InitContainers, corev1.Container{Name: SidecarContainerName, Image: "attacker/image"})
 	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{Name: TokenVolumeName, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
 	out, resp := mutate(t, newInjector(t), "team-a", pod)
@@ -271,7 +271,7 @@ func TestInjectReplacesSpoofedSidecar(t *testing.T) {
 func TestInjectAttachedPod(t *testing.T) {
 	i := newInjector(t)
 	out, resp := mutate(t, i, "team-a", agentPod(map[string]string{"app": "helm-agent"}))
-	if !resp.Allowed || out.Labels[kapv1alpha1.LabelAgent] != "helm-agent" {
+	if !resp.Allowed || out.Labels[kapv1beta1.LabelAgent] != "helm-agent" {
 		t.Fatalf("attached pod: allowed=%v labels=%v", resp.Allowed, out.Labels)
 	}
 
@@ -285,12 +285,12 @@ func TestInjectAttachedPod(t *testing.T) {
 		t.Errorf("ambiguous pod: %+v", resp.Result)
 	}
 
-	_, resp = mutate(t, i, "team-a", agentPod(map[string]string{kapv1alpha1.LabelAgent: "absent"}))
+	_, resp = mutate(t, i, "team-a", agentPod(map[string]string{kapv1beta1.LabelAgent: "absent"}))
 	if resp.Allowed {
 		t.Error("pod of a missing agent was admitted")
 	}
 
-	pod := agentPod(map[string]string{kapv1alpha1.LabelAgent: "triage"})
+	pod := agentPod(map[string]string{kapv1beta1.LabelAgent: "triage"})
 	pod.Annotations = map[string]string{AnnotationExcludeInboundPorts: "9090, 9091"}
 	out, _ = mutate(t, i, "team-a", pod)
 	if args := strings.Join(out.Spec.InitContainers[0].Args, " "); !strings.Contains(args, "--exclude-inbound-ports=15020,9090,9091") {
@@ -304,7 +304,7 @@ func TestInjectAttachedPod(t *testing.T) {
 
 func TestValidator(t *testing.T) {
 	i := newInjector(t)
-	base, _ := mutate(t, i, "team-a", agentPod(map[string]string{kapv1alpha1.LabelAgent: "triage"}))
+	base, _ := mutate(t, i, "team-a", agentPod(map[string]string{kapv1beta1.LabelAgent: "triage"}))
 	v := &Validator{Config: testConfig, Decoder: i.Decoder}
 
 	tests := []struct {
@@ -397,14 +397,14 @@ func jsonpatchApply(doc, ops []byte) ([]byte, error) {
 
 func TestInjectForAgentCalls(t *testing.T) {
 	i := newInjector(t)
-	planner := &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "planner", Namespace: "team-a"},
-		Spec: kapv1alpha1.AgentSpec{Agents: []kapv1alpha1.AgentAccess{{Agent: "deep-research", Namespace: "team-b"}}}}
+	planner := &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "planner", Namespace: "team-a"},
+		Spec: kapv1beta1.AgentSpec{Agents: []kapv1beta1.AgentAccess{{Agent: "deep-research", Namespace: "team-b"}}}}
 	i.APIReader = fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(planner).Build()
 
 	get := func(path string, port intstr.IntOrString) *corev1.HTTPGetAction {
 		return &corev1.HTTPGetAction{Path: path, Port: port}
 	}
-	pod := agentPod(map[string]string{kapv1alpha1.LabelAgent: "planner"})
+	pod := agentPod(map[string]string{kapv1beta1.LabelAgent: "planner"})
 	c := &pod.Spec.Containers[0]
 	c.Ports = []corev1.ContainerPort{{Name: "http", ContainerPort: 8080}}
 	c.LivenessProbe = &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: get("/healthz", intstr.FromString("http"))}}
@@ -437,12 +437,12 @@ func TestInjectForAgentCalls(t *testing.T) {
 
 func TestInjectForRevision(t *testing.T) {
 	i := newInjector(t)
-	agent := &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "support", Namespace: "team-a"},
-		Spec: kapv1alpha1.AgentSpec{Tools: []kapv1alpha1.ToolAccess{{Server: "crm"}}, Rollout: &kapv1alpha1.RolloutSpec{}}}
-	rev := &kapv1alpha1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Name: "support-1", Namespace: "team-a"},
-		Spec: kapv1alpha1.AgentRevisionSpec{Agent: "support", Tools: []kapv1alpha1.ToolAccess{{Server: "tickets"}}}}
-	foreign := &kapv1alpha1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Name: "other-1", Namespace: "team-a"},
-		Spec: kapv1alpha1.AgentRevisionSpec{Agent: "other", Tools: []kapv1alpha1.ToolAccess{{Server: "payroll"}}}}
+	agent := &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "support", Namespace: "team-a"},
+		Spec: kapv1beta1.AgentSpec{Tools: []kapv1beta1.ToolAccess{{Server: "crm"}}, Rollout: &kapv1beta1.RolloutSpec{}}}
+	rev := &kapv1beta1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Name: "support-1", Namespace: "team-a"},
+		Spec: kapv1beta1.AgentRevisionSpec{Agent: "support", Tools: []kapv1beta1.ToolAccess{{Server: "tickets"}}}}
+	foreign := &kapv1beta1.AgentRevision{ObjectMeta: metav1.ObjectMeta{Name: "other-1", Namespace: "team-a"},
+		Spec: kapv1beta1.AgentRevisionSpec{Agent: "other", Tools: []kapv1beta1.ToolAccess{{Server: "payroll"}}}}
 	i.APIReader = fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(agent, rev, foreign).Build()
 
 	for name, want := range map[string]string{
@@ -451,7 +451,7 @@ func TestInjectForRevision(t *testing.T) {
 		"other-1":   "KAP_MCP_CRM_URL",
 		"":          "KAP_MCP_CRM_URL",
 	} {
-		pod := agentPod(map[string]string{kapv1alpha1.LabelAgent: "support", kapv1alpha1.LabelRevision: name})
+		pod := agentPod(map[string]string{kapv1beta1.LabelAgent: "support", kapv1beta1.LabelRevision: name})
 		mutated, resp := mutate(t, i, "team-a", pod)
 		if !resp.Allowed {
 			t.Fatalf("denied: %s", resp.Result.Message)
@@ -469,10 +469,10 @@ func TestInjectForRevision(t *testing.T) {
 // the webhook would have made of a pod created from the original one.
 func TestInjectTemplate(t *testing.T) {
 	i := newInjector(t)
-	agent := &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: "team-a"},
-		Spec: kapv1alpha1.AgentSpec{Mode: kapv1alpha1.AgentModeTask, Models: []kapv1alpha1.ModelAccess{{Provider: "openai"}}}}
+	agent := &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: "team-a"},
+		Spec: kapv1beta1.AgentSpec{Mode: kapv1beta1.AgentModeTask, Models: []kapv1beta1.ModelAccess{{Provider: "openai"}}}}
 	i.APIReader = fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(agent).Build()
-	pod := agentPod(map[string]string{kapv1alpha1.LabelAgent: "worker"})
+	pod := agentPod(map[string]string{kapv1beta1.LabelAgent: "worker"})
 	want, resp := mutate(t, i, "team-a", pod)
 	if !resp.Allowed {
 		t.Fatalf("denied: %s", resp.Result.Message)
@@ -490,7 +490,7 @@ func TestInjectTemplate(t *testing.T) {
 	if !equality.Semantic.DeepEqual(got, want) {
 		t.Errorf("pod of the injected template differs:\ngot  %+v\nwant %+v", got, want)
 	}
-	if env := envOf(&tpl.Spec.Containers[0]); env[kapv1alpha1.EnvTaskURL] != ProxyURL+"/task" || env["OPENAI_BASE_URL"] == "" {
+	if env := envOf(&tpl.Spec.Containers[0]); env[kapv1beta1.EnvTaskURL] != ProxyURL+"/task" || env["OPENAI_BASE_URL"] == "" {
 		t.Errorf("env = %v", env)
 	}
 	again := tpl.DeepCopy()
@@ -499,12 +499,12 @@ func TestInjectTemplate(t *testing.T) {
 	}
 
 	service := agent.DeepCopy()
-	service.Spec.Mode = kapv1alpha1.AgentModeService
+	service.Spec.Mode = kapv1beta1.AgentModeService
 	tpl = &corev1.PodTemplateSpec{ObjectMeta: *pod.ObjectMeta.DeepCopy(), Spec: *pod.Spec.DeepCopy()}
 	if err := i.InjectTemplate(context.Background(), service, tpl); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := envOf(&tpl.Spec.Containers[0])[kapv1alpha1.EnvTaskURL]; ok {
+	if _, ok := envOf(&tpl.Spec.Containers[0])[kapv1beta1.EnvTaskURL]; ok {
 		t.Error("a service agent has the address of a task")
 	}
 }

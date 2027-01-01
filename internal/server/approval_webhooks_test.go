@@ -20,7 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
@@ -86,8 +86,8 @@ func (wr *webhookReceiver) wait(t *testing.T, n int) []receivedNotification {
 }
 
 func webhookObjects(baseURL string) []client.Object {
-	ref := func(key string) kapv1alpha1.SecretKeyReference {
-		return kapv1alpha1.SecretKeyReference{Name: "hooks", Key: key}
+	ref := func(key string) kapv1beta1.SecretKeyReference {
+		return kapv1beta1.SecretKeyReference{Name: "hooks", Key: key}
 	}
 	signing := ref("signing-key")
 	return []client.Object{
@@ -100,13 +100,13 @@ func webhookObjects(baseURL string) []client.Object {
 				"not-a-url":   []byte("ftp://example.com/hook"),
 			},
 		},
-		&kapv1alpha1.AgentPolicy{
+		&kapv1beta1.AgentPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "approvals", Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{{
-				Name: "close", Action: kapv1alpha1.RuleActionRequireApproval,
-				Match:   kapv1alpha1.RuleMatch{Tools: []string{"tickets/close"}},
+			Spec: kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{{
+				Name: "close", Action: kapv1beta1.RuleActionRequireApproval,
+				Match:   kapv1beta1.RuleMatch{Tools: []string{"tickets/close"}},
 				Message: "Closing tickets needs a second pair of eyes.",
-				Approval: &kapv1alpha1.ApprovalSettings{Webhooks: []kapv1alpha1.ApprovalWebhook{
+				Approval: &kapv1beta1.ApprovalSettings{Webhooks: []kapv1beta1.ApprovalWebhook{
 					{URLSecretRef: ref("leads"), SigningKeySecretRef: &signing, IncludeArguments: true},
 					{URLSecretRef: ref("audit")},
 					{URLSecretRef: ref("not-a-url")},
@@ -114,12 +114,12 @@ func webhookObjects(baseURL string) []client.Object {
 				}},
 			}}},
 		},
-		&kapv1alpha1.AgentPolicy{
+		&kapv1beta1.AgentPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "second", Namespace: "team-a"},
-			Spec: kapv1alpha1.AgentPolicySpec{Rules: []kapv1alpha1.PolicyRule{{
-				Name: "all-tools", Action: kapv1alpha1.RuleActionRequireApproval,
-				Match: kapv1alpha1.RuleMatch{Tools: []string{"*"}},
-				Approval: &kapv1alpha1.ApprovalSettings{Webhooks: []kapv1alpha1.ApprovalWebhook{
+			Spec: kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{{
+				Name: "all-tools", Action: kapv1beta1.RuleActionRequireApproval,
+				Match: kapv1beta1.RuleMatch{Tools: []string{"*"}},
+				Approval: &kapv1beta1.ApprovalSettings{Webhooks: []kapv1beta1.ApprovalWebhook{
 					{URLSecretRef: ref("leads")},
 				}},
 			}}},

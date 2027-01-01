@@ -1,6 +1,6 @@
 # An OpenAI Agents SDK agent that runs each AgentTask to completion in a pod
 # of its own. The task is one run, bounded by the limits below.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: incident-summarizer
@@ -42,7 +42,7 @@ spec:
     maxCost: "0.50"
     maxDuration: 5m
 ---
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentTask
 metadata:
   name: disk-pressure-handover

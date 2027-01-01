@@ -17,7 +17,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
 	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
 )
@@ -31,24 +31,24 @@ func newTokensHandler(t *testing.T) (*TokensHandler, client.Client) {
 	t.Helper()
 	ctx := context.Background()
 	ch, c := newHandler(t)
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent); err != nil {
 		t.Fatal(err)
 	}
-	agent.Spec.Tools = append(agent.Spec.Tools, kapv1alpha1.ToolAccess{Server: "billing"}, kapv1alpha1.ToolAccess{Server: "missing"})
+	agent.Spec.Tools = append(agent.Spec.Tools, kapv1beta1.ToolAccess{Server: "billing"}, kapv1beta1.ToolAccess{Server: "missing"})
 	if err := c.Update(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
 	objs := []client.Object{
-		&kapv1alpha1.ToolServer{
+		&kapv1beta1.ToolServer{
 			ObjectMeta: metav1.ObjectMeta{Name: "billing", Namespace: "team-a"},
-			Spec: kapv1alpha1.ToolServerSpec{URL: "http://billing.team-a.svc:8080/mcp",
-				IdentityToken: &kapv1alpha1.IdentityTokenSpec{Header: "Authorization"}},
+			Spec: kapv1beta1.ToolServerSpec{URL: "http://billing.team-a.svc:8080/mcp",
+				IdentityToken: &kapv1beta1.IdentityTokenSpec{Header: "Authorization"}},
 		},
-		&kapv1alpha1.ToolServer{
+		&kapv1beta1.ToolServer{
 			ObjectMeta: metav1.ObjectMeta{Name: "ungranted", Namespace: "team-a"},
-			Spec: kapv1alpha1.ToolServerSpec{URL: "http://other.team-a.svc:8080/mcp",
-				IdentityToken: &kapv1alpha1.IdentityTokenSpec{}},
+			Spec: kapv1beta1.ToolServerSpec{URL: "http://other.team-a.svc:8080/mcp",
+				IdentityToken: &kapv1beta1.IdentityTokenSpec{}},
 		},
 	}
 	for _, obj := range objs {
@@ -179,21 +179,21 @@ func TestIssuerHandler(t *testing.T) {
 func TestTokensForAgentCalls(t *testing.T) {
 	ctx := context.Background()
 	h, c := newTokensHandler(t)
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "team-a", Name: "triage"}, agent); err != nil {
 		t.Fatal(err)
 	}
-	agent.Spec.Agents = []kapv1alpha1.AgentAccess{{Agent: "researcher", Namespace: "team-b"}, {Agent: "closed", Namespace: "team-b"}, {Agent: "missing"}}
-	agent.Spec.Limits = &kapv1alpha1.RunLimits{MaxDelegationDepth: ptr.To[int32](3)}
+	agent.Spec.Agents = []kapv1beta1.AgentAccess{{Agent: "researcher", Namespace: "team-b"}, {Agent: "closed", Namespace: "team-b"}, {Agent: "missing"}}
+	agent.Spec.Limits = &kapv1beta1.RunLimits{MaxDelegationDepth: ptr.To[int32](3)}
 	if err := c.Update(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	for name, a2a := range map[string]*kapv1alpha1.A2ASpec{
-		"researcher": {URL: "http://researcher", Callers: []kapv1alpha1.A2ACaller{{Namespace: "team-a"}}},
+	for name, a2a := range map[string]*kapv1beta1.A2ASpec{
+		"researcher": {URL: "http://researcher", Callers: []kapv1beta1.A2ACaller{{Namespace: "team-a"}}},
 		"closed":     {URL: "http://closed"},
-		"ungranted":  {URL: "http://ungranted", Callers: []kapv1alpha1.A2ACaller{{Namespace: "team-a"}}},
+		"ungranted":  {URL: "http://ungranted", Callers: []kapv1beta1.A2ACaller{{Namespace: "team-a"}}},
 	} {
-		if err := c.Create(ctx, &kapv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team-b"}, Spec: kapv1alpha1.AgentSpec{A2A: a2a}}); err != nil {
+		if err := c.Create(ctx, &kapv1beta1.Agent{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team-b"}, Spec: kapv1beta1.AgentSpec{A2A: a2a}}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -1,7 +1,7 @@
 // The console backend forwards requests under /api/k8s to the Kubernetes API
 // server with the signed-in user's credential.
 
-export const KAP = "/apis/kap.dev/v1alpha1";
+export const KAP = "/apis/kap.dev/v1beta1";
 export const RECORDS = "/apis/records.kap.dev/v1alpha1";
 
 /** An error response of the console or the Kubernetes API. */

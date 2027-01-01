@@ -11,7 +11,7 @@ import (
 	"time"
 
 	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
@@ -86,9 +86,9 @@ func (f *fakeApprovals) snapshot() (requests []approval.Request, used, canceled 
 
 func approvalBundle(mcpURL string) *config.Bundle {
 	b := testBundle("http://llm.invalid", mcpURL)
-	b.Policies = append(b.Policies, denyPolicy(kapv1alpha1.PolicyRule{
-		Name: "review-searches", Action: kapv1alpha1.RuleActionRequireApproval,
-		Match:   kapv1alpha1.RuleMatch{Tools: []string{"tickets/search_*"}},
+	b.Policies = append(b.Policies, denyPolicy(kapv1beta1.PolicyRule{
+		Name: "review-searches", Action: kapv1beta1.RuleActionRequireApproval,
+		Match:   kapv1beta1.RuleMatch{Tools: []string{"tickets/search_*"}},
 		Message: "Searches need a reviewer.",
 	}))
 	return b

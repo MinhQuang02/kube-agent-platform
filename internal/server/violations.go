@@ -15,7 +15,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
 // ViolationsPath is the path of the endpoint to which sidecars report
@@ -101,7 +101,7 @@ func (h *ViolationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.reports.WithLabelValues(caller.Namespace, agentName).Inc()
 	}
 
-	agent := &kapv1alpha1.Agent{}
+	agent := &kapv1beta1.Agent{}
 	if err := h.Client.Get(r.Context(), types.NamespacedName{Namespace: caller.Namespace, Name: agentName}, agent); err != nil {
 		log.Error("reading the agent of a violation failed", "namespace", caller.Namespace, "agent", agentName, "error", err)
 		http.Error(w, "reading the agent failed", http.StatusServiceUnavailable)
@@ -124,7 +124,7 @@ func (h *ViolationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // quarantine sets the Agent's quarantine unless it is set, with a merge
 // patch that leaves every other field to its owners.
-func (h *ViolationsHandler) quarantine(ctx context.Context, agent *kapv1alpha1.Agent, reason string) error {
+func (h *ViolationsHandler) quarantine(ctx context.Context, agent *kapv1beta1.Agent, reason string) error {
 	patch, err := json.Marshal(map[string]any{
 		"spec": map[string]any{"quarantine": map[string]string{"reason": reason}},
 	})

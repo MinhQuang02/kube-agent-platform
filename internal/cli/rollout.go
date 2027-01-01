@@ -18,7 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/duration"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 )
 
@@ -41,8 +41,8 @@ remaining steps and gates. This also applies to a rejected revision.`,
 					return nil, "", fmt.Errorf("revision %s is already the stable one", st.current.Name)
 				}
 				return map[string]any{
-					kapv1alpha1.AnnotationPromoteRevision: st.current.Name,
-					kapv1alpha1.AnnotationRejectRevision:  nil,
+					kapv1beta1.AnnotationPromoteRevision: st.current.Name,
+					kapv1beta1.AnnotationRejectRevision:  nil,
 				}, "promoted", nil
 			}),
 		newRolloutDecision(g, "reject AGENT", "Reject the new revision",
@@ -53,17 +53,17 @@ agent keeps running the stable revision until its spec changes.`,
 					return nil, "", errors.New("the agent has no rollout in progress")
 				}
 				return map[string]any{
-					kapv1alpha1.AnnotationRejectRevision:  st.current.Name,
-					kapv1alpha1.AnnotationPromoteRevision: nil,
+					kapv1beta1.AnnotationRejectRevision:  st.current.Name,
+					kapv1beta1.AnnotationPromoteRevision: nil,
 				}, "rejected", nil
 			}),
 		newRolloutDecision(g, "retry AGENT", "Roll out a rejected revision again",
 			`Roll out the settings of the rejected revision again, as a new revision.`,
 			func(st *rolloutState) (map[string]any, string, error) {
-				if st.current.Status.Phase != kapv1alpha1.RevisionRejected {
+				if st.current.Status.Phase != kapv1beta1.RevisionRejected {
 					return nil, "", fmt.Errorf("revision %s was not rejected", st.current.Name)
 				}
-				return map[string]any{kapv1alpha1.AnnotationRetryRevision: st.current.Name}, "rolled out again", nil
+				return map[string]any{kapv1beta1.AnnotationRetryRevision: st.current.Name}, "rolled out again", nil
 			}),
 	)
 	return cmd
@@ -71,27 +71,27 @@ agent keeps running the stable revision until its spec changes.`,
 
 // rolloutState holds an agent and its revisions, the oldest first.
 type rolloutState struct {
-	agent     *kapv1alpha1.Agent
-	revisions []kapv1alpha1.AgentRevision
+	agent     *kapv1beta1.Agent
+	revisions []kapv1beta1.AgentRevision
 	// current is the revision with the settings of the agent's spec. It is nil
 	// until the controller has observed the spec.
-	current *kapv1alpha1.AgentRevision
+	current *kapv1beta1.AgentRevision
 }
 
 func (s *session) rollout(ctx context.Context, name string) (*rolloutState, error) {
-	st := &rolloutState{agent: &kapv1alpha1.Agent{}}
+	st := &rolloutState{agent: &kapv1beta1.Agent{}}
 	if err := s.kube.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: name}, st.agent); err != nil {
 		return nil, err
 	}
 	if st.agent.Spec.Rollout == nil {
 		return nil, fmt.Errorf("agent %s/%s has no revisions: its spec does not set rollout", s.namespace, name)
 	}
-	list := &kapv1alpha1.AgentRevisionList{}
+	list := &kapv1beta1.AgentRevisionList{}
 	if err := s.kube.List(ctx, list, client.InNamespace(s.namespace)); err != nil {
 		return nil, err
 	}
-	st.revisions = slices.DeleteFunc(list.Items, func(r kapv1alpha1.AgentRevision) bool { return r.Spec.Agent != name })
-	slices.SortFunc(st.revisions, func(a, b kapv1alpha1.AgentRevision) int { return int(a.Spec.Revision - b.Spec.Revision) })
+	st.revisions = slices.DeleteFunc(list.Items, func(r kapv1beta1.AgentRevision) bool { return r.Spec.Agent != name })
+	slices.SortFunc(st.revisions, func(a, b kapv1beta1.AgentRevision) int { return int(a.Spec.Revision - b.Spec.Revision) })
 	if ro := st.agent.Status.Rollout; ro != nil && observed(st.agent) {
 		st.current = st.find(ro.Revision)
 	}
@@ -100,12 +100,12 @@ func (s *session) rollout(ctx context.Context, name string) (*rolloutState, erro
 
 // observed reports whether the status of the agent's rollout refers to its
 // current spec.
-func observed(a *kapv1alpha1.Agent) bool {
-	c := meta.FindStatusCondition(a.Status.Conditions, kapv1alpha1.ConditionRolledOut)
+func observed(a *kapv1beta1.Agent) bool {
+	c := meta.FindStatusCondition(a.Status.Conditions, kapv1beta1.ConditionRolledOut)
 	return c != nil && c.ObservedGeneration == a.Generation
 }
 
-func (st *rolloutState) find(name string) *kapv1alpha1.AgentRevision {
+func (st *rolloutState) find(name string) *kapv1beta1.AgentRevision {
 	for i := range st.revisions {
 		if st.revisions[i].Name == name {
 			return &st.revisions[i]
@@ -185,7 +185,7 @@ This requires patch on the agent.`,
 			}
 			fmt.Fprintf(g.out, "agent %s/%s returned to revision %s\n", s.namespace, args[0], target.Name)
 			switch {
-			case target.Status.Phase == kapv1alpha1.RevisionRejected:
+			case target.Status.Phase == kapv1beta1.RevisionRejected:
 				fmt.Fprintln(g.out, "The revision was rejected before. Use rollout retry or rollout promote to run it.")
 			case target.Status.PromotedAt == nil:
 				fmt.Fprintln(g.out, "The revision was never stable, so it goes through the steps of the rollout.")
@@ -198,7 +198,7 @@ This requires patch on the agent.`,
 }
 
 // undoTarget returns the revision to return to.
-func (st *rolloutState) undoTarget(name string) (*kapv1alpha1.AgentRevision, error) {
+func (st *rolloutState) undoTarget(name string) (*kapv1beta1.AgentRevision, error) {
 	stable := st.agent.Status.StableRevision
 	if name == "" && (st.current == nil || st.current.Name != stable) {
 		name = stable
@@ -244,7 +244,7 @@ func newRolloutHistoryCommand(g *globals) *cobra.Command {
 	}
 }
 
-func images(r *kapv1alpha1.AgentRevision) string {
+func images(r *kapv1beta1.AgentRevision) string {
 	if r.Spec.Template == nil {
 		return ""
 	}
@@ -305,7 +305,7 @@ exit code 1 when it was rejected.`,
 					if err := printRollout(g.out, st); err != nil {
 						return err
 					}
-					if st.agent.Status.Rollout.Phase == kapv1alpha1.RolloutRejected {
+					if st.agent.Status.Rollout.Phase == kapv1beta1.RolloutRejected {
 						return errSilent
 					}
 					return nil
@@ -337,13 +337,13 @@ func progress(st *rolloutState) (string, bool) {
 		return "waiting for the controller to observe the agent", false
 	}
 	switch a.Status.Rollout.Phase {
-	case kapv1alpha1.RolloutComplete, kapv1alpha1.RolloutRejected, kapv1alpha1.RolloutAwaitingPromotion:
+	case kapv1beta1.RolloutComplete, kapv1beta1.RolloutRejected, kapv1beta1.RolloutAwaitingPromotion:
 		return "", true
 	}
 	return oneLine(rolloutLine(a)), false
 }
 
-func rolloutLine(a *kapv1alpha1.Agent) string {
+func rolloutLine(a *kapv1beta1.Agent) string {
 	ro := a.Status.Rollout
 	line := string(ro.Phase)
 	if ro.Step > 0 {
@@ -369,7 +369,7 @@ func printRollout(out io.Writer, st *rolloutState) error {
 	switch {
 	case a.Status.CandidateRevision != "":
 		fmt.Fprintf(w, "Candidate:\t%s\n", a.Status.CandidateRevision)
-	case ro.Phase == kapv1alpha1.RolloutRejected && st.current != nil:
+	case ro.Phase == kapv1beta1.RolloutRejected && st.current != nil:
 		fmt.Fprintf(w, "Rejected:\t%s\n", st.current.Name)
 	case ro.ReplacedRevision != "":
 		fmt.Fprintf(w, "Replaces:\t%s\n", ro.ReplacedRevision)
@@ -377,7 +377,7 @@ func printRollout(out io.Writer, st *rolloutState) error {
 	if ro.Step > 0 {
 		fmt.Fprintf(w, "Step:\t%d of %d at %d%%, since %s\n", ro.Step, len(a.Spec.Rollout.Steps), ro.Weight, ageOrDash(ro.StepStartedAt))
 	}
-	var analysis *kapv1alpha1.RevisionAnalysis
+	var analysis *kapv1beta1.RevisionAnalysis
 	if st.current != nil && st.current.Name != a.Status.StableRevision {
 		analysis = st.current.Status.Analysis
 	}

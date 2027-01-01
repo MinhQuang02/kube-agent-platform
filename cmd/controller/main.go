@@ -28,7 +28,7 @@ import (
 	ctrlwebhook "sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
 	"github.com/MinhQuang02/kube-agent-platform/internal/controller"
 	"github.com/MinhQuang02/kube-agent-platform/internal/memlimit"
@@ -122,7 +122,7 @@ func run(o options) error {
 	}
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(kapv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(kapv1beta1.AddToScheme(scheme))
 	utilruntime.Must(sandboxextv1beta1.AddToScheme(scheme))
 
 	var tlsOpts []func(*tls.Config)
@@ -135,7 +135,7 @@ func run(o options) error {
 	}
 
 	// Only pods governed by an agent are cached.
-	governedPods, err := labels.Parse(kapv1alpha1.LabelAgent)
+	governedPods, err := labels.Parse(kapv1beta1.LabelAgent)
 	if err != nil {
 		return err
 	}

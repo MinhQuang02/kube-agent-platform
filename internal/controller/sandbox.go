@@ -23,7 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
 )
 
@@ -93,13 +93,13 @@ func (s *Sandboxes) Start(ctx context.Context) error {
 // PodInjector adds the data plane to a pod template, like the admission webhook
 // does to pods.
 type PodInjector interface {
-	InjectTemplate(ctx context.Context, agent *kapv1alpha1.Agent, tpl *corev1.PodTemplateSpec) error
+	InjectTemplate(ctx context.Context, agent *kapv1beta1.Agent, tpl *corev1.PodTemplateSpec) error
 }
 
 // +kubebuilder:rbac:groups=extensions.agents.x-k8s.io,resources=sandboxtemplates;sandboxwarmpools;sandboxclaims,verbs=get;list;watch;create;update;patch;delete
 
-func warmPool(agent *kapv1alpha1.Agent) *kapv1alpha1.WarmPoolSpec {
-	if agent.Spec.Mode != kapv1alpha1.AgentModeTask || agent.Spec.Workload.Template == nil || agent.Spec.Runtime == nil {
+func warmPool(agent *kapv1beta1.Agent) *kapv1beta1.WarmPoolSpec {
+	if agent.Spec.Mode != kapv1beta1.AgentModeTask || agent.Spec.Workload.Template == nil || agent.Spec.Runtime == nil {
 		return nil
 	}
 	return agent.Spec.Runtime.WarmPool
@@ -107,17 +107,17 @@ func warmPool(agent *kapv1alpha1.Agent) *kapv1alpha1.WarmPoolSpec {
 
 // reconcileWarmPool maintains the SandboxTemplate and the SandboxWarmPool of an
 // agent and reports them in its status.
-func (r *AgentReconciler) reconcileWarmPool(ctx context.Context, agent *kapv1alpha1.Agent) error {
+func (r *AgentReconciler) reconcileWarmPool(ctx context.Context, agent *kapv1beta1.Agent) error {
 	st := &agent.Status
 	spec := warmPool(agent)
 	previous := st.WarmPool
 	st.WarmPool = nil
 	if spec == nil {
-		meta.RemoveStatusCondition(&st.Conditions, kapv1alpha1.ConditionWarmPoolReady)
+		meta.RemoveStatusCondition(&st.Conditions, kapv1beta1.ConditionWarmPoolReady)
 	}
 	if !r.Sandboxes.Installed() {
 		if spec != nil {
-			setCondition(&st.Conditions, agent.Generation, kapv1alpha1.ConditionWarmPoolReady, false, kapv1alpha1.ReasonAgentSandboxMissing,
+			setCondition(&st.Conditions, agent.Generation, kapv1beta1.ConditionWarmPoolReady, false, kapv1beta1.ReasonAgentSandboxMissing,
 				"agent-sandbox is not installed in the cluster; each task starts a pod of its own")
 		}
 		return nil
@@ -126,7 +126,7 @@ func (r *AgentReconciler) reconcileWarmPool(ctx context.Context, agent *kapv1alp
 		return r.deleteWarmPools(ctx, agent, "")
 	}
 	if hasRollout(agent) && st.StableRevision == "" {
-		setCondition(&st.Conditions, agent.Generation, kapv1alpha1.ConditionWarmPoolReady, false, kapv1alpha1.ReasonWaitingForSandboxes,
+		setCondition(&st.Conditions, agent.Generation, kapv1beta1.ConditionWarmPoolReady, false, kapv1beta1.ReasonWaitingForSandboxes,
 			"the agent has no stable revision yet")
 		return nil
 	}
@@ -156,14 +156,14 @@ func (r *AgentReconciler) reconcileWarmPool(ctx context.Context, agent *kapv1alp
 		return err
 	}
 	ready := min(current.Status.ReadyReplicas, size)
-	st.WarmPool = &kapv1alpha1.WarmPoolStatus{Name: pool.Name, Size: size, Ready: ready}
+	st.WarmPool = &kapv1beta1.WarmPoolStatus{Name: pool.Name, Size: size, Ready: ready}
 	if hasRollout(agent) {
 		st.WarmPool.Revision = st.StableRevision
 	}
 	if ready == size {
-		setCondition(&st.Conditions, agent.Generation, kapv1alpha1.ConditionWarmPoolReady, true, kapv1alpha1.ReasonSandboxesReady, "")
+		setCondition(&st.Conditions, agent.Generation, kapv1beta1.ConditionWarmPoolReady, true, kapv1beta1.ReasonSandboxesReady, "")
 	} else {
-		setCondition(&st.Conditions, agent.Generation, kapv1alpha1.ConditionWarmPoolReady, false, kapv1alpha1.ReasonWaitingForSandboxes,
+		setCondition(&st.Conditions, agent.Generation, kapv1beta1.ConditionWarmPoolReady, false, kapv1beta1.ReasonWaitingForSandboxes,
 			fmt.Sprintf("%d of %d sandboxes are ready", ready, size))
 	}
 	return r.deleteWarmPools(ctx, agent, pool.Name)
@@ -171,7 +171,7 @@ func (r *AgentReconciler) reconcileWarmPool(ctx context.Context, agent *kapv1alp
 
 // deleteWarmPools deletes the warm pools of an agent except the one named keep.
 // Sandboxes that execute a task belong to their claim and are not affected.
-func (r *AgentReconciler) deleteWarmPools(ctx context.Context, agent *kapv1alpha1.Agent, keep string) error {
+func (r *AgentReconciler) deleteWarmPools(ctx context.Context, agent *kapv1beta1.Agent, keep string) error {
 	opts := []client.ListOption{client.InNamespace(agent.Namespace), client.MatchingLabels(agentSelectorLabels(agent))}
 	pools := &sandboxextv1beta1.SandboxWarmPoolList{}
 	if err := r.List(ctx, pools, opts...); err != nil {
@@ -203,14 +203,14 @@ func (r *AgentReconciler) deleteWarmPools(ctx context.Context, agent *kapv1alpha
 // is named after its content: any change of what the pods would be, including the
 // injected containers, results in a new pool, and a task that is created
 // afterwards never runs in a sandbox of the old one.
-func (r *AgentReconciler) sandboxTemplate(ctx context.Context, agent *kapv1alpha1.Agent) (*sandboxextv1beta1.SandboxTemplate, error) {
+func (r *AgentReconciler) sandboxTemplate(ctx context.Context, agent *kapv1beta1.Agent) (*sandboxextv1beta1.SandboxTemplate, error) {
 	effective, err := revision.Effective(ctx, r.Client, agent, "")
 	if err != nil {
 		return nil, err
 	}
 	labels := map[string]string{}
 	if hasRollout(agent) {
-		labels[kapv1alpha1.LabelRevision] = agent.Status.StableRevision
+		labels[kapv1beta1.LabelRevision] = agent.Status.StableRevision
 	}
 	pod := runPodTemplate(effective, labels)
 	// A failed run is not retried in place, as for Jobs.
@@ -249,7 +249,7 @@ func (r *AgentReconciler) sandboxTemplate(ctx context.Context, agent *kapv1alpha
 	}, nil
 }
 
-func desiredWarmPool(agent *kapv1alpha1.Agent, template string, size int32) *sandboxextv1beta1.SandboxWarmPool {
+func desiredWarmPool(agent *kapv1beta1.Agent, template string, size int32) *sandboxextv1beta1.SandboxWarmPool {
 	return &sandboxextv1beta1.SandboxWarmPool{
 		TypeMeta: metav1.TypeMeta{APIVersion: sandboxextv1beta1.GroupVersion.String(), Kind: "SandboxWarmPool"},
 		ObjectMeta: metav1.ObjectMeta{
@@ -267,9 +267,9 @@ func desiredWarmPool(agent *kapv1alpha1.Agent, template string, size int32) *san
 // desiredSandboxClaim returns the claim that executes a task in a sandbox of a
 // warm pool. The claim is retained when its sandbox is deleted, so that the reason
 // can be reported.
-func desiredSandboxClaim(agent *kapv1alpha1.Agent, task *kapv1alpha1.AgentTask, pool string, now time.Time) *sandboxextv1beta1.SandboxClaim {
+func desiredSandboxClaim(agent *kapv1beta1.Agent, task *kapv1beta1.AgentTask, pool string, now time.Time) *sandboxextv1beta1.SandboxClaim {
 	labels := objectLabels(agent)
-	labels[kapv1alpha1.LabelAgentTask] = task.Name
+	labels[kapv1beta1.LabelAgentTask] = task.Name
 	claim := &sandboxextv1beta1.SandboxClaim{
 		TypeMeta: metav1.TypeMeta{APIVersion: sandboxextv1beta1.GroupVersion.String(), Kind: "SandboxClaim"},
 		ObjectMeta: metav1.ObjectMeta{

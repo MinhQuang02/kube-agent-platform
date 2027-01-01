@@ -1,5 +1,5 @@
 # An agent that runs on a schedule. Each execution is a run.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: Agent
 metadata:
   name: nightly-report

@@ -1,7 +1,7 @@
 # Guardrails for every agent of the examples: email may go to the company
 # domain only. A denied call is returned to the agent as a tool error, and
 # recorded as a denied step.
-apiVersion: kap.dev/v1alpha1
+apiVersion: kap.dev/v1beta1
 kind: AgentPolicy
 metadata:
   name: email-to-company-only

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	kapv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/v1alpha1"
+	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/config"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
@@ -50,10 +50,10 @@ func servingAgent(t *testing.T, p **Proxy, act func(h http.Header) string) http.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*p).Inbound(u).ServeHTTP(w, r) })
 }
 
-func servingBundle(spec *kapv1alpha1.A2ASpec) *config.Bundle {
+func servingBundle(spec *kapv1beta1.A2ASpec) *config.Bundle {
 	b := testBundle("http://llm.invalid", "http://mcp.invalid")
 	b.Agent.Spec.A2A = spec
-	b.Agent.Spec.Egress = &kapv1alpha1.EgressSpec{AllowedHosts: []string{"pypi.org"}}
+	b.Agent.Spec.Egress = &kapv1beta1.EgressSpec{AllowedHosts: []string{"pypi.org"}}
 	return b
 }
 
@@ -79,7 +79,7 @@ func TestInboundAgentCalls(t *testing.T) {
 		p.AuthorizeEgress(nil, "pypi.org", 443)
 		return "completed"
 	})
-	p, rec := newTestProxy(t, servingBundle(&kapv1alpha1.A2ASpec{URL: "http://triage"}), withCallers(callers))
+	p, rec := newTestProxy(t, servingBundle(&kapv1beta1.A2ASpec{URL: "http://triage"}), withCallers(callers))
 
 	h := withToken("planner")
 	h.Set(HeaderRunID, "chosen-by-the-caller")
@@ -144,7 +144,7 @@ func TestInboundAgentsOnly(t *testing.T) {
 	if _, err := fmt.Sscan(target.Port(), &port); err != nil {
 		t.Fatal(err)
 	}
-	p, rec := newTestProxy(t, servingBundle(&kapv1alpha1.A2ASpec{URL: "http://triage", AgentsOnly: true}), withCallers(callers),
+	p, rec := newTestProxy(t, servingBundle(&kapv1beta1.A2ASpec{URL: "http://triage", AgentsOnly: true}), withCallers(callers),
 		func(o *Options) { o.Probes = []Probe{{Port: port, Path: "/healthz?full=1"}} })
 	h := p.Inbound(target)
 
@@ -187,7 +187,7 @@ func TestInboundRunsFollowTasks(t *testing.T) {
 	var p *Proxy
 	state := "working"
 	agent := servingAgent(t, &p, func(http.Header) string { return state })
-	p, rec := newTestProxy(t, servingBundle(&kapv1alpha1.A2ASpec{URL: "http://triage"}), withCallers(callers))
+	p, rec := newTestProxy(t, servingBundle(&kapv1beta1.A2ASpec{URL: "http://triage"}), withCallers(callers))
 	request := func(token, body string) string {
 		t.Helper()
 		w := serve(agent, http.MethodPost, "/", body, withToken(token))
@@ -256,9 +256,9 @@ func TestInboundRunsFollowTasks(t *testing.T) {
 }
 
 func TestPoliciesSeeTheCaller(t *testing.T) {
-	b := servingBundle(&kapv1alpha1.A2ASpec{URL: "http://triage"})
-	b.Policies = []kapv1alpha1.AgentPolicy{denyPolicy(kapv1alpha1.PolicyRule{
-		Name: "users-only", Action: kapv1alpha1.RuleActionDeny, When: `run.depth > 0 && run.caller.agent == "caller"`,
+	b := servingBundle(&kapv1beta1.A2ASpec{URL: "http://triage"})
+	b.Policies = []kapv1beta1.AgentPolicy{denyPolicy(kapv1beta1.PolicyRule{
+		Name: "users-only", Action: kapv1beta1.RuleActionDeny, When: `run.depth > 0 && run.caller.agent == "caller"`,
 	})}
 	p, _ := newTestProxy(t, b)
 	if d := p.AuthorizeEgress(nil, "pypi.org", 443); !d.Allowed {
