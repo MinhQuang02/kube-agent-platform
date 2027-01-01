@@ -167,6 +167,9 @@ Every component also accepts `resources`, `nodeSelector`, `tolerations`,
 `affinity`, `priorityClassName`, `podAnnotations` and `extraArgs`; see
 [values.yaml](../../charts/kap/values.yaml) for the complete list.
 
+The defaults are sufficient for about 1,000 agents; see
+[sizing](../performance.md#sizing) for larger fleets.
+
 The garbage collector of each component keeps its memory below 90% of the memory
 limit of its container. Set `GOMEMLIMIT` in `server.extraEnv` to use another value
 for the server.

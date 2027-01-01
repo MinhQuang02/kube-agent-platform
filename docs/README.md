@@ -21,7 +21,7 @@
 ## Operators
 
 - [Operations runbook](operations/runbook.md): failure modes, incident response, alerts, upgrades, keys and certificates
-- [Performance](performance.md): latency and memory overhead of the sidecar, and how to measure it
+- [Performance](performance.md): overhead of the sidecar, sizing of the control plane for large fleets, and behavior during failures
 
 ## Architecture
 

@@ -168,6 +168,11 @@ test-e2e: ## Run end-to-end tests against the current kubectl context.
 test-perf: ## Measure the sidecar's overhead against the current kubectl context.
 	KAP_E2E_PERF=1 go test ./test/e2e/... -tags e2e -v -count=1 -timeout 30m -run TestSidecarOverhead
 
+.PHONY: test-load
+test-load: setup-envtest ## Measure the control plane with a large fleet, and interrupt its parts (requires KAP_TEST_DATABASE_URL).
+	KUBEBUILDER_ASSETS="$$($(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" \
+		go test ./test/load -tags load -v -count=1 -timeout 60m
+
 ##@ Build
 
 .PHONY: web
