@@ -34,7 +34,9 @@ type ServerSource struct {
 
 const (
 	minBackoff = time.Second
-	maxBackoff = 30 * time.Second
+	// maxBackoff limits how long a sidecar takes to notice that the server is available
+	// again.
+	maxBackoff = 10 * time.Second
 )
 
 // Run implements Source.
