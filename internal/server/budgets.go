@@ -211,6 +211,8 @@ type BudgetStatus struct {
 
 	usage *prometheus.GaugeVec
 	limit *prometheus.GaugeVec
+	// measured are the budgets that have metrics.
+	measured map[types.NamespacedName]bool
 }
 
 // FieldManager is the field manager of the server's status updates.
@@ -263,10 +265,7 @@ func (b *BudgetStatus) Sync(ctx context.Context) error {
 	if err := b.Client.List(ctx, list); err != nil {
 		return err
 	}
-	if b.usage != nil {
-		b.usage.Reset()
-		b.limit.Reset()
-	}
+	b.forgetDeleted(list.Items)
 	var errs []error
 	for i := range list.Items {
 		if err := b.syncOne(ctx, &list.Items[i]); err != nil {
@@ -277,6 +276,55 @@ func (b *BudgetStatus) Sync(ctx context.Context) error {
 		return fmt.Errorf("%d budgets: %w", len(errs), errs[0])
 	}
 	return nil
+}
+
+// forgetDeleted removes the metrics of budgets that do not exist anymore. The metrics of
+// the others keep their last values until they are updated, also while the ledger cannot
+// be read: if they disappeared, alerts on them would resolve.
+func (b *BudgetStatus) forgetDeleted(existing []kapv1beta1.AgentBudget) {
+	keep := make(map[types.NamespacedName]bool, len(existing))
+	for i := range existing {
+		keep[client.ObjectKeyFromObject(&existing[i])] = true
+	}
+	for key := range b.measured {
+		if !keep[key] {
+			b.clearMetrics(key)
+			delete(b.measured, key)
+		}
+	}
+}
+
+func (b *BudgetStatus) clearMetrics(key types.NamespacedName) {
+	labels := prometheus.Labels{"namespace": key.Namespace, "budget": key.Name}
+	b.usage.DeletePartialMatch(labels)
+	b.limit.DeletePartialMatch(labels)
+}
+
+// setMetrics replaces the metrics of a budget.
+func (b *BudgetStatus) setMetrics(ab *kapv1beta1.AgentBudget, usage []store.BudgetUsage, limitCost, limitTokens *int64) {
+	if b.usage == nil {
+		return
+	}
+	key := client.ObjectKeyFromObject(ab)
+	b.clearMetrics(key)
+	if b.measured == nil {
+		b.measured = map[types.NamespacedName]bool{}
+	}
+	b.measured[key] = true
+	if limitCost != nil {
+		b.limit.WithLabelValues(ab.Namespace, ab.Name, "", "cost").Set(float64(*limitCost) / 1e6)
+	}
+	if limitTokens != nil {
+		b.limit.WithLabelValues(ab.Namespace, ab.Name, "", "tokens").Set(float64(*limitTokens))
+	}
+	for _, u := range usage {
+		if limitCost != nil {
+			b.usage.WithLabelValues(ab.Namespace, ab.Name, u.Subject, "cost").Set(float64(u.CostMicros) / 1e6)
+		}
+		if limitTokens != nil {
+			b.usage.WithLabelValues(ab.Namespace, ab.Name, u.Subject, "tokens").Set(float64(u.Tokens))
+		}
+	}
 }
 
 func (b *BudgetStatus) syncOne(ctx context.Context, ab *kapv1beta1.AgentBudget) error {
@@ -293,6 +341,7 @@ func (b *BudgetStatus) syncOne(ctx context.Context, ab *kapv1beta1.AgentBudget) 
 	if err != nil {
 		return err
 	}
+	b.setMetrics(ab, usage, limitCost, limitTokens)
 
 	var total store.BudgetUsage
 	var exhausted, replaced []string
@@ -309,22 +358,6 @@ func (b *BudgetStatus) syncOne(ctx context.Context, ab *kapv1beta1.AgentBudget) 
 		}
 		if err := b.alert(ctx, ab, start, u, ratio); err != nil {
 			return err
-		}
-		if b.usage != nil {
-			if limitCost != nil {
-				b.usage.WithLabelValues(ab.Namespace, ab.Name, u.Subject, "cost").Set(float64(u.CostMicros) / 1e6)
-			}
-			if limitTokens != nil {
-				b.usage.WithLabelValues(ab.Namespace, ab.Name, u.Subject, "tokens").Set(float64(u.Tokens))
-			}
-		}
-	}
-	if b.limit != nil {
-		if limitCost != nil {
-			b.limit.WithLabelValues(ab.Namespace, ab.Name, "", "cost").Set(float64(*limitCost) / 1e6)
-		}
-		if limitTokens != nil {
-			b.limit.WithLabelValues(ab.Namespace, ab.Name, "", "tokens").Set(float64(*limitTokens))
 		}
 	}
 
