@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"time"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
@@ -35,8 +35,8 @@ type Request struct {
 
 // Status is the state of an approval.
 type Status struct {
-	ID    string                        `json:"id"`
-	State recordsv1alpha1.ApprovalState `json:"state"`
+	ID    string                       `json:"id"`
+	State recordsv1beta1.ApprovalState `json:"state"`
 	// ExpiresAt is when a pending approval expires, or when an approved
 	// call can no longer be executed.
 	ExpiresAt time.Time `json:"expiresAt"`

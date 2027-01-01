@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 )
 
 func newStepsCommand(g *globals) *cobra.Command {
@@ -78,7 +78,7 @@ func (o *listStepsOptions) run(ctx context.Context) error {
 	case o.allNamespaces:
 		path = "/steps"
 		if o.agent != "" {
-			query.Set("labelSelector", recordsv1alpha1.AgentLabel+"="+o.agent)
+			query.Set("labelSelector", recordsv1beta1.AgentLabel+"="+o.agent)
 		}
 	case o.agent != "":
 		path = "/namespaces/" + s.namespace + "/agents/" + url.PathEscape(o.agent) + "/steps"
@@ -100,15 +100,15 @@ func (o *listStepsOptions) run(ctx context.Context) error {
 	if o.since != "" {
 		query.Set("since", o.since)
 	}
-	all := recordsv1alpha1.StepList{Items: []recordsv1alpha1.Step{}}
-	all.APIVersion, all.Kind = recordsv1alpha1.GroupVersion.String(), "StepList"
+	all := recordsv1beta1.StepList{Items: []recordsv1beta1.Step{}}
+	all.APIVersion, all.Kind = recordsv1beta1.GroupVersion.String(), "StepList"
 	for {
 		pageSize := 500
 		if o.limit > 0 {
 			pageSize = min(pageSize, o.limit-len(all.Items))
 		}
 		query.Set("limit", strconv.Itoa(pageSize))
-		var page recordsv1alpha1.StepList
+		var page recordsv1beta1.StepList
 		if err := s.get(ctx, path, query, &page); err != nil {
 			return err
 		}
@@ -138,7 +138,7 @@ func (o *listStepsOptions) run(ctx context.Context) error {
 	return nil
 }
 
-func printStepTable(out io.Writer, steps []recordsv1alpha1.Step, withNamespace bool, now time.Time) {
+func printStepTable(out io.Writer, steps []recordsv1beta1.Step, withNamespace bool, now time.Time) {
 	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
 	header := "AGE\tAGENT\tKIND\tTARGET\tDECISION\tRUN"
 	if withNamespace {

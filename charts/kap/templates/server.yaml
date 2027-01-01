@@ -159,22 +159,24 @@ spec:
     matchLabels:
       {{- include "kap.selectorLabels" (dict "root" . "component" "server") | nindent 6 }}
 {{- end }}
+# Registers the server's records.kap.dev API with the aggregation layer, in the current
+# version and the deprecated one. The controller maintains spec.caBundle, which the
+# chart does not set, so upgrades leave it in place.
+{{- range $version, $priority := dict "v1beta1" 20 "v1alpha1" 15 }}
 ---
-# Registers the server's records.kap.dev API with the aggregation layer. The
-# controller maintains spec.caBundle, which the chart does not set, so upgrades
-# leave it in place.
 apiVersion: apiregistration.k8s.io/v1
 kind: APIService
 metadata:
-  name: v1alpha1.records.kap.dev
+  name: {{ $version }}.records.kap.dev
   labels:
-    {{- include "kap.componentLabels" (dict "root" . "component" "server") | nindent 4 }}
+    {{- include "kap.componentLabels" (dict "root" $ "component" "server") | nindent 4 }}
 spec:
   group: records.kap.dev
-  version: v1alpha1
+  version: {{ $version }}
   groupPriorityMinimum: 1000
-  versionPriority: 15
+  versionPriority: {{ $priority }}
   service:
     name: kap-server
-    namespace: {{ .Release.Namespace }}
+    namespace: {{ $.Release.Namespace }}
     port: 443
+{{- end }}

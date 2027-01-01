@@ -2,13 +2,14 @@
 
 The server serves the recorded runs and the audit chains of agents, and
 summaries and access graphs of the fleet of agents, as the aggregated API
-`records.kap.dev/v1alpha1`. Clients reach it through the Kubernetes API server,
+`records.kap.dev/v1beta1`. The earlier version `v1alpha1` is deprecated; see
+[API versions](versions.md). Clients reach it through the Kubernetes API server,
 with the same credentials they use for kubectl. Runs are recorded only if the
 server is connected to a database; see [Recording runs](#recording-runs).
 
 ```sh
 kubectl get runs.records.kap.dev -n team-a
-kubectl get --raw /apis/records.kap.dev/v1alpha1/namespaces/team-a/agents/triage/runs/run-7f3a9c2e1b4d6a80
+kubectl get --raw /apis/records.kap.dev/v1beta1/namespaces/team-a/agents/triage/runs/run-7f3a9c2e1b4d6a80
 kubectl get agentsummaries -A
 kubectl get agentaccesses -A --field-selector reaches.host=api.github.com
 ```
@@ -64,7 +65,7 @@ carries the agent in the `kap.dev/agent` label.
 
 ```json
 {
-  "apiVersion": "records.kap.dev/v1alpha1",
+  "apiVersion": "records.kap.dev/v1beta1",
   "kind": "Run",
   "metadata": {
     "name": "run-7f3a9c2e1b4d6a80",
@@ -189,7 +190,7 @@ the recorded step, which the [sidecar reference](sidecar.md) and the
 
 ```json
 {
-  "apiVersion": "records.kap.dev/v1alpha1",
+  "apiVersion": "records.kap.dev/v1beta1",
   "kind": "Step",
   "metadata": {
     "name": "01JFW3K8Q4ZP6D2N7Y5T0C9B1A",
@@ -229,7 +230,7 @@ name.
 
 ```json
 {
-  "apiVersion": "records.kap.dev/v1alpha1",
+  "apiVersion": "records.kap.dev/v1beta1",
   "kind": "AuditChain",
   "metadata": { "name": "triage", "namespace": "team-a" },
   "records": [
@@ -266,7 +267,7 @@ are the namespace's agents.
 
 ```json
 {
-  "apiVersion": "records.kap.dev/v1alpha1",
+  "apiVersion": "records.kap.dev/v1beta1",
   "kind": "AgentSummary",
   "metadata": {
     "name": "support-assistant",
@@ -315,7 +316,7 @@ time are the agent's.
 
 ```json
 {
-  "apiVersion": "records.kap.dev/v1alpha1",
+  "apiVersion": "records.kap.dev/v1beta1",
   "kind": "AgentAccess",
   "metadata": { "name": "triage", "namespace": "team-a" },
   "observedSince": "2026-12-05T00:00:00Z",
@@ -369,7 +370,7 @@ allow. RBAC permissions apply only when the pods mount a service account token.
 A tool call held by a `RequireApproval` rule. Its name is the approval ID.
 
 ```yaml
-apiVersion: records.kap.dev/v1alpha1
+apiVersion: records.kap.dev/v1beta1
 kind: Approval
 metadata:
   name: 3f9c2a7b1e0d4c5a
@@ -419,7 +420,7 @@ Behavior of an agent that deviates from its own recent history; see
 occurred.
 
 ```yaml
-apiVersion: records.kap.dev/v1alpha1
+apiVersion: records.kap.dev/v1beta1
 kind: Anomaly
 metadata:
   name: 5d0f1c7e9ab24a63b8e01f42
@@ -452,7 +453,7 @@ Anomalies are removed after the retention period.
 
 ## Endpoints
 
-Paths are relative to `/apis/records.kap.dev/v1alpha1`.
+Paths are relative to `/apis/records.kap.dev/v1beta1`.
 
 ### List runs
 
@@ -509,8 +510,8 @@ Records a score of a run. The body is a `RunScore`:
 | `comment` | An optional explanation of up to 1024 bytes. |
 
 ```sh
-kubectl create --raw /apis/records.kap.dev/v1alpha1/namespaces/team-a/runs/run-7f3a9c2e1b4d6a80/scores -f - <<'JSON'
-{"apiVersion": "records.kap.dev/v1alpha1", "kind": "RunScore",
+kubectl create --raw /apis/records.kap.dev/v1beta1/namespaces/team-a/runs/run-7f3a9c2e1b4d6a80/scores -f - <<'JSON'
+{"apiVersion": "records.kap.dev/v1beta1", "kind": "RunScore",
  "name": "helpfulness", "value": 0.8, "comment": "Answered the question"}
 JSON
 ```
@@ -694,8 +695,8 @@ or `Denied` and an optional `status.reason` of up to 1024 bytes; other fields
 are ignored. The response is the decided approval:
 
 ```sh
-kubectl replace --raw /apis/records.kap.dev/v1alpha1/namespaces/shop/approvals/3f9c2a7b1e0d4c5a/approval -f - <<'JSON'
-{"apiVersion": "records.kap.dev/v1alpha1", "kind": "Approval",
+kubectl replace --raw /apis/records.kap.dev/v1beta1/namespaces/shop/approvals/3f9c2a7b1e0d4c5a/approval -f - <<'JSON'
+{"apiVersion": "records.kap.dev/v1beta1", "kind": "Approval",
  "status": {"state": "Approved", "reason": "Verified with the customer."}}
 JSON
 ```

@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
@@ -47,8 +47,8 @@ runs of the current namespace are shown.`,
 				return err
 			}
 			if output != "" {
-				list := recordsv1alpha1.RunList{Items: tree.runs}
-				list.APIVersion, list.Kind = recordsv1alpha1.GroupVersion.String(), "RunList"
+				list := recordsv1beta1.RunList{Items: tree.runs}
+				list.APIVersion, list.Kind = recordsv1beta1.GroupVersion.String(), "RunList"
 				return printObject(g.out, output, list)
 			}
 			tree.print(g.out)
@@ -63,17 +63,17 @@ runs of the current namespace are shown.`,
 // runTree is the set of readable runs that descend from a root run.
 type runTree struct {
 	root event.RunRef
-	runs []recordsv1alpha1.Run
+	runs []recordsv1beta1.Run
 	// partial names the only namespace whose runs could be listed.
 	partial string
 }
 
-func refOf(r *recordsv1alpha1.Run) event.RunRef {
+func refOf(r *recordsv1beta1.Run) event.RunRef {
 	return event.RunRef{Namespace: r.Namespace, Agent: r.Agent, Run: r.Name}
 }
 
-func (s *session) runWithoutSteps(ctx context.Context, ref event.RunRef) (*recordsv1alpha1.Run, error) {
-	run := &recordsv1alpha1.Run{}
+func (s *session) runWithoutSteps(ctx context.Context, ref event.RunRef) (*recordsv1beta1.Run, error) {
+	run := &recordsv1beta1.Run{}
 	path := "/namespaces/" + url.PathEscape(ref.Namespace) + "/agents/" + url.PathEscape(ref.Agent) + "/runs/" + url.PathEscape(ref.Run)
 	if err := s.get(ctx, path, url.Values{"limit": {"1"}}, run); err != nil {
 		return nil, err
@@ -83,7 +83,7 @@ func (s *session) runWithoutSteps(ctx context.Context, ref event.RunRef) (*recor
 }
 
 // runTree reads the runs of the tree that a run belongs to.
-func (s *session) runTree(ctx context.Context, run *recordsv1alpha1.Run) (*runTree, error) {
+func (s *session) runTree(ctx context.Context, run *recordsv1beta1.Run) (*runTree, error) {
 	t := &runTree{root: refOf(run)}
 	if run.Origin != nil {
 		t.root = run.Origin.Root
@@ -100,7 +100,7 @@ func (s *session) runTree(ctx context.Context, run *recordsv1alpha1.Run) (*runTr
 	}, ",")}}
 	path := "/runs"
 	for {
-		var page recordsv1alpha1.RunList
+		var page recordsv1beta1.RunList
 		err := s.get(ctx, path, query, &page)
 		if apierrors.IsForbidden(err) && t.partial == "" {
 			t.partial = s.namespace
@@ -119,7 +119,7 @@ func (s *session) runTree(ctx context.Context, run *recordsv1alpha1.Run) (*runTr
 }
 
 func (t *runTree) print(out io.Writer) {
-	known := map[event.RunRef]*recordsv1alpha1.Run{}
+	known := map[event.RunRef]*recordsv1beta1.Run{}
 	for i := range t.runs {
 		known[refOf(&t.runs[i])] = &t.runs[i]
 	}
@@ -129,7 +129,7 @@ func (t *runTree) print(out io.Writer) {
 			children[parent] = append(children[parent], child)
 		}
 	}
-	slices.SortStableFunc(t.runs, func(a, b recordsv1alpha1.Run) int { return a.StartedAt.Compare(b.StartedAt) })
+	slices.SortStableFunc(t.runs, func(a, b recordsv1beta1.Run) int { return a.StartedAt.Compare(b.StartedAt) })
 	for i := range t.runs {
 		r := &t.runs[i]
 		if r.Origin == nil || refOf(r) == t.root {
@@ -145,7 +145,7 @@ func (t *runTree) print(out io.Writer) {
 
 	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(w, "AGENT\tRUN\tSTATUS\tSTEPS\tDENIALS\tTOKENS\tCOST\tDURATION")
-	var total recordsv1alpha1.RunSummary
+	var total recordsv1beta1.RunSummary
 	seen := map[event.RunRef]bool{}
 	var walk func(ref event.RunRef, prefix, branch string)
 	walk = func(ref event.RunRef, prefix, branch string) {

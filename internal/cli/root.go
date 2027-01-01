@@ -21,7 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/version"
 )
@@ -84,7 +84,7 @@ agents, and exports and verifies audit chains.`,
 	f.StringVar(&g.platformNamespace, "platform-namespace", "kap-system", "The namespace in which the platform is installed.")
 
 	root.AddCommand(newRunsCommand(g), newStepsCommand(g), newAuditCommand(g), newAnomaliesCommand(g), newApprovalsCommand(g), newRolloutCommand(g),
-		newDecideCommand(g, recordsv1alpha1.ApprovalApproved), newDecideCommand(g, recordsv1alpha1.ApprovalDenied))
+		newDecideCommand(g, recordsv1beta1.ApprovalApproved), newDecideCommand(g, recordsv1beta1.ApprovalDenied))
 	root.AddCommand(newAgentCommands(g)...)
 	root.AddCommand(&cobra.Command{
 		Use:   "version",
@@ -121,7 +121,7 @@ func (g *globals) connect() (*session, error) {
 
 	recordsCfg := rest.CopyConfig(cfg)
 	recordsCfg.APIPath = "/apis"
-	recordsCfg.GroupVersion = &recordsv1alpha1.GroupVersion
+	recordsCfg.GroupVersion = &recordsv1beta1.GroupVersion
 	recordsCfg.NegotiatedSerializer = clientgoscheme.Codecs.WithoutConversion()
 	records, err := rest.RESTClientFor(recordsCfg)
 	if err != nil {
@@ -150,7 +150,7 @@ func (g *globals) connect() (*session, error) {
 
 // get reads a records API resource into v.
 func (s *session) get(ctx context.Context, path string, query url.Values, v any) error {
-	req := s.records.Get().AbsPath("/apis/" + recordsv1alpha1.GroupVersion.String() + path)
+	req := s.records.Get().AbsPath("/apis/" + recordsv1beta1.GroupVersion.String() + path)
 	for key, values := range query {
 		for _, value := range values {
 			req = req.Param(key, value)

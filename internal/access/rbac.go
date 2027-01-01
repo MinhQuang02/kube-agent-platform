@@ -6,7 +6,7 @@ import (
 
 	rbacv1 "k8s.io/api/rbac/v1"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 )
 
 // bootstrapLabel marks the roles and bindings that Kubernetes creates in every
@@ -42,11 +42,11 @@ func NewRBAC(roles []rbacv1.Role, clusterRoles []rbacv1.ClusterRole,
 // Permissions returns the rules that apply to a service account, excluding
 // those of the cluster's default bindings. Rules of role bindings apply in the
 // binding's namespace, rules of cluster role bindings in all namespaces.
-func (r *RBAC) Permissions(namespace, serviceAccount string) []recordsv1alpha1.Permission {
+func (r *RBAC) Permissions(namespace, serviceAccount string) []recordsv1beta1.Permission {
 	if r == nil {
 		return nil
 	}
-	var out []recordsv1alpha1.Permission
+	var out []recordsv1beta1.Permission
 	for i := range r.roleBindings {
 		b := &r.roleBindings[i]
 		if b.Labels[bootstrapLabel] != "" || !appliesTo(b.Subjects, b.Namespace, namespace, serviceAccount) {
@@ -111,8 +111,8 @@ func appliesTo(subjects []rbacv1.Subject, bindingNamespace, namespace, serviceAc
 	return false
 }
 
-func permission(namespace string, rule rbacv1.PolicyRule, via string) recordsv1alpha1.Permission {
-	return recordsv1alpha1.Permission{
+func permission(namespace string, rule rbacv1.PolicyRule, via string) recordsv1beta1.Permission {
+	return recordsv1beta1.Permission{
 		Namespace:       namespace,
 		APIGroups:       rule.APIGroups,
 		Resources:       rule.Resources,
@@ -127,7 +127,7 @@ func permission(namespace string, rule rbacv1.PolicyRule, via string) recordsv1a
 var readVerbs = []string{"get", "list", "watch"}
 
 // secretAccess returns the secrets that a permission allows reading.
-func secretAccess(p *recordsv1alpha1.Permission) []recordsv1alpha1.SecretAccess {
+func secretAccess(p *recordsv1beta1.Permission) []recordsv1beta1.SecretAccess {
 	if len(p.NonResourceURLs) > 0 || !anyOf(p.APIGroups, "", "*") || !anyOf(p.Resources, "secrets", "*") {
 		return nil
 	}
@@ -148,9 +148,9 @@ func secretAccess(p *recordsv1alpha1.Permission) []recordsv1alpha1.SecretAccess 
 	if len(names) == 0 {
 		names = []string{"*"}
 	}
-	out := make([]recordsv1alpha1.SecretAccess, 0, len(names))
+	out := make([]recordsv1beta1.SecretAccess, 0, len(names))
 	for _, name := range names {
-		out = append(out, recordsv1alpha1.SecretAccess{Namespace: ns, Name: name, Verbs: verbs, Via: p.Via})
+		out = append(out, recordsv1beta1.SecretAccess{Namespace: ns, Name: name, Verbs: verbs, Via: p.Via})
 	}
 	return out
 }

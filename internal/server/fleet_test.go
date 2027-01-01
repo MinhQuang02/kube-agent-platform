@@ -11,7 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -108,7 +108,7 @@ func TestFleetListSummaries(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)
 	}
-	list := decode[recordsv1alpha1.AgentSummaryList](t, w)
+	list := decode[recordsv1beta1.AgentSummaryList](t, w)
 	if list.Kind != "AgentSummaryList" || len(list.Items) != 3 {
 		t.Fatalf("list = %+v", list)
 	}
@@ -122,7 +122,7 @@ func TestFleetListSummaries(t *testing.T) {
 
 	triage := list.Items[1]
 	if triage.Kind != "AgentSummary" || triage.Owner != "team-support" || triage.Mode != "Service" ||
-		triage.Workload != recordsv1alpha1.WorkloadManaged || triage.State != recordsv1alpha1.StateActive ||
+		triage.Workload != recordsv1beta1.WorkloadManaged || triage.State != recordsv1beta1.StateActive ||
 		!triage.Ready || triage.Pods != 2 || triage.Rollout != "AwaitingPromotion" || triage.Generation != 3 || triage.Labels["tier"] != "production" {
 		t.Errorf("triage = %+v", triage)
 	}
@@ -142,11 +142,11 @@ func TestFleetListSummaries(t *testing.T) {
 	// Agents without recorded steps have empty activity, and quarantine takes
 	// precedence over suspension.
 	billing := list.Items[0]
-	if billing.State != recordsv1alpha1.StateQuarantined || billing.Workload != recordsv1alpha1.WorkloadAttached ||
+	if billing.State != recordsv1beta1.StateQuarantined || billing.Workload != recordsv1beta1.WorkloadAttached ||
 		billing.Last24Hours == nil || billing.Last24Hours.Steps != 0 || billing.LastActivityTime != nil {
 		t.Errorf("billing = %+v", billing)
 	}
-	if list.Items[2].State != recordsv1alpha1.StateSuspended {
+	if list.Items[2].State != recordsv1beta1.StateSuspended {
 		t.Errorf("writer state = %s", list.Items[2].State)
 	}
 	if len(fleet.queries) != 1 || fleet.queries[0] != "/" {
@@ -164,7 +164,7 @@ func TestFleetSelectorsAndPaging(t *testing.T) {
 		{"labelSelector=tier!%3Dproduction", []string{"billing"}},
 		{"fieldSelector=metadata.name%3Dbilling", []string{"billing"}},
 	} {
-		list := decode[recordsv1alpha1.AgentSummaryList](t, apiGet(mux, "alice", p+"/namespaces/team-a/agentsummaries?"+tt.query))
+		list := decode[recordsv1beta1.AgentSummaryList](t, apiGet(mux, "alice", p+"/namespaces/team-a/agentsummaries?"+tt.query))
 		var got []string
 		for _, s := range list.Items {
 			got = append(got, s.Name)
@@ -174,11 +174,11 @@ func TestFleetSelectorsAndPaging(t *testing.T) {
 		}
 	}
 
-	first := decode[recordsv1alpha1.AgentSummaryList](t, apiGet(mux, "alice", p+"/agentsummaries?limit=2"))
+	first := decode[recordsv1beta1.AgentSummaryList](t, apiGet(mux, "alice", p+"/agentsummaries?limit=2"))
 	if len(first.Items) != 2 || first.Continue == "" {
 		t.Fatalf("first page = %d items, continue %q", len(first.Items), first.Continue)
 	}
-	second := decode[recordsv1alpha1.AgentSummaryList](t, apiGet(mux, "alice", p+"/agentsummaries?limit=2&continue="+first.Continue))
+	second := decode[recordsv1beta1.AgentSummaryList](t, apiGet(mux, "alice", p+"/agentsummaries?limit=2&continue="+first.Continue))
 	if len(second.Items) != 1 || second.Items[0].Name != "writer" || second.Continue != "" {
 		t.Errorf("second page = %+v", second)
 	}
@@ -203,7 +203,7 @@ func TestFleetGetSummary(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)
 	}
-	s := decode[recordsv1alpha1.AgentSummary](t, w)
+	s := decode[recordsv1beta1.AgentSummary](t, w)
 	if s.Name != "triage" || s.Last24Hours == nil || s.Last24Hours.Steps != 10 {
 		t.Errorf("summary = %+v", s)
 	}
@@ -227,7 +227,7 @@ func TestFleetGetSummary(t *testing.T) {
 
 func TestFleetWithoutRecording(t *testing.T) {
 	mux, _ := newFleetAPI(t, nil)
-	list := decode[recordsv1alpha1.AgentSummaryList](t, apiGet(mux, "bob", p+"/namespaces/team-b/agentsummaries"))
+	list := decode[recordsv1beta1.AgentSummaryList](t, apiGet(mux, "bob", p+"/namespaces/team-b/agentsummaries"))
 	if len(list.Items) != 1 || list.Items[0].Last24Hours != nil || list.Items[0].Last7Days != nil {
 		t.Errorf("list = %+v", list)
 	}

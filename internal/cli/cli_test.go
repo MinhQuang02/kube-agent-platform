@@ -22,7 +22,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/certs"
@@ -30,7 +30,7 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
 
-const records = "/apis/records.kap.dev/v1alpha1"
+const records = "/apis/records.kap.dev/v1beta1"
 
 var started = time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 
@@ -47,7 +47,7 @@ type fakeAPI struct {
 	deny    bool
 	// delegated are the runs that descend from run-1; namespaced refuses to
 	// list them in all namespaces.
-	delegated  []recordsv1alpha1.Run
+	delegated  []recordsv1beta1.Run
 	namespaced bool
 	// agent and revisions are served by the kap.dev API.
 	agent     *kapv1beta1.Agent
@@ -93,13 +93,13 @@ func (f *fakeAPI) currentAgent() *kapv1beta1.Agent {
 	return f.agent
 }
 
-func run1() recordsv1alpha1.Run {
+func run1() recordsv1beta1.Run {
 	ended := started.Add(1500 * time.Millisecond)
-	return recordsv1alpha1.Run{
-		TypeMeta:   metav1.TypeMeta{Kind: "Run", APIVersion: "records.kap.dev/v1alpha1"},
+	return recordsv1beta1.Run{
+		TypeMeta:   metav1.TypeMeta{Kind: "Run", APIVersion: "records.kap.dev/v1beta1"},
 		ObjectMeta: metav1.ObjectMeta{Name: "run-1", Namespace: "team-a"},
 		Agent:      "triage", Mode: "Service", StartedAt: started, LastStepAt: ended, EndedAt: &ended,
-		Summary: recordsv1alpha1.RunSummary{Steps: 2, ModelCalls: 1, ToolCalls: 1, Denials: 1, InputTokens: 900, OutputTokens: 100, CostMicros: 3155},
+		Summary: recordsv1beta1.RunSummary{Steps: 2, ModelCalls: 1, ToolCalls: 1, Denials: 1, InputTokens: 900, OutputTokens: 100, CostMicros: 3155},
 	}
 }
 
@@ -123,30 +123,30 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if sel != "origin.root.namespace=team-a,origin.root.agent=triage,origin.root.run=run-1" {
 			f.t.Errorf("field selector = %s", sel)
 		}
-		writeTestJSON(w, http.StatusOK, recordsv1alpha1.RunList{Items: f.delegated})
+		writeTestJSON(w, http.StatusOK, recordsv1beta1.RunList{Items: f.delegated})
 		return
 	}
 	switch r.Method + " " + r.URL.Path {
 	case "GET " + records + "/namespaces/team-a/runs", "GET " + records + "/runs":
-		list := recordsv1alpha1.RunList{TypeMeta: metav1.TypeMeta{Kind: "RunList", APIVersion: "records.kap.dev/v1alpha1"}}
+		list := recordsv1beta1.RunList{TypeMeta: metav1.TypeMeta{Kind: "RunList", APIVersion: "records.kap.dev/v1beta1"}}
 		if q.Get("continue") == "" {
-			list.Items, list.Continue = []recordsv1alpha1.Run{run1()}, "page-2"
+			list.Items, list.Continue = []recordsv1beta1.Run{run1()}, "page-2"
 		} else {
 			second := run1()
 			second.Name, second.Agent, second.EndedAt = "run-2", "billing", nil
-			list.Items = []recordsv1alpha1.Run{second}
+			list.Items = []recordsv1beta1.Run{second}
 		}
 		writeTestJSON(w, http.StatusOK, list)
 	case "GET " + records + "/namespaces/team-a/runs/run-1":
 		writeTestJSON(w, http.StatusOK, run1())
 	case "GET " + records + "/namespaces/team-a/steps", "GET " + records + "/steps", "GET " + records + "/namespaces/team-a/agents/triage/steps":
-		list := recordsv1alpha1.StepList{TypeMeta: metav1.TypeMeta{Kind: "StepList", APIVersion: "records.kap.dev/v1alpha1"}}
+		list := recordsv1beta1.StepList{TypeMeta: metav1.TypeMeta{Kind: "StepList", APIVersion: "records.kap.dev/v1beta1"}}
 		denied := event.Step{ID: "s2", Time: started.Add(time.Second), Kind: event.KindToolCall, Namespace: "team-a", Agent: "triage",
 			RunID: "run-1", Server: "tickets", Tool: "close_ticket",
 			Decision: event.Decision{Source: policy.SourcePolicy, Policy: "ticket-safety", Rule: "no-bulk-close"}}
 		exec := event.Step{ID: "rt-1", Time: started, Kind: event.KindProcessExec, Namespace: "team-a", Agent: "triage",
 			Pod: "triage-abc", Decision: event.Decision{Allowed: true}, Process: &event.Process{Binary: "/usr/bin/git", Arguments: "clone repo"}}
-		list.Items = []recordsv1alpha1.Step{{Step: denied}, {Step: exec}}
+		list.Items = []recordsv1beta1.Step{{Step: denied}, {Step: exec}}
 		writeTestJSON(w, http.StatusOK, list)
 	case "GET " + records + "/namespaces/team-a/agents/triage/runs/run-1":
 		run := run1()
@@ -166,19 +166,19 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		writeTestJSON(w, http.StatusCreated, json.RawMessage(body))
 	case "GET " + records + "/namespaces/team-a/approvals", "GET " + records + "/approvals":
-		writeTestJSON(w, http.StatusOK, recordsv1alpha1.ApprovalList{
-			TypeMeta: metav1.TypeMeta{Kind: "ApprovalList", APIVersion: "records.kap.dev/v1alpha1"},
-			Items:    []recordsv1alpha1.Approval{testApproval(recordsv1alpha1.ApprovalPending)},
+		writeTestJSON(w, http.StatusOK, recordsv1beta1.ApprovalList{
+			TypeMeta: metav1.TypeMeta{Kind: "ApprovalList", APIVersion: "records.kap.dev/v1beta1"},
+			Items:    []recordsv1beta1.Approval{testApproval(recordsv1beta1.ApprovalPending)},
 		})
 	case "GET " + records + "/namespaces/team-a/anomalies", "GET " + records + "/anomalies":
-		writeTestJSON(w, http.StatusOK, recordsv1alpha1.AnomalyList{Items: []recordsv1alpha1.Anomaly{{
+		writeTestJSON(w, http.StatusOK, recordsv1beta1.AnomalyList{Items: []recordsv1beta1.Anomaly{{
 			ObjectMeta: metav1.ObjectMeta{Name: "an-1", Namespace: "team-a", CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Hour))},
-			Agent:      "triage", Run: "run-1", Type: recordsv1alpha1.AnomalyNewAccess, Message: "First use of tool tickets/close_all in the agent's recent history",
+			Agent:      "triage", Run: "run-1", Type: recordsv1beta1.AnomalyNewAccess, Message: "First use of tool tickets/close_all in the agent's recent history",
 		}}})
 	case "GET " + records + "/namespaces/team-a/approvals/ap-1":
-		writeTestJSON(w, http.StatusOK, testApproval(recordsv1alpha1.ApprovalPending))
+		writeTestJSON(w, http.StatusOK, testApproval(recordsv1beta1.ApprovalPending))
 	case "PUT " + records + "/namespaces/team-a/approvals/ap-1/approval":
-		var body recordsv1alpha1.Approval
+		var body recordsv1beta1.Approval
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
 		f.patches = append(f.patches, r.Header.Get("Content-Type")+" "+string(body.Status.State)+" "+body.Status.Reason)
@@ -191,8 +191,8 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Status: metav1.StatusFailure, Reason: metav1.StatusReasonConflict, Code: 409,
 			Message: `approvals.records.kap.dev "ap-2" is Expired and can no longer be decided`})
 	case "GET " + records + "/namespaces/team-a/agents/triage/audit":
-		page := recordsv1alpha1.AuditChain{
-			TypeMeta:   metav1.TypeMeta{Kind: "AuditChain", APIVersion: "records.kap.dev/v1alpha1"},
+		page := recordsv1beta1.AuditChain{
+			TypeMeta:   metav1.TypeMeta{Kind: "AuditChain", APIVersion: "records.kap.dev/v1beta1"},
 			ObjectMeta: metav1.ObjectMeta{Name: "triage", Namespace: "team-a"},
 		}
 		switch {
@@ -228,15 +228,15 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func testApproval(state recordsv1alpha1.ApprovalState) recordsv1alpha1.Approval {
-	return recordsv1alpha1.Approval{
-		TypeMeta:   metav1.TypeMeta{Kind: "Approval", APIVersion: "records.kap.dev/v1alpha1"},
+func testApproval(state recordsv1beta1.ApprovalState) recordsv1beta1.Approval {
+	return recordsv1beta1.Approval{
+		TypeMeta:   metav1.TypeMeta{Kind: "Approval", APIVersion: "records.kap.dev/v1beta1"},
 		ObjectMeta: metav1.ObjectMeta{Name: "ap-1", Namespace: "team-a", CreationTimestamp: metav1.NewTime(started)},
-		Spec: recordsv1alpha1.ApprovalSpec{Agent: "triage", Run: "run-1", ToolServer: "tickets", Tool: "close_ticket",
+		Spec: recordsv1beta1.ApprovalSpec{Agent: "triage", Run: "run-1", ToolServer: "tickets", Tool: "close_ticket",
 			Arguments: json.RawMessage(`{"ticket":"T-9","bulk":true}`), Timeout: metav1.Duration{Duration: 30 * time.Minute},
-			Rules: []recordsv1alpha1.ApprovalRule{{Policy: "ticket-safety", Rule: "review-closes", Message: "Closing needs review.",
+			Rules: []recordsv1beta1.ApprovalRule{{Policy: "ticket-safety", Rule: "review-closes", Message: "Closing needs review.",
 				Reviewers: []kapv1beta1.Reviewer{{Kind: kapv1beta1.ReviewerKindGroup, Name: "support-leads"}}}}},
-		Status: recordsv1alpha1.ApprovalStatus{State: state, ExpiresAt: metav1.NewTime(started.Add(30 * time.Minute))},
+		Status: recordsv1beta1.ApprovalStatus{State: state, ExpiresAt: metav1.NewTime(started.Add(30 * time.Minute))},
 	}
 }
 
@@ -301,7 +301,7 @@ func TestListRuns(t *testing.T) {
 	}
 
 	_, out, _ = kap("runs", "-A", "--limit", "1", "-o", "json")
-	var list recordsv1alpha1.RunList
+	var list recordsv1beta1.RunList
 	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list.Items) != 1 || list.Continue != "page-2" {
 		t.Errorf("limited JSON list = %s, %v", out, err)
 	}
@@ -447,10 +447,10 @@ func TestPrintRunWithRuntimeEvents(t *testing.T) {
 	started := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 	proc := &event.Process{Container: "agent", Binary: "/usr/bin/curl", Arguments: "-sS " + strings.Repeat("x", 100), PID: 42,
 		UID: 1000, Parent: "/bin/sh"}
-	r := &recordsv1alpha1.Run{
+	r := &recordsv1beta1.Run{
 		ObjectMeta: metav1.ObjectMeta{Name: "pod-uid", Namespace: "team-a"},
 		Agent:      "builder", Mode: "Task", StartedAt: started, LastStepAt: started.Add(3 * time.Second),
-		Summary: recordsv1alpha1.RunSummary{Steps: 1, RuntimeEvents: 3},
+		Summary: recordsv1beta1.RunSummary{Steps: 1, RuntimeEvents: 3},
 		Steps: []event.Step{
 			{Time: started, Kind: event.KindProcessExec, Process: proc, Decision: event.Decision{Allowed: true}},
 			{Time: started.Add(time.Second), Kind: event.KindNetworkConnect, Host: "2001:db8::1", Port: 443, Process: proc,
@@ -584,7 +584,7 @@ func TestAnomaliesCommand(t *testing.T) {
 	}
 }
 
-func delegatedRun(namespace, agent, id string, parent event.RunRef, depth int) recordsv1alpha1.Run {
+func delegatedRun(namespace, agent, id string, parent event.RunRef, depth int) recordsv1beta1.Run {
 	r := run1()
 	r.Namespace, r.Agent, r.Name = namespace, agent, id
 	r.StartedAt = started.Add(time.Duration(depth) * time.Second)
@@ -596,7 +596,7 @@ func TestRunTree(t *testing.T) {
 	api, kap := setup(t)
 	root := event.RunRef{Namespace: "team-a", Agent: "triage", Run: "run-1"}
 	planner := event.RunRef{Namespace: "team-b", Agent: "planner", Run: "p1"}
-	api.delegated = []recordsv1alpha1.Run{
+	api.delegated = []recordsv1beta1.Run{
 		delegatedRun("team-b", "researcher", "r1", planner, 2),
 		delegatedRun("team-a", "writer", "w1", root, 3),
 		delegatedRun("team-b", "planner", "p1", root, 1),
@@ -616,7 +616,7 @@ func TestRunTree(t *testing.T) {
 	}
 
 	// Runs that cannot be read are shown by reference.
-	api.namespaced, api.delegated = true, []recordsv1alpha1.Run{delegatedRun("team-a", "writer", "w1", planner, 2)}
+	api.namespaced, api.delegated = true, []recordsv1beta1.Run{delegatedRun("team-a", "writer", "w1", planner, 2)}
 	_, out, _ = kap("runs", "tree", "run-1")
 	for _, want := range []string{"└─ team-b/planner ", "Not readable", "   └─ team-a/writer ", "Total: 2 runs", "outside the team-a namespace may be missing"} {
 		if !strings.Contains(out, want) {
@@ -625,7 +625,7 @@ func TestRunTree(t *testing.T) {
 	}
 
 	_, out, _ = kap("runs", "tree", "run-1", "-o", "json")
-	var list recordsv1alpha1.RunList
+	var list recordsv1beta1.RunList
 	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list.Items) != 2 {
 		t.Errorf("JSON = %s, %v", out, err)
 	}
@@ -686,7 +686,7 @@ func TestScoreRun(t *testing.T) {
 	}
 
 	run := run1()
-	run.Scores = []recordsv1alpha1.RunScore{{Name: "accuracy", Value: 0.25, Scorer: "alice", Comment: "wrong\x1b[2J ticket"}}
+	run.Scores = []recordsv1beta1.RunScore{{Name: "accuracy", Value: 0.25, Scorer: "alice", Comment: "wrong\x1b[2J ticket"}}
 	var b strings.Builder
 	printRun(&b, &run, started)
 	for _, want := range []string{"SCORE", "accuracy", "0.25", "alice", `wrong\u001b[2J ticket`} {
@@ -707,13 +707,13 @@ func TestRunsOfUsers(t *testing.T) {
 
 	run := run1()
 	var out strings.Builder
-	printRunTable(&out, []recordsv1alpha1.Run{run}, false, started)
+	printRunTable(&out, []recordsv1beta1.Run{run}, false, started)
 	if strings.Contains(out.String(), "USER") {
 		t.Errorf("runs without users have a user column:\n%s", out.String())
 	}
 	run.User = &event.User{Issuer: "https://login", Subject: "u-1", Name: "alice\x1b[2J@example.com"}
 	out.Reset()
-	printRunTable(&out, []recordsv1alpha1.Run{run, run1()}, false, started)
+	printRunTable(&out, []recordsv1beta1.Run{run, run1()}, false, started)
 	printRun(&out, &run, started)
 	for _, want := range []string{"USER", "(u-1), https://login"} {
 		if !strings.Contains(out.String(), want) {
@@ -724,7 +724,7 @@ func TestRunsOfUsers(t *testing.T) {
 		t.Errorf("the name of the user controls the terminal: %q", out.String())
 	}
 
-	ap := testApproval(recordsv1alpha1.ApprovalPending)
+	ap := testApproval(recordsv1beta1.ApprovalPending)
 	ap.Spec.User = &event.User{Issuer: "https://login", Subject: "u-1"}
 	out.Reset()
 	printApproval(&out, &ap, started)

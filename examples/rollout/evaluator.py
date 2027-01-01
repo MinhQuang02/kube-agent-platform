@@ -11,7 +11,7 @@ import os
 import ssl
 import urllib.request
 
-API = "https://kubernetes.default.svc/apis/records.kap.dev/v1alpha1"
+API = "https://kubernetes.default.svc/apis/records.kap.dev/v1beta1"
 CREDENTIALS = "/var/run/secrets/kubernetes.io/serviceaccount"
 SCORE = "grounded"
 KNOWLEDGE_TOOLS = {"search_articles", "get_article"}

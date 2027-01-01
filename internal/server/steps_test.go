@@ -9,7 +9,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -66,12 +66,12 @@ func TestListSteps(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d %s", w.Code, w.Body)
 	}
-	list := decode[recordsv1alpha1.StepList](t, w)
+	list := decode[recordsv1beta1.StepList](t, w)
 	if list.Kind != "StepList" || list.Continue != "next-page" || len(list.Items) != 2 {
 		t.Fatalf("list = %+v", list)
 	}
 	item := list.Items[0]
-	if item.Name != "rt-1" || item.Namespace != "team-a" || item.Labels[recordsv1alpha1.AgentLabel] != "triage" ||
+	if item.Name != "rt-1" || item.Namespace != "team-a" || item.Labels[recordsv1beta1.AgentLabel] != "triage" ||
 		!item.CreationTimestamp.Time.Equal(now.Add(-time.Minute)) || item.Step.Process.Binary != "/usr/bin/curl" {
 		t.Errorf("item = %+v", item)
 	}
@@ -112,12 +112,12 @@ func TestListStepsOfAnAgent(t *testing.T) {
 	}
 	// A label selector of another agent selects nothing.
 	w := apiGet(mux, "bob", p+"/namespaces/team-a/agents/billing/steps?labelSelector=kap.dev/agent%3Dtriage")
-	if list := decode[recordsv1alpha1.StepList](t, w); len(list.Items) != 0 || len(steps.queries) != 1 {
+	if list := decode[recordsv1beta1.StepList](t, w); len(list.Items) != 0 || len(steps.queries) != 1 {
 		t.Errorf("list = %+v, queries %d", list, len(steps.queries))
 	}
 	// So does a namespace field selector of another namespace.
 	w = apiGet(mux, "alice", p+"/namespaces/team-a/steps?fieldSelector=metadata.namespace%3Dteam-b")
-	if list := decode[recordsv1alpha1.StepList](t, w); len(list.Items) != 0 || len(steps.queries) != 1 {
+	if list := decode[recordsv1beta1.StepList](t, w); len(list.Items) != 0 || len(steps.queries) != 1 {
 		t.Errorf("list = %+v, queries %d", list, len(steps.queries))
 	}
 }

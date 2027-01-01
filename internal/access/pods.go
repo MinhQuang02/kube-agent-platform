@@ -5,7 +5,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/webhook"
 )
 
@@ -15,10 +15,10 @@ const mountVerb = "mount"
 // podSecrets returns the secrets mounted into the agent's containers of a pod
 // spec, as volumes, environment variables or environment sources. The
 // platform's injected containers are not the agent's and are skipped.
-func podSecrets(spec *corev1.PodSpec, namespace, source string) []recordsv1alpha1.SecretAccess {
-	var out []recordsv1alpha1.SecretAccess
+func podSecrets(spec *corev1.PodSpec, namespace, source string) []recordsv1beta1.SecretAccess {
+	var out []recordsv1beta1.SecretAccess
 	add := func(name, via string) {
-		out = append(out, recordsv1alpha1.SecretAccess{
+		out = append(out, recordsv1beta1.SecretAccess{
 			Namespace: namespace, Name: name, Verbs: []string{mountVerb}, Via: via + " of " + source,
 		})
 	}

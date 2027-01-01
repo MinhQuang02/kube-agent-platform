@@ -10,7 +10,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
@@ -71,7 +71,7 @@ func (d *AnomalyDetector) report(ctx context.Context, a *store.Anomaly) {
 		return
 	}
 	action := "Use"
-	if a.Type == recordsv1alpha1.AnomalyRunOutlier {
+	if a.Type == recordsv1beta1.AnomalyRunOutlier {
 		action = "Run"
 	}
 	d.Recorder.Eventf(agent, nil, corev1.EventTypeWarning, string(a.Type), action, "%s%s", anomalyMessage(a), runSuffixIn(a.Run))

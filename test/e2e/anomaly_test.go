@@ -10,7 +10,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
@@ -54,7 +54,7 @@ fi
 	}
 	waitForTask(t, ns, task.Name)
 
-	var newAccess, outlier *recordsv1alpha1.Anomaly
+	var newAccess, outlier *recordsv1beta1.Anomaly
 	eventually(t, "the anomalies of the second task", func(context.Context) error {
 		got := anomalies(t, ns)
 		for i := range got {
@@ -71,7 +71,7 @@ fi
 		}
 		return nil
 	})
-	if newAccess.Type != recordsv1alpha1.AnomalyNewAccess || newAccess.Agent != "habitual" || newAccess.Run != "burst" || newAccess.Access.Kind != "Tool" {
+	if newAccess.Type != recordsv1beta1.AnomalyNewAccess || newAccess.Agent != "habitual" || newAccess.Run != "burst" || newAccess.Access.Kind != "Tool" {
 		t.Errorf("new access = %+v", newAccess)
 	}
 	if m := outlier.Metric; m.Value != 12 || m.Percentile95 != 1 || m.Runs < 4 {
@@ -93,14 +93,14 @@ fi
 	})
 }
 
-func anomalies(t *testing.T, ns string) []recordsv1alpha1.Anomaly {
+func anomalies(t *testing.T, ns string) []recordsv1beta1.Anomaly {
 	t.Helper()
 	raw, err := clientset.Discovery().RESTClient().Get().
-		AbsPath("/apis/records.kap.dev/v1alpha1/namespaces/" + ns + "/anomalies").DoRaw(context.Background())
+		AbsPath("/apis/records.kap.dev/v1beta1/namespaces/" + ns + "/anomalies").DoRaw(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := &recordsv1alpha1.AnomalyList{}
+	list := &recordsv1beta1.AnomalyList{}
 	if err := json.Unmarshal(raw, list); err != nil {
 		t.Fatal(err)
 	}

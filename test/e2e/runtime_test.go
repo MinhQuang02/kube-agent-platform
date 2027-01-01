@@ -15,7 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
@@ -92,7 +92,7 @@ echo done`
 		if err != nil {
 			return err
 		}
-		run := &recordsv1alpha1.Run{}
+		run := &recordsv1beta1.Run{}
 		if err := json.Unmarshal(raw, run); err != nil {
 			return err
 		}
@@ -100,7 +100,7 @@ echo done`
 	})
 }
 
-func checkRuntimeEvents(run *recordsv1alpha1.Run) error {
+func checkRuntimeEvents(run *recordsv1beta1.Run) error {
 	var exec, connect, file bool
 	for i := range run.Steps {
 		st := &run.Steps[i]

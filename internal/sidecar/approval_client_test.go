@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
 )
@@ -50,17 +50,17 @@ func TestApprovalClient(t *testing.T) {
 				http.Error(w, "bad request", http.StatusBadRequest)
 				return
 			}
-			writeStatus(w, http.StatusOK, approval.Status{ID: "ap-1", State: recordsv1alpha1.ApprovalPending})
+			writeStatus(w, http.StatusOK, approval.Status{ID: "ap-1", State: recordsv1beta1.ApprovalPending})
 		case r.URL.Path == approval.Path+"/ap-1":
-			writeStatus(w, http.StatusOK, approval.Status{ID: "ap-1", State: recordsv1alpha1.ApprovalApproved, Reviewer: "alice"})
+			writeStatus(w, http.StatusOK, approval.Status{ID: "ap-1", State: recordsv1beta1.ApprovalApproved, Reviewer: "alice"})
 		case r.URL.Path == approval.Path+"/ap-1/use":
-			writeStatus(w, http.StatusOK, approval.Status{ID: "ap-1", State: recordsv1alpha1.ApprovalApproved, Used: true})
+			writeStatus(w, http.StatusOK, approval.Status{ID: "ap-1", State: recordsv1beta1.ApprovalApproved, Used: true})
 		case r.URL.Path == approval.Path+"/ap-2/use":
-			writeStatus(w, http.StatusConflict, approval.Status{ID: "ap-2", State: recordsv1alpha1.ApprovalExpired})
+			writeStatus(w, http.StatusConflict, approval.Status{ID: "ap-2", State: recordsv1beta1.ApprovalExpired})
 		case r.URL.Path == approval.Path+"/ap-1/cancel":
 			var body approval.CancelRequest
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			writeStatus(w, http.StatusOK, approval.Status{ID: "ap-1", State: recordsv1alpha1.ApprovalCanceled, Reason: body.Reason})
+			writeStatus(w, http.StatusOK, approval.Status{ID: "ap-1", State: recordsv1beta1.ApprovalCanceled, Reason: body.Reason})
 		default:
 			http.Error(w, "approval not found", http.StatusNotFound)
 		}
@@ -68,16 +68,16 @@ func TestApprovalClient(t *testing.T) {
 	ctx := context.Background()
 
 	st, err := c.Request(ctx, approval.Request{ToolServer: "payments", Tool: "refund", Rules: []policy.RuleRef{{Policy: "ns/p", Rule: "r"}}})
-	if err != nil || st.ID != "ap-1" || st.State != recordsv1alpha1.ApprovalPending {
+	if err != nil || st.ID != "ap-1" || st.State != recordsv1beta1.ApprovalPending {
 		t.Fatalf("Request() = %+v, %v", st, err)
 	}
-	if st, err := c.Wait(ctx, "ap-1", 25*time.Second); err != nil || st.State != recordsv1alpha1.ApprovalApproved || st.Reviewer != "alice" {
+	if st, err := c.Wait(ctx, "ap-1", 25*time.Second); err != nil || st.State != recordsv1beta1.ApprovalApproved || st.Reviewer != "alice" {
 		t.Fatalf("Wait() = %+v, %v", st, err)
 	}
 	if st, err := c.Use(ctx, "ap-1"); err != nil || !st.Used {
 		t.Fatalf("Use() = %+v, %v", st, err)
 	}
-	if st, err := c.Use(ctx, "ap-2"); err == nil || st.State != recordsv1alpha1.ApprovalExpired || !strings.Contains(err.Error(), "Expired") {
+	if st, err := c.Use(ctx, "ap-2"); err == nil || st.State != recordsv1beta1.ApprovalExpired || !strings.Contains(err.Error(), "Expired") {
 		t.Fatalf("Use() of an expired approval = %+v, %v", st, err)
 	}
 	if err := c.Cancel(ctx, "ap-1", "run stopped"); err != nil {

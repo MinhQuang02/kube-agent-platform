@@ -26,7 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -56,8 +56,8 @@ type ApprovalNotification struct {
 	Time time.Time `json:"time"`
 	// Text describes the event for people, in the field that chat incoming
 	// webhooks display.
-	Text     string                   `json:"text"`
-	Approval recordsv1alpha1.Approval `json:"approval"`
+	Text     string                  `json:"text"`
+	Approval recordsv1beta1.Approval `json:"approval"`
 }
 
 // ApprovalNotifier posts notifications of approvals to the webhooks of the

@@ -114,7 +114,7 @@ function AuditAgent({ namespace, agent }: { namespace: string; agent: string }) 
     try {
       const chain = await exportAuditChain(namespace, agent, setExporting);
       const body = JSON.stringify(
-        { apiVersion: "records.kap.dev/v1alpha1", kind: "AuditChain", metadata: { name: agent, namespace }, ...chain },
+        { apiVersion: "records.kap.dev/v1beta1", kind: "AuditChain", metadata: { name: agent, namespace }, ...chain },
         null,
         2,
       );

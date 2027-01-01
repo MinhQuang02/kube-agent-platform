@@ -22,7 +22,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/approval"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
@@ -160,7 +160,7 @@ func (a *Approvals) poll(ctx context.Context) {
 		return
 	}
 	for i := range approvals {
-		if approvals[i].State != recordsv1alpha1.ApprovalPending {
+		if approvals[i].State != recordsv1beta1.ApprovalPending {
 			a.waiters.wake(store.ApprovalRef{Namespace: approvals[i].Namespace, ID: approvals[i].ID})
 		}
 	}
@@ -225,19 +225,19 @@ func (a *Approvals) changed(ctx context.Context, ap *store.Approval) {
 	call := ap.ToolServer + "/" + ap.Tool + runSuffix(ap.Run)
 	var reason string
 	switch ap.State {
-	case recordsv1alpha1.ApprovalApproved:
+	case recordsv1beta1.ApprovalApproved:
 		reason = ReasonApprovalApproved
 		a.event(ctx, ap, corev1.EventTypeNormal, reason, "Approve",
 			"%s approved tool call %s (approval %s)%s", ap.Reviewer, call, ap.ID, reasonSuffix(ap.Reason))
-	case recordsv1alpha1.ApprovalDenied:
+	case recordsv1beta1.ApprovalDenied:
 		reason = ReasonApprovalDenied
 		a.event(ctx, ap, corev1.EventTypeWarning, reason, "Deny",
 			"%s denied tool call %s (approval %s)%s", ap.Reviewer, call, ap.ID, reasonSuffix(ap.Reason))
-	case recordsv1alpha1.ApprovalExpired:
+	case recordsv1beta1.ApprovalExpired:
 		reason = ReasonApprovalExpired
 		a.event(ctx, ap, corev1.EventTypeWarning, reason, "Expire",
 			"Tool call %s was not decided within %s (approval %s)", call, ap.Timeout, ap.ID)
-	case recordsv1alpha1.ApprovalCanceled:
+	case recordsv1beta1.ApprovalCanceled:
 		reason = ReasonApprovalCanceled
 		a.event(ctx, ap, corev1.EventTypeNormal, reason, "Cancel",
 			"Approval %s of tool call %s was canceled%s", ap.ID, call, reasonSuffix(ap.Reason))
@@ -444,8 +444,8 @@ func (h *approvalsHandler) request(w http.ResponseWriter, r *http.Request) {
 // returns those that still apply to the agent with the shortest of their
 // timeouts. Rules that changed since the sidecar's configuration was built
 // are ignored.
-func (a *Approvals) resolveRules(ctx context.Context, agent *kapv1beta1.Agent, refs []policy.RuleRef) ([]recordsv1alpha1.ApprovalRule, time.Duration, error) {
-	var rules []recordsv1alpha1.ApprovalRule
+func (a *Approvals) resolveRules(ctx context.Context, agent *kapv1beta1.Agent, refs []policy.RuleRef) ([]recordsv1beta1.ApprovalRule, time.Duration, error) {
+	var rules []recordsv1beta1.ApprovalRule
 	timeout := kapv1beta1.MaxApprovalTimeout
 	policies := map[string]*kapv1beta1.AgentPolicy{}
 	for _, ref := range refs {
@@ -472,7 +472,7 @@ func (a *Approvals) resolveRules(ctx context.Context, agent *kapv1beta1.Agent, r
 			continue
 		}
 		rule := &p.Spec.Rules[i]
-		ar := recordsv1alpha1.ApprovalRule{Policy: name, Rule: rule.Name, Message: rule.Message}
+		ar := recordsv1beta1.ApprovalRule{Policy: name, Rule: rule.Name, Message: rule.Message}
 		if rule.Approval != nil {
 			ar.Reviewers = rule.Approval.Reviewers
 		}
@@ -530,7 +530,7 @@ func (h *approvalsHandler) await(w http.ResponseWriter, r *http.Request, ref sto
 		return nil, false, false
 	}
 	remaining := time.Until(deadline)
-	if ap.State != recordsv1alpha1.ApprovalPending || remaining <= 0 {
+	if ap.State != recordsv1beta1.ApprovalPending || remaining <= 0 {
 		return ap, true, true
 	}
 	// A pending approval expires on its own at ExpiresAt.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"strings"
 	"testing"
 
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
@@ -22,16 +23,21 @@ func TestCertificateRotatorDistributesCA(t *testing.T) {
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	apiService := &unstructured.Unstructured{Object: map[string]any{
-		"metadata": map[string]any{"name": "v1alpha1.records.kap.dev"},
-		"spec":     map[string]any{"group": "records.kap.dev", "version": "v1alpha1"},
-	}}
-	apiService.SetGroupVersionKind(APIServiceGVK)
+	apiServiceNames := []string{"v1beta1.records.kap.dev", "v1alpha1.records.kap.dev"}
+	apiService := func(name string) *unstructured.Unstructured {
+		version, _, _ := strings.Cut(name, ".")
+		svc := &unstructured.Unstructured{Object: map[string]any{
+			"metadata": map[string]any{"name": name},
+			"spec":     map[string]any{"group": "records.kap.dev", "version": version},
+		}}
+		svc.SetGroupVersionKind(APIServiceGVK)
+		return svc
+	}
 	validating := &admissionregistrationv1.ValidatingWebhookConfiguration{
 		ObjectMeta: metav1.ObjectMeta{Name: "kap-pod-validator"},
 		Webhooks:   []admissionregistrationv1.ValidatingWebhook{{Name: "pods.kap.dev"}},
 	}
-	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(apiService, validating).Build()
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(apiService(apiServiceNames[0]), apiService(apiServiceNames[1]), validating).Build()
 	r := &CertificateRotator{
 		Certs:             &certs.Manager{Client: c, Namespace: "kap-system", DNSNames: []string{"kap-server.kap-system.svc"}},
 		AuditKeys:         &certs.AuditKeys{Client: c, Namespace: "kap-system"},
@@ -39,7 +45,7 @@ func TestCertificateRotatorDistributesCA(t *testing.T) {
 		SessionKey:        &certs.ConsoleSessionKey{Client: c, Namespace: "kap-system"},
 		Client:            c,
 		ValidatingWebhook: "kap-pod-validator",
-		APIService:        "v1alpha1.records.kap.dev",
+		APIServices:       apiServiceNames,
 	}
 	ctx := context.Background()
 	if err := r.Sync(ctx); err != nil {
@@ -51,12 +57,14 @@ func TestCertificateRotatorDistributesCA(t *testing.T) {
 
 	got := &unstructured.Unstructured{}
 	got.SetGroupVersionKind(APIServiceGVK)
-	if err := c.Get(ctx, client.ObjectKey{Name: "v1alpha1.records.kap.dev"}, got); err != nil {
-		t.Fatal(err)
-	}
-	bundle, _, _ := unstructured.NestedString(got.Object, "spec", "caBundle")
-	if decoded, err := base64.StdEncoding.DecodeString(bundle); err != nil || !bytes.Equal(decoded, r.CA()) {
-		t.Errorf("APIService CA bundle = %q, %v", bundle, err)
+	for _, name := range apiServiceNames {
+		if err := c.Get(ctx, client.ObjectKey{Name: name}, got); err != nil {
+			t.Fatal(err)
+		}
+		bundle, _, _ := unstructured.NestedString(got.Object, "spec", "caBundle")
+		if decoded, err := base64.StdEncoding.DecodeString(bundle); err != nil || !bytes.Equal(decoded, r.CA()) {
+			t.Errorf("CA bundle of %s = %q, %v", name, bundle, err)
+		}
 	}
 	if err := c.Get(ctx, client.ObjectKeyFromObject(validating), validating); err != nil {
 		t.Fatal(err)
@@ -70,12 +78,12 @@ func TestCertificateRotatorDistributesCA(t *testing.T) {
 	if err := r.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	_ = c.Get(ctx, client.ObjectKey{Name: "v1alpha1.records.kap.dev"}, got)
+	_ = c.Get(ctx, client.ObjectKeyFromObject(got), got)
 	if got.GetResourceVersion() != version {
 		t.Error("APIService updated without a change")
 	}
 
-	// A missing APIService is not an error.
+	// A missing APIService is not an error, and does not keep others from being updated.
 	if err := c.Delete(ctx, got); err != nil {
 		t.Fatal(err)
 	}

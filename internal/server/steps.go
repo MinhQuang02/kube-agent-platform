@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -63,9 +63,9 @@ func (a *RecordsAPI) listSteps(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest, err.Error())
 		return
 	}
-	list := recordsv1alpha1.StepList{
-		TypeMeta: metav1.TypeMeta{Kind: "StepList", APIVersion: recordsv1alpha1.GroupVersion.String()},
-		Items:    []recordsv1alpha1.Step{},
+	list := recordsv1beta1.StepList{
+		TypeMeta: metav1.TypeMeta{Kind: "StepList", APIVersion: recordsv1beta1.GroupVersion.String()},
+		Items:    []recordsv1beta1.Step{},
 	}
 	if !empty {
 		page, err := a.Steps.ListSteps(r.Context(), query)
@@ -87,7 +87,7 @@ func (a *RecordsAPI) listSteps(w http.ResponseWriter, r *http.Request) {
 		writeTable(w, stepTable(version, list.Items, list.Continue, a.now()))
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeRecord(w, r, http.StatusOK, list)
 }
 
 // stepQuery converts the parameters of a list request. It reports a query
@@ -168,20 +168,20 @@ func (a *RecordsAPI) parseSince(v string) (time.Time, error) {
 	return a.now().Add(-d), nil
 }
 
-func toStep(st *event.Step) recordsv1alpha1.Step {
-	return recordsv1alpha1.Step{
-		TypeMeta: metav1.TypeMeta{Kind: "Step", APIVersion: recordsv1alpha1.GroupVersion.String()},
+func toStep(st *event.Step) recordsv1beta1.Step {
+	return recordsv1beta1.Step{
+		TypeMeta: metav1.TypeMeta{Kind: "Step", APIVersion: recordsv1beta1.GroupVersion.String()},
 		ObjectMeta: metav1.ObjectMeta{
 			Name:              st.ID,
 			Namespace:         st.Namespace,
 			CreationTimestamp: metav1.NewTime(st.Time),
-			Labels:            map[string]string{recordsv1alpha1.AgentLabel: st.Agent},
+			Labels:            map[string]string{recordsv1beta1.AgentLabel: st.Agent},
 		},
 		Step: *st,
 	}
 }
 
-func stepTable(version string, steps []recordsv1alpha1.Step, cont string, now time.Time) *metav1.Table {
+func stepTable(version string, steps []recordsv1beta1.Step, cont string, now time.Time) *metav1.Table {
 	t := &metav1.Table{
 		TypeMeta: metav1.TypeMeta{Kind: "Table", APIVersion: "meta.k8s.io/" + version},
 		ListMeta: metav1.ListMeta{Continue: cont},

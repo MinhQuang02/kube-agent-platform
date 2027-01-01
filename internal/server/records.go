@@ -22,16 +22,12 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/audit"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
-
-// RecordsPrefix is the path prefix of the records.kap.dev API, which the
-// Kubernetes API server proxies to the server.
-var RecordsPrefix = "/apis/" + recordsv1alpha1.GroupVersion.String()
 
 // RunStore reads recorded runs.
 type RunStore interface {
@@ -107,28 +103,27 @@ type RecordsAPI struct {
 
 // Register adds the API's routes to mux.
 func (a *RecordsAPI) Register(mux *http.ServeMux) {
-	p := RecordsPrefix
-	mux.HandleFunc("GET /apis/"+recordsv1alpha1.GroupVersion.Group, a.group)
-	mux.HandleFunc("GET "+p, a.resources)
-	mux.HandleFunc("GET "+p+"/runs", a.listRuns)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/runs", a.listRuns)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/runs/{run}", a.getRun)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/agents/{agent}/runs", a.listRuns)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/agents/{agent}/runs/{run}", a.getRun)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/agents/{agent}/audit", a.auditChain)
-	mux.HandleFunc("GET "+p+"/"+resourceSteps, a.listSteps)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceSteps, a.listSteps)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/agents/{agent}/"+subresourceSteps, a.listSteps)
-	mux.HandleFunc("GET "+p+"/"+resourceSummaries, a.listSummaries)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceSummaries, a.listSummaries)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceSummaries+"/{name}", a.getSummary)
-	mux.HandleFunc("GET "+p+"/"+resourceAccesses, a.listAccesses)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceAccesses, a.listAccesses)
-	mux.HandleFunc("GET "+p+"/namespaces/{namespace}/"+resourceAccesses+"/{name}", a.getAccess)
+	mux.HandleFunc("GET "+recordsGroupPath, a.group)
+	handleRecords(mux, "GET", "", a.resources)
+	handleRecords(mux, "GET", "/runs", a.listRuns)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/runs", a.listRuns)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/runs/{run}", a.getRun)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/agents/{agent}/runs", a.listRuns)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/agents/{agent}/runs/{run}", a.getRun)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/agents/{agent}/audit", a.auditChain)
+	handleRecords(mux, "GET", "/"+resourceSteps, a.listSteps)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/"+resourceSteps, a.listSteps)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/agents/{agent}/"+subresourceSteps, a.listSteps)
+	handleRecords(mux, "GET", "/"+resourceSummaries, a.listSummaries)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/"+resourceSummaries, a.listSummaries)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/"+resourceSummaries+"/{name}", a.getSummary)
+	handleRecords(mux, "GET", "/"+resourceAccesses, a.listAccesses)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/"+resourceAccesses, a.listAccesses)
+	handleRecords(mux, "GET", "/namespaces/{namespace}/"+resourceAccesses+"/{name}", a.getAccess)
 	a.registerScores(mux)
 	a.registerApprovals(mux)
 	a.registerAnomalies(mux)
-	mux.HandleFunc(p+"/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(recordsGroupPath+"/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeStatus(w, http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed,
 				"the records API supports only reads, the scores of runs and the decisions of approvals")
@@ -146,19 +141,22 @@ const (
 )
 
 func (a *RecordsAPI) group(w http.ResponseWriter, _ *http.Request) {
-	gv := metav1.GroupVersionForDiscovery{GroupVersion: recordsv1alpha1.GroupVersion.String(), Version: recordsv1alpha1.GroupVersion.Version}
+	versions := make([]metav1.GroupVersionForDiscovery, 0, len(recordsVersions))
+	for _, v := range recordsVersions {
+		versions = append(versions, metav1.GroupVersionForDiscovery{GroupVersion: recordsv1beta1.GroupVersion.Group + "/" + v, Version: v})
+	}
 	writeJSON(w, http.StatusOK, metav1.APIGroup{
 		TypeMeta:         metav1.TypeMeta{Kind: "APIGroup", APIVersion: "v1"},
-		Name:             recordsv1alpha1.GroupVersion.Group,
-		Versions:         []metav1.GroupVersionForDiscovery{gv},
-		PreferredVersion: gv,
+		Name:             recordsv1beta1.GroupVersion.Group,
+		Versions:         versions,
+		PreferredVersion: versions[0],
 	})
 }
 
-func (a *RecordsAPI) resources(w http.ResponseWriter, _ *http.Request) {
+func (a *RecordsAPI) resources(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, metav1.APIResourceList{
 		TypeMeta:     metav1.TypeMeta{Kind: "APIResourceList", APIVersion: "v1"},
-		GroupVersion: recordsv1alpha1.GroupVersion.String(),
+		GroupVersion: recordsv1beta1.GroupVersion.Group + "/" + recordsVersion(r),
 		APIResources: []metav1.APIResource{
 			{Name: resourceRuns, SingularName: "run", Namespaced: true, Kind: "Run", Verbs: []string{"get", "list"}},
 			{Name: resourceRuns + "/" + subresourceScores, Namespaced: true, Kind: "RunScore", Verbs: []string{"create"}},
@@ -221,7 +219,7 @@ func (a *RecordsAPI) authorizeUser(w http.ResponseWriter, r *http.Request, attrs
 		}
 		return nil, false
 	}
-	attrs.Group, attrs.Version = recordsv1alpha1.GroupVersion.Group, recordsv1alpha1.GroupVersion.Version
+	attrs.Group, attrs.Version = recordsv1beta1.GroupVersion.Group, recordsVersion(r)
 	allowed, err := a.Access.Allowed(r.Context(), user, attrs)
 	if err != nil {
 		a.log().Error("authorizing API request failed", "error", err)
@@ -314,9 +312,9 @@ func (a *RecordsAPI) listRuns(w http.ResponseWriter, r *http.Request) {
 		}
 		query.Since = since
 	}
-	list := recordsv1alpha1.RunList{
-		TypeMeta: metav1.TypeMeta{Kind: "RunList", APIVersion: recordsv1alpha1.GroupVersion.String()},
-		Items:    []recordsv1alpha1.Run{},
+	list := recordsv1beta1.RunList{
+		TypeMeta: metav1.TypeMeta{Kind: "RunList", APIVersion: recordsv1beta1.GroupVersion.String()},
+		Items:    []recordsv1beta1.Run{},
 	}
 	if !empty {
 		page, err := a.Runs.ListRuns(r.Context(), query)
@@ -338,7 +336,7 @@ func (a *RecordsAPI) listRuns(w http.ResponseWriter, r *http.Request) {
 		writeTable(w, runTable(version, list.Items, list.Continue, a.now()))
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeRecord(w, r, http.StatusOK, list)
 }
 
 func (a *RecordsAPI) getRun(w http.ResponseWriter, r *http.Request) {
@@ -361,7 +359,7 @@ func (a *RecordsAPI) getRun(w http.ResponseWriter, r *http.Request) {
 	}
 	run, err := a.Runs.GetRun(r.Context(), ns, agent, id)
 	if errors.Is(err, store.ErrNotFound) {
-		writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound, fmt.Sprintf("runs.%s %q not found", recordsv1alpha1.GroupVersion.Group, id))
+		writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound, fmt.Sprintf("runs.%s %q not found", recordsv1beta1.GroupVersion.Group, id))
 		return
 	}
 	if err != nil {
@@ -371,7 +369,7 @@ func (a *RecordsAPI) getRun(w http.ResponseWriter, r *http.Request) {
 	}
 	obj := toRun(run)
 	if version, ok := tableVersion(r); ok {
-		writeTable(w, runTable(version, []recordsv1alpha1.Run{obj}, "", a.now()))
+		writeTable(w, runTable(version, []recordsv1beta1.Run{obj}, "", a.now()))
 		return
 	}
 	if agent != "" {
@@ -383,7 +381,7 @@ func (a *RecordsAPI) getRun(w http.ResponseWriter, r *http.Request) {
 		}
 		obj.Steps = steps
 	}
-	writeJSON(w, http.StatusOK, obj)
+	writeRecord(w, r, http.StatusOK, obj)
 }
 
 func (a *RecordsAPI) auditChain(w http.ResponseWriter, r *http.Request) {
@@ -412,8 +410,8 @@ func (a *RecordsAPI) auditChain(w http.ResponseWriter, r *http.Request) {
 		limit = n
 	}
 	ctx := r.Context()
-	out := recordsv1alpha1.AuditChain{
-		TypeMeta:   metav1.TypeMeta{Kind: "AuditChain", APIVersion: recordsv1alpha1.GroupVersion.String()},
+	out := recordsv1beta1.AuditChain{
+		TypeMeta:   metav1.TypeMeta{Kind: "AuditChain", APIVersion: recordsv1beta1.GroupVersion.String()},
 		ObjectMeta: metav1.ObjectMeta{Name: agent, Namespace: ns},
 	}
 	var err error
@@ -437,7 +435,7 @@ func (a *RecordsAPI) auditChain(w http.ResponseWriter, r *http.Request) {
 	if out.Records == nil {
 		out.Records = []audit.Record{}
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeRecord(w, r, http.StatusOK, out)
 }
 
 // agentFromSelector returns the agent that a label selector selects, which is
@@ -452,9 +450,9 @@ func agentFromSelector(s string) (string, error) {
 	for _, req := range reqs {
 		values := req.Values().UnsortedList()
 		op := req.Operator()
-		if req.Key() != recordsv1alpha1.AgentLabel || len(values) != 1 ||
+		if req.Key() != recordsv1beta1.AgentLabel || len(values) != 1 ||
 			(op != selection.Equals && op != selection.DoubleEquals && op != selection.In) {
-			return "", fmt.Errorf("unsupported label selector %q: only %s=<agent> is supported", s, recordsv1alpha1.AgentLabel)
+			return "", fmt.Errorf("unsupported label selector %q: only %s=<agent> is supported", s, recordsv1beta1.AgentLabel)
 		}
 		if agent != "" && agent != values[0] {
 			return "", fmt.Errorf("label selector %q selects more than one agent", s)
@@ -501,14 +499,14 @@ func selectRuns(query *store.RunQuery, selector string) error {
 	return nil
 }
 
-func toRun(r *store.Run) recordsv1alpha1.Run {
-	return recordsv1alpha1.Run{
-		TypeMeta: metav1.TypeMeta{Kind: "Run", APIVersion: recordsv1alpha1.GroupVersion.String()},
+func toRun(r *store.Run) recordsv1beta1.Run {
+	return recordsv1beta1.Run{
+		TypeMeta: metav1.TypeMeta{Kind: "Run", APIVersion: recordsv1beta1.GroupVersion.String()},
 		ObjectMeta: metav1.ObjectMeta{
 			Name:              r.ID,
 			Namespace:         r.Namespace,
 			CreationTimestamp: metav1.NewTime(r.StartedAt),
-			Labels:            map[string]string{recordsv1alpha1.AgentLabel: r.Agent},
+			Labels:            map[string]string{recordsv1beta1.AgentLabel: r.Agent},
 		},
 		Agent:      r.Agent,
 		Mode:       r.Mode,
@@ -519,7 +517,7 @@ func toRun(r *store.Run) recordsv1alpha1.Run {
 		Origin:     r.Origin,
 		User:       r.User,
 		Scores:     toScores(r.Scores),
-		Summary: recordsv1alpha1.RunSummary{
+		Summary: recordsv1beta1.RunSummary{
 			Steps:             r.Steps,
 			ModelCalls:        r.ModelCalls,
 			ToolCalls:         r.ToolCalls,
@@ -551,7 +549,7 @@ func tableVersion(r *http.Request) (string, bool) {
 	return "", false
 }
 
-func runTable(version string, runs []recordsv1alpha1.Run, cont string, now time.Time) *metav1.Table {
+func runTable(version string, runs []recordsv1beta1.Run, cont string, now time.Time) *metav1.Table {
 	t := &metav1.Table{
 		TypeMeta: metav1.TypeMeta{Kind: "Table", APIVersion: "meta.k8s.io/" + version},
 		ListMeta: metav1.ListMeta{Continue: cont},

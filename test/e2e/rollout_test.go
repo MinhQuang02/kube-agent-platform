@@ -19,7 +19,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 )
 
@@ -64,17 +64,17 @@ func changeAgent(t *testing.T, agent *kapv1beta1.Agent, change func(*kapv1beta1.
 
 // waitForRunsOf waits until n runs of a revision have ended, and returns the
 // runs.
-func waitForRunsOf(t *testing.T, ns, agent, revision string, n int) []recordsv1alpha1.Run {
+func waitForRunsOf(t *testing.T, ns, agent, revision string, n int) []recordsv1beta1.Run {
 	t.Helper()
-	list := &recordsv1alpha1.RunList{}
+	list := &recordsv1beta1.RunList{}
 	eventually(t, fmt.Sprintf("%d runs of revision %s to end", n, revision), func(ctx context.Context) error {
 		raw, err := clientset.Discovery().RESTClient().Get().
-			AbsPath("/apis/records.kap.dev/v1alpha1/namespaces/"+ns+"/agents/"+agent+"/runs").
+			AbsPath("/apis/records.kap.dev/v1beta1/namespaces/"+ns+"/agents/"+agent+"/runs").
 			Param("fieldSelector", "revision="+revision).DoRaw(ctx)
 		if err != nil {
 			return err
 		}
-		*list = recordsv1alpha1.RunList{}
+		*list = recordsv1beta1.RunList{}
 		if err := json.Unmarshal(raw, list); err != nil {
 			return err
 		}

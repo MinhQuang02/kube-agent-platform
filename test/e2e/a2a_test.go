@@ -16,7 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
@@ -80,17 +80,17 @@ func waitForDeployment(t *testing.T, ns, name string) {
 
 // delegatedRuns waits until n runs that descend from a root run have ended and
 // returns them ordered by depth.
-func delegatedRuns(t *testing.T, root event.RunRef, n int) []recordsv1alpha1.Run {
+func delegatedRuns(t *testing.T, root event.RunRef, n int) []recordsv1beta1.Run {
 	t.Helper()
-	var runs []recordsv1alpha1.Run
+	var runs []recordsv1beta1.Run
 	eventually(t, fmt.Sprintf("%d runs started by run %s to be recorded", n, root.Run), func(ctx context.Context) error {
-		raw, err := clientset.Discovery().RESTClient().Get().AbsPath("/apis/records.kap.dev/v1alpha1/runs").
+		raw, err := clientset.Discovery().RESTClient().Get().AbsPath("/apis/records.kap.dev/v1beta1/runs").
 			Param("fieldSelector", fmt.Sprintf("origin.root.namespace=%s,origin.root.agent=%s,origin.root.run=%s", root.Namespace, root.Agent, root.Run)).
 			DoRaw(ctx)
 		if err != nil {
 			return err
 		}
-		list := &recordsv1alpha1.RunList{}
+		list := &recordsv1beta1.RunList{}
 		if err := json.Unmarshal(raw, list); err != nil {
 			return err
 		}
@@ -106,7 +106,7 @@ func delegatedRuns(t *testing.T, root event.RunRef, n int) []recordsv1alpha1.Run
 		}
 		return nil
 	})
-	slices.SortFunc(runs, func(a, b recordsv1alpha1.Run) int { return a.Origin.Depth - b.Origin.Depth })
+	slices.SortFunc(runs, func(a, b recordsv1beta1.Run) int { return a.Origin.Depth - b.Origin.Depth })
 	return runs
 }
 

@@ -204,7 +204,7 @@ export interface AgentBudget {
   };
 }
 
-// records.kap.dev/v1alpha1
+// records.kap.dev/v1beta1
 
 export interface Activity {
   runsEnded: number;

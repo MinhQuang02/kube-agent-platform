@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/selection"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/match"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
@@ -41,10 +41,10 @@ type Inputs struct {
 }
 
 // Compute returns the access graph of an agent.
-func Compute(in *Inputs) recordsv1alpha1.AgentAccess {
+func Compute(in *Inputs) recordsv1beta1.AgentAccess {
 	agent := in.Agent
-	a := recordsv1alpha1.AgentAccess{
-		TypeMeta: metav1.TypeMeta{Kind: "AgentAccess", APIVersion: recordsv1alpha1.GroupVersion.String()},
+	a := recordsv1beta1.AgentAccess{
+		TypeMeta: metav1.TypeMeta{Kind: "AgentAccess", APIVersion: recordsv1beta1.GroupVersion.String()},
 		ObjectMeta: metav1.ObjectMeta{
 			Name:              agent.Name,
 			Namespace:         agent.Namespace,
@@ -62,10 +62,10 @@ func Compute(in *Inputs) recordsv1alpha1.AgentAccess {
 			endpoint, credentials = providerEndpoint(p), p.Spec.CredentialsRef
 		}
 		for _, g := range grantPatterns(m.Provider, m.Allow) {
-			a.Models = append(a.Models, recordsv1alpha1.Grant{Grant: g, Endpoint: endpoint})
+			a.Models = append(a.Models, recordsv1beta1.Grant{Grant: g, Endpoint: endpoint})
 		}
 		if credentials != nil {
-			a.Credentials = append(a.Credentials, recordsv1alpha1.Credential{
+			a.Credentials = append(a.Credentials, recordsv1beta1.Credential{
 				Secret: credentials.Name, Key: credentials.Key, Via: "ModelProvider/" + m.Provider,
 			})
 		}
@@ -76,10 +76,10 @@ func Compute(in *Inputs) recordsv1alpha1.AgentAccess {
 			endpoint, credentials = s.Spec.URL, s.Spec.CredentialsRef
 		}
 		for _, g := range grantPatterns(t.Server, t.Allow) {
-			a.Tools = append(a.Tools, recordsv1alpha1.Grant{Grant: g, Endpoint: endpoint})
+			a.Tools = append(a.Tools, recordsv1beta1.Grant{Grant: g, Endpoint: endpoint})
 		}
 		if credentials != nil {
-			a.Credentials = append(a.Credentials, recordsv1alpha1.Credential{
+			a.Credentials = append(a.Credentials, recordsv1beta1.Credential{
 				Secret: credentials.Name, Key: credentials.Key, Via: "ToolServer/" + t.Server,
 			})
 		}
@@ -87,7 +87,7 @@ func Compute(in *Inputs) recordsv1alpha1.AgentAccess {
 	for i := range agent.Spec.Agents {
 		g := &agent.Spec.Agents[i]
 		key := client.ObjectKey{Namespace: g.NamespaceOr(agent.Namespace), Name: g.Agent}
-		grant := recordsv1alpha1.Grant{Grant: key.String()}
+		grant := recordsv1beta1.Grant{Grant: key.String()}
 		if peer := in.Agents[key]; peer != nil && peer.Spec.A2A.Admits(peer.Namespace, agent.Namespace, agent.Name) {
 			grant.Endpoint = peer.Spec.A2A.URL
 		}
@@ -95,7 +95,7 @@ func Compute(in *Inputs) recordsv1alpha1.AgentAccess {
 	}
 	if agent.Spec.Egress != nil {
 		for _, h := range agent.Spec.Egress.AllowedHosts {
-			a.Hosts = append(a.Hosts, recordsv1alpha1.Grant{Grant: h})
+			a.Hosts = append(a.Hosts, recordsv1beta1.Grant{Grant: h})
 		}
 	}
 
@@ -133,10 +133,10 @@ func grantPatterns(owner string, allow []string) []string {
 // podAccess adds the service accounts, secrets and RBAC permissions of the
 // agent's pods: of its pod template for managed agents, and of its running
 // pods.
-func podAccess(a *recordsv1alpha1.AgentAccess, in *Inputs) {
+func podAccess(a *recordsv1beta1.AgentAccess, in *Inputs) {
 	agent := in.Agent
 	accounts := map[string]bool{}
-	var secrets []recordsv1alpha1.SecretAccess
+	var secrets []recordsv1beta1.SecretAccess
 	if t := agent.Spec.Workload.Template; t != nil {
 		sa := agent.Status.ServiceAccountName
 		if sa == "" {
@@ -182,10 +182,10 @@ func podAccess(a *recordsv1alpha1.AgentAccess, in *Inputs) {
 
 // observedAccess adds the observed use of models, tools, agents and hosts and
 // assigns it to the grants that cover it.
-func observedAccess(a *recordsv1alpha1.AgentAccess, observed []store.Access) {
+func observedAccess(a *recordsv1beta1.AgentAccess, observed []store.Access) {
 	for i := range observed {
 		o := &observed[i]
-		var grants []recordsv1alpha1.Grant
+		var grants []recordsv1beta1.Grant
 		var covers func(grant, target string) bool
 		switch o.Kind {
 		case store.AccessModel:
@@ -199,7 +199,7 @@ func observedAccess(a *recordsv1alpha1.AgentAccess, observed []store.Access) {
 		default:
 			continue
 		}
-		entry := recordsv1alpha1.ObservedAccess{
+		entry := recordsv1beta1.ObservedAccess{
 			Kind: o.Kind, Target: o.Target, Allowed: o.Allowed, Denied: o.Denied,
 			LastAllowed: o.LastAllowed, LastDenied: o.LastDenied,
 		}
@@ -229,18 +229,18 @@ func coversName(grant, target string) bool {
 	return gOwner == tOwner && match.Glob(pattern, name)
 }
 
-func findings(a *recordsv1alpha1.AgentAccess, agent *kapv1beta1.Agent) []recordsv1alpha1.Finding {
-	var out []recordsv1alpha1.Finding
+func findings(a *recordsv1beta1.AgentAccess, agent *kapv1beta1.Agent) []recordsv1beta1.Finding {
+	var out []recordsv1beta1.Finding
 	for _, g := range []struct {
 		kind, what string
-		grants     []recordsv1alpha1.Grant
+		grants     []recordsv1beta1.Grant
 	}{
-		{recordsv1alpha1.AccessKindModel, "models of ModelProvider", a.Models},
-		{recordsv1alpha1.AccessKindTool, "tools of ToolServer", a.Tools},
+		{recordsv1beta1.AccessKindModel, "models of ModelProvider", a.Models},
+		{recordsv1beta1.AccessKindTool, "tools of ToolServer", a.Tools},
 	} {
 		for _, grant := range g.grants {
 			if owner, ok := strings.CutSuffix(grant.Grant, "/*"); ok {
-				out = append(out, recordsv1alpha1.Finding{Type: recordsv1alpha1.FindingBroadGrant, Kind: g.kind, Target: grant.Grant,
+				out = append(out, recordsv1beta1.Finding{Type: recordsv1beta1.FindingBroadGrant, Kind: g.kind, Target: grant.Grant,
 					Message: fmt.Sprintf("all %s %s are granted", g.what, owner)})
 			}
 		}
@@ -253,23 +253,23 @@ func findings(a *recordsv1alpha1.AgentAccess, agent *kapv1beta1.Agent) []records
 		if s.Namespace == "*" {
 			scope = "all namespaces"
 		}
-		out = append(out, recordsv1alpha1.Finding{Type: recordsv1alpha1.FindingBroadGrant, Kind: recordsv1alpha1.AccessKindSecret,
+		out = append(out, recordsv1beta1.Finding{Type: recordsv1beta1.FindingBroadGrant, Kind: recordsv1beta1.AccessKindSecret,
 			Target: s.Namespace + "/*", Message: fmt.Sprintf("all secrets of %s can be read through %s", scope, s.Via)})
 	}
 
 	if since := a.ObservedSince; since != nil && !agent.CreationTimestamp.After(*since) {
 		for _, g := range []struct {
 			kind   string
-			grants []recordsv1alpha1.Grant
+			grants []recordsv1beta1.Grant
 		}{
-			{recordsv1alpha1.AccessKindModel, a.Models},
-			{recordsv1alpha1.AccessKindTool, a.Tools},
-			{recordsv1alpha1.AccessKindAgent, a.Agents},
-			{recordsv1alpha1.AccessKindHost, a.Hosts},
+			{recordsv1beta1.AccessKindModel, a.Models},
+			{recordsv1beta1.AccessKindTool, a.Tools},
+			{recordsv1beta1.AccessKindAgent, a.Agents},
+			{recordsv1beta1.AccessKindHost, a.Hosts},
 		} {
 			for _, grant := range g.grants {
 				if grant.Allowed == 0 {
-					out = append(out, recordsv1alpha1.Finding{Type: recordsv1alpha1.FindingUnusedGrant, Kind: g.kind, Target: grant.Grant,
+					out = append(out, recordsv1beta1.Finding{Type: recordsv1beta1.FindingUnusedGrant, Kind: g.kind, Target: grant.Grant,
 						Message: fmt.Sprintf("not used since %s", since.UTC().Format(time.DateOnly))})
 				}
 			}
@@ -283,9 +283,9 @@ func findings(a *recordsv1alpha1.AgentAccess, agent *kapv1beta1.Agent) []records
 		if o.Grant != "" {
 			msg = fmt.Sprintf("%d %s denied by policies although granted by %s", o.Denied, plural(o.Denied, "request", "requests"), o.Grant)
 		}
-		out = append(out, recordsv1alpha1.Finding{Type: recordsv1alpha1.FindingDeniedAccess, Kind: o.Kind, Target: o.Target, Message: msg})
+		out = append(out, recordsv1beta1.Finding{Type: recordsv1beta1.FindingDeniedAccess, Kind: o.Kind, Target: o.Target, Message: msg})
 	}
-	slices.SortStableFunc(out, func(x, y recordsv1alpha1.Finding) int { return cmp.Compare(x.Type, y.Type) })
+	slices.SortStableFunc(out, func(x, y recordsv1beta1.Finding) int { return cmp.Compare(x.Type, y.Type) })
 	return out
 }
 
@@ -337,7 +337,7 @@ func ParseSelector(s string) (*Selector, error) {
 }
 
 // Matches reports whether an access graph satisfies all requirements.
-func (s *Selector) Matches(a *recordsv1alpha1.AgentAccess) bool {
+func (s *Selector) Matches(a *recordsv1beta1.AgentAccess) bool {
 	for _, r := range s.reqs {
 		m := matches(a, r.Field, r.Value)
 		if (r.Operator == selection.NotEquals) == m {
@@ -347,13 +347,13 @@ func (s *Selector) Matches(a *recordsv1alpha1.AgentAccess) bool {
 	return true
 }
 
-func matches(a *recordsv1alpha1.AgentAccess, field, value string) bool {
-	anyGrant := func(grants []recordsv1alpha1.Grant, covers func(string, string) bool) bool {
-		return slices.ContainsFunc(grants, func(g recordsv1alpha1.Grant) bool { return covers(g.Grant, value) })
+func matches(a *recordsv1beta1.AgentAccess, field, value string) bool {
+	anyGrant := func(grants []recordsv1beta1.Grant, covers func(string, string) bool) bool {
+		return slices.ContainsFunc(grants, func(g recordsv1beta1.Grant) bool { return covers(g.Grant, value) })
 	}
 	ownedBy := func(grant, owner string) bool { return strings.HasPrefix(grant, owner+"/") }
 	uses := func(kind string) bool {
-		return slices.ContainsFunc(a.Observed, func(o recordsv1alpha1.ObservedAccess) bool {
+		return slices.ContainsFunc(a.Observed, func(o recordsv1beta1.ObservedAccess) bool {
 			return o.Kind == kind && o.Allowed > 0 && o.Target == value
 		})
 	}
@@ -379,10 +379,10 @@ func matches(a *recordsv1alpha1.AgentAccess, field, value string) bool {
 		if !ok {
 			ns, name = a.Namespace, value
 		}
-		if ns == a.Namespace && slices.ContainsFunc(a.Credentials, func(c recordsv1alpha1.Credential) bool { return c.Secret == name }) {
+		if ns == a.Namespace && slices.ContainsFunc(a.Credentials, func(c recordsv1beta1.Credential) bool { return c.Secret == name }) {
 			return true
 		}
-		return slices.ContainsFunc(a.Secrets, func(s recordsv1alpha1.SecretAccess) bool {
+		return slices.ContainsFunc(a.Secrets, func(s recordsv1beta1.SecretAccess) bool {
 			return (s.Namespace == "*" || s.Namespace == ns) && (s.Name == "*" || s.Name == name)
 		})
 	case FieldUsesModel:

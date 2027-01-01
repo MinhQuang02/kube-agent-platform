@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/duration"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/access"
 	"github.com/MinhQuang02/kube-agent-platform/internal/revision"
@@ -140,7 +140,7 @@ func (a *RecordsAPI) withRevisions(ctx context.Context, agent *kapv1beta1.Agent)
 }
 
 // compute returns the access graph of an agent.
-func (src *accessSources) compute(agent *kapv1beta1.Agent) recordsv1alpha1.AgentAccess {
+func (src *accessSources) compute(agent *kapv1beta1.Agent) recordsv1beta1.AgentAccess {
 	in := &access.Inputs{
 		Agent:         agent,
 		Providers:     map[string]*kapv1beta1.ModelProvider{},
@@ -196,9 +196,9 @@ func (a *RecordsAPI) listAccesses(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusServiceUnavailable, metav1.StatusReasonServiceUnavailable, "access graphs could not be computed")
 		return
 	}
-	list := recordsv1alpha1.AgentAccessList{
-		TypeMeta: metav1.TypeMeta{Kind: "AgentAccessList", APIVersion: recordsv1alpha1.GroupVersion.String()},
-		Items:    []recordsv1alpha1.AgentAccess{},
+	list := recordsv1beta1.AgentAccessList{
+		TypeMeta: metav1.TypeMeta{Kind: "AgentAccessList", APIVersion: recordsv1beta1.GroupVersion.String()},
+		Items:    []recordsv1beta1.AgentAccess{},
 	}
 	for i := range agents {
 		ag := &agents[i]
@@ -220,7 +220,7 @@ func (a *RecordsAPI) listAccesses(w http.ResponseWriter, r *http.Request) {
 		writeTable(w, accessTable(version, list.Items, list.Continue, a.now()))
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeRecord(w, r, http.StatusOK, list)
 }
 
 func (a *RecordsAPI) getAccess(w http.ResponseWriter, r *http.Request) {
@@ -233,7 +233,7 @@ func (a *RecordsAPI) getAccess(w http.ResponseWriter, r *http.Request) {
 	if err := a.Agents.Get(r.Context(), client.ObjectKey{Namespace: ns, Name: name}, agent); err != nil {
 		if apierrors.IsNotFound(err) {
 			writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound,
-				fmt.Sprintf("%s.%s %q not found", resourceAccesses, recordsv1alpha1.GroupVersion.Group, name))
+				fmt.Sprintf("%s.%s %q not found", resourceAccesses, recordsv1beta1.GroupVersion.Group, name))
 			return
 		}
 		a.log().Error("reading agent failed", "namespace", ns, "agent", name, "error", err)
@@ -248,13 +248,13 @@ func (a *RecordsAPI) getAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	graph := src.compute(a.withRevisions(r.Context(), agent))
 	if version, ok := tableVersion(r); ok {
-		writeTable(w, accessTable(version, []recordsv1alpha1.AgentAccess{graph}, "", a.now()))
+		writeTable(w, accessTable(version, []recordsv1beta1.AgentAccess{graph}, "", a.now()))
 		return
 	}
-	writeJSON(w, http.StatusOK, graph)
+	writeRecord(w, r, http.StatusOK, graph)
 }
 
-func accessTable(version string, items []recordsv1alpha1.AgentAccess, cont string, now time.Time) *metav1.Table {
+func accessTable(version string, items []recordsv1beta1.AgentAccess, cont string, now time.Time) *metav1.Table {
 	t := &metav1.Table{
 		TypeMeta: metav1.TypeMeta{Kind: "Table", APIVersion: "meta.k8s.io/" + version},
 		ListMeta: metav1.ListMeta{Continue: cont},
@@ -281,7 +281,7 @@ func accessTable(version string, items []recordsv1alpha1.AgentAccess, cont strin
 		}
 		var unused, denied any
 		if g.ObservedSince != nil {
-			unused, denied = counts[recordsv1alpha1.FindingUnusedGrant], counts[recordsv1alpha1.FindingDeniedAccess]
+			unused, denied = counts[recordsv1beta1.FindingUnusedGrant], counts[recordsv1beta1.FindingDeniedAccess]
 		}
 		objMeta, _ := json.Marshal(metav1.PartialObjectMetadata{
 			TypeMeta:   metav1.TypeMeta{Kind: "PartialObjectMetadata", APIVersion: "meta.k8s.io/" + version},
@@ -290,7 +290,7 @@ func accessTable(version string, items []recordsv1alpha1.AgentAccess, cont strin
 		t.Rows = append(t.Rows, metav1.TableRow{
 			Cells: []any{
 				g.Name, len(g.Models), len(g.Tools), len(g.Hosts), len(g.Credentials), len(g.Secrets),
-				counts[recordsv1alpha1.FindingBroadGrant], unused, denied,
+				counts[recordsv1beta1.FindingBroadGrant], unused, denied,
 				duration.HumanDuration(now.Sub(g.CreationTimestamp.Time)), len(g.Agents),
 			},
 			Object: runtime.RawExtension{Raw: objMeta},

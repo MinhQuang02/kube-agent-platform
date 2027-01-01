@@ -14,7 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
@@ -142,7 +142,7 @@ func TestAccessGraphList(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)
 	}
-	list := decode[recordsv1alpha1.AgentAccessList](t, w)
+	list := decode[recordsv1beta1.AgentAccessList](t, w)
 	if list.Kind != "AgentAccessList" || len(list.Items) != 3 || list.Items[0].Name != "billing" || list.Items[2].Name != "writer" {
 		t.Fatalf("list = %+v", list)
 	}
@@ -174,8 +174,8 @@ func TestAccessGraphList(t *testing.T) {
 	}
 	// Broad: all tools of tickets and all secrets of team-a. Unused: tools and
 	// hosts. Denied: evil.test.
-	if types[recordsv1alpha1.FindingBroadGrant] != 2 || types[recordsv1alpha1.FindingUnusedGrant] != 2 ||
-		types[recordsv1alpha1.FindingDeniedAccess] != 1 {
+	if types[recordsv1beta1.FindingBroadGrant] != 2 || types[recordsv1beta1.FindingUnusedGrant] != 2 ||
+		types[recordsv1beta1.FindingDeniedAccess] != 1 {
 		t.Errorf("triage findings = %+v", triage.Findings)
 	}
 
@@ -204,7 +204,7 @@ func TestAccessGraphReverseQueries(t *testing.T) {
 		"metadata.namespace=team-b":                        {"team-b/writer"},
 		"uses.model=openai/gpt-5-mini,uses.host=evil.test": {},
 	} {
-		list := decode[recordsv1alpha1.AgentAccessList](t, apiGet(mux, "alice", p+"/agentaccesses?fieldSelector="+url.QueryEscape(selector)))
+		list := decode[recordsv1beta1.AgentAccessList](t, apiGet(mux, "alice", p+"/agentaccesses?fieldSelector="+url.QueryEscape(selector)))
 		var got []string
 		for _, a := range list.Items {
 			got = append(got, a.Namespace+"/"+a.Name)
@@ -222,12 +222,12 @@ func TestAccessGraphReverseQueries(t *testing.T) {
 	}
 
 	// Pages count the matching graphs only.
-	first := decode[recordsv1alpha1.AgentAccessList](t, apiGet(mux, "alice",
+	first := decode[recordsv1beta1.AgentAccessList](t, apiGet(mux, "alice",
 		p+"/agentaccesses?limit=1&fieldSelector="+url.QueryEscape("reaches.host=docs.example.com")))
 	if len(first.Items) != 1 || first.Items[0].Name != "triage" || first.Continue == "" {
 		t.Fatalf("first page = %+v", first)
 	}
-	second := decode[recordsv1alpha1.AgentAccessList](t, apiGet(mux, "alice",
+	second := decode[recordsv1beta1.AgentAccessList](t, apiGet(mux, "alice",
 		p+"/agentaccesses?limit=1&continue="+first.Continue+"&fieldSelector="+url.QueryEscape("reaches.host=docs.example.com")))
 	if len(second.Items) != 1 || second.Items[0].Name != "writer" || second.Continue != "" {
 		t.Errorf("second page = %+v", second)
@@ -245,7 +245,7 @@ func TestAccessGraphGet(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)
 	}
-	if a := decode[recordsv1alpha1.AgentAccess](t, w); a.Name != "triage" || len(a.Observed) != 2 {
+	if a := decode[recordsv1beta1.AgentAccess](t, w); a.Name != "triage" || len(a.Observed) != 2 {
 		t.Errorf("access = %+v", a)
 	}
 	for path, code := range map[string]int{
@@ -260,7 +260,7 @@ func TestAccessGraphGet(t *testing.T) {
 
 func TestAccessGraphWithoutRecording(t *testing.T) {
 	mux, _ := newAccessAPI(t, nil)
-	a := decode[recordsv1alpha1.AgentAccess](t, apiGet(mux, "carol", p+"/namespaces/team-b/agentaccesses/writer"))
+	a := decode[recordsv1beta1.AgentAccess](t, apiGet(mux, "carol", p+"/namespaces/team-b/agentaccesses/writer"))
 	if a.ObservedSince != nil || len(a.Observed) != 0 || len(a.Findings) != 0 || len(a.Hosts) != 1 {
 		t.Errorf("access = %+v", a)
 	}

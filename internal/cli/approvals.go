@@ -16,7 +16,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 )
 
 func newApprovalsCommand(g *globals) *cobra.Command {
@@ -41,7 +41,7 @@ approvals in the namespace, or cluster-wide with --all-namespaces.`,
 	f := cmd.Flags()
 	f.BoolVarP(&o.allNamespaces, "all-namespaces", "A", false, "List the approvals of all namespaces.")
 	f.StringVar(&o.agent, "agent", "", "List only the approvals of this agent.")
-	f.StringVar(&o.state, "state", string(recordsv1alpha1.ApprovalPending),
+	f.StringVar(&o.state, "state", string(recordsv1beta1.ApprovalPending),
 		"List only approvals in this state: Pending, Approved, Denied, Expired, Canceled, or all.")
 	f.IntVar(&o.limit, "limit", 50, "Maximum number of approvals to list; 0 lists all.")
 	f.StringVarP(&o.output, "output", "o", "", "Output format: json or yaml. Prints a table by default.")
@@ -64,16 +64,16 @@ func (o *listApprovalsOptions) run(ctx context.Context) error {
 		return fmt.Errorf("--limit must not be negative")
 	}
 	query := url.Values{}
-	switch state := recordsv1alpha1.ApprovalState(o.state); state {
+	switch state := recordsv1beta1.ApprovalState(o.state); state {
 	case "all", "":
-	case recordsv1alpha1.ApprovalPending, recordsv1alpha1.ApprovalApproved, recordsv1alpha1.ApprovalDenied,
-		recordsv1alpha1.ApprovalExpired, recordsv1alpha1.ApprovalCanceled:
+	case recordsv1beta1.ApprovalPending, recordsv1beta1.ApprovalApproved, recordsv1beta1.ApprovalDenied,
+		recordsv1beta1.ApprovalExpired, recordsv1beta1.ApprovalCanceled:
 		query.Set("fieldSelector", "status.state="+o.state)
 	default:
 		return fmt.Errorf("unknown state %q: use Pending, Approved, Denied, Expired, Canceled or all", o.state)
 	}
 	if o.agent != "" {
-		query.Set("labelSelector", recordsv1alpha1.AgentLabel+"="+o.agent)
+		query.Set("labelSelector", recordsv1beta1.AgentLabel+"="+o.agent)
 	}
 	s, err := o.connect()
 	if err != nil {
@@ -83,15 +83,15 @@ func (o *listApprovalsOptions) run(ctx context.Context) error {
 	if o.allNamespaces {
 		path = "/approvals"
 	}
-	all := recordsv1alpha1.ApprovalList{Items: []recordsv1alpha1.Approval{}}
-	all.APIVersion, all.Kind = recordsv1alpha1.GroupVersion.String(), "ApprovalList"
+	all := recordsv1beta1.ApprovalList{Items: []recordsv1beta1.Approval{}}
+	all.APIVersion, all.Kind = recordsv1beta1.GroupVersion.String(), "ApprovalList"
 	for {
 		pageSize := 500
 		if o.limit > 0 {
 			pageSize = min(pageSize, o.limit-len(all.Items))
 		}
 		query.Set("limit", strconv.Itoa(pageSize))
-		var page recordsv1alpha1.ApprovalList
+		var page recordsv1beta1.ApprovalList
 		if err := s.get(ctx, path, query, &page); err != nil {
 			return err
 		}
@@ -125,7 +125,7 @@ func (o *listApprovalsOptions) run(ctx context.Context) error {
 	return nil
 }
 
-func printApprovalTable(out io.Writer, items []recordsv1alpha1.Approval, withNamespace bool, now time.Time) {
+func printApprovalTable(out io.Writer, items []recordsv1beta1.Approval, withNamespace bool, now time.Time) {
 	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
 	header := "NAME\tAGENT\tTOOL\tSTATE\tREVIEWER\tEXPIRES\tAGE"
 	if withNamespace {
@@ -144,7 +144,7 @@ func printApprovalTable(out io.Writer, items []recordsv1alpha1.Approval, withNam
 	_ = w.Flush()
 }
 
-func approvalState(ap *recordsv1alpha1.Approval) string {
+func approvalState(ap *recordsv1beta1.Approval) string {
 	if ap.Status.UsedAt != nil {
 		return string(ap.Status.State) + " (used)"
 	}
@@ -153,8 +153,8 @@ func approvalState(ap *recordsv1alpha1.Approval) string {
 
 // approvalExpires is the time left to decide a pending call or to execute an
 // approved one.
-func approvalExpires(ap *recordsv1alpha1.Approval, now time.Time) string {
-	if ap.Status.UsedAt != nil || (ap.Status.State != recordsv1alpha1.ApprovalPending && ap.Status.State != recordsv1alpha1.ApprovalApproved) {
+func approvalExpires(ap *recordsv1beta1.Approval, now time.Time) string {
+	if ap.Status.UsedAt != nil || (ap.Status.State != recordsv1beta1.ApprovalPending && ap.Status.State != recordsv1beta1.ApprovalApproved) {
 		return "-"
 	}
 	return duration.HumanDuration(max(ap.Status.ExpiresAt.Sub(now), 0))
@@ -181,7 +181,7 @@ func newShowApprovalCommand(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var ap recordsv1alpha1.Approval
+			var ap recordsv1beta1.Approval
 			if err := s.get(cmd.Context(), "/namespaces/"+s.namespace+"/approvals/"+args[0], nil, &ap); err != nil {
 				return err
 			}
@@ -200,7 +200,7 @@ func newShowApprovalCommand(g *globals) *cobra.Command {
 	return cmd
 }
 
-func printApproval(out io.Writer, ap *recordsv1alpha1.Approval, now time.Time) {
+func printApproval(out io.Writer, ap *recordsv1beta1.Approval, now time.Time) {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintf(w, "Approval:\t%s\n", ap.Name)
 	fmt.Fprintf(w, "Agent:\t%s/%s\n", ap.Namespace, ap.Spec.Agent)
@@ -215,7 +215,7 @@ func printApproval(out io.Writer, ap *recordsv1alpha1.Approval, now time.Time) {
 	fmt.Fprintf(w, "Requested:\t%s (%s ago)\n", ap.CreationTimestamp.UTC().Format(time.RFC3339),
 		duration.HumanDuration(now.Sub(ap.CreationTimestamp.Time)))
 	switch ap.Status.State {
-	case recordsv1alpha1.ApprovalPending:
+	case recordsv1beta1.ApprovalPending:
 		fmt.Fprintf(w, "Expires:\t%s (in %s)\n", ap.Status.ExpiresAt.UTC().Format(time.RFC3339), approvalExpires(ap, now))
 	default:
 		if ap.Status.DecidedAt != nil {
@@ -265,14 +265,14 @@ func printApproval(out io.Writer, ap *recordsv1alpha1.Approval, now time.Time) {
 	}
 }
 
-func newDecideCommand(g *globals, state recordsv1alpha1.ApprovalState) *cobra.Command {
+func newDecideCommand(g *globals, state recordsv1beta1.ApprovalState) *cobra.Command {
 	var reason, output string
 	verb, past := "approve", "approved"
 	short := "Approve a tool call held for approval"
 	long := `Approve a held tool call. The agent's sidecar forwards the call to the tool
 server, once, within the approval's timeout.`
 	example := `  kubectl kap approve 3f9c2a7b1e0d4c5a --reason "verified with the customer"`
-	if state == recordsv1alpha1.ApprovalDenied {
+	if state == recordsv1beta1.ApprovalDenied {
 		verb, past = "deny", "denied"
 		short = "Deny a tool call held for approval"
 		long = `Deny a held tool call. The agent receives an error result with the reason, so
@@ -311,17 +311,17 @@ rules that hold the call list reviewers, membership in every such list.`,
 }
 
 // decideApproval records a decision through the approval subresource.
-func (s *session) decideApproval(ctx context.Context, name string, state recordsv1alpha1.ApprovalState, reason string) (*recordsv1alpha1.Approval, error) {
-	body, err := json.Marshal(recordsv1alpha1.Approval{
-		TypeMeta:   metav1.TypeMeta{Kind: "Approval", APIVersion: recordsv1alpha1.GroupVersion.String()},
+func (s *session) decideApproval(ctx context.Context, name string, state recordsv1beta1.ApprovalState, reason string) (*recordsv1beta1.Approval, error) {
+	body, err := json.Marshal(recordsv1beta1.Approval{
+		TypeMeta:   metav1.TypeMeta{Kind: "Approval", APIVersion: recordsv1beta1.GroupVersion.String()},
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.namespace},
-		Status:     recordsv1alpha1.ApprovalStatus{State: state, Reason: reason},
+		Status:     recordsv1beta1.ApprovalStatus{State: state, Reason: reason},
 	})
 	if err != nil {
 		return nil, err
 	}
 	res := s.records.Put().
-		AbsPath("/apis/"+recordsv1alpha1.GroupVersion.String()+"/namespaces/"+s.namespace+"/approvals/"+name+"/approval").
+		AbsPath("/apis/"+recordsv1beta1.GroupVersion.String()+"/namespaces/"+s.namespace+"/approvals/"+name+"/approval").
 		SetHeader("Content-Type", "application/json").Body(body).Do(ctx)
 	if err := res.Error(); err != nil {
 		return nil, err
@@ -330,6 +330,6 @@ func (s *session) decideApproval(ctx context.Context, name string, state records
 	if err != nil {
 		return nil, err
 	}
-	var ap recordsv1alpha1.Approval
+	var ap recordsv1beta1.Approval
 	return &ap, json.Unmarshal(raw, &ap)
 }

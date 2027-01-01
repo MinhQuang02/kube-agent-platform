@@ -16,7 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	recordsv1alpha1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1alpha1"
+	recordsv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/records/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
 
@@ -56,10 +56,10 @@ type Approval struct {
 	Tool             string
 	Arguments        json.RawMessage
 	ArgumentsOmitted bool
-	Rules            []recordsv1alpha1.ApprovalRule
+	Rules            []recordsv1beta1.ApprovalRule
 	Timeout          time.Duration
 
-	State     recordsv1alpha1.ApprovalState
+	State     recordsv1beta1.ApprovalState
 	CreatedAt time.Time
 	ExpiresAt time.Time
 	DecidedAt *time.Time
@@ -80,7 +80,7 @@ type ApprovalRequest struct {
 	Tool           string
 	// Arguments is the JSON object of the call's arguments, or empty.
 	Arguments json.RawMessage
-	Rules     []recordsv1alpha1.ApprovalRule
+	Rules     []recordsv1beta1.ApprovalRule
 	Timeout   time.Duration
 }
 
@@ -90,7 +90,7 @@ type ApprovalQuery struct {
 	Namespace string
 	Agent     string
 	// State restricts the approvals to one state if set.
-	State recordsv1alpha1.ApprovalState
+	State recordsv1beta1.ApprovalState
 	// Limit is the maximum number of approvals; it defaults to 100.
 	Limit  int
 	Cursor string
@@ -223,9 +223,9 @@ func (s *Store) ListApprovals(ctx context.Context, q ApprovalQuery) (ApprovalPag
 	}
 	switch q.State {
 	case "":
-	case recordsv1alpha1.ApprovalPending:
+	case recordsv1beta1.ApprovalPending:
 		add("state = 'Pending' AND expires_at > $%d", now)
-	case recordsv1alpha1.ApprovalExpired:
+	case recordsv1beta1.ApprovalExpired:
 		add("(state = 'Expired' OR (state = 'Pending' AND expires_at <= $%d))", now)
 	default:
 		add("state = $%d", string(q.State))
@@ -277,9 +277,9 @@ type approvalCursor struct {
 // ErrApprovalNotPending, with the approval, if the approval is no longer
 // pending.
 func (s *Store) DecideApproval(ctx context.Context, namespace, id string, approve bool, reviewer, reason string) (*Approval, error) {
-	state := recordsv1alpha1.ApprovalDenied
+	state := recordsv1beta1.ApprovalDenied
 	if approve {
-		state = recordsv1alpha1.ApprovalApproved
+		state = recordsv1beta1.ApprovalApproved
 	}
 	now := s.now()
 	rows, err := s.pool.Query(ctx, `UPDATE kap_approvals SET state = $3, reviewer = $4, reason = $5, decided_at = $6,
@@ -420,8 +420,8 @@ func (s *Store) PendingApprovals(ctx context.Context) ([]ApprovalCount, error) {
 // settle reports a pending approval whose timeout passed as expired, before
 // ExpireApprovals records it.
 func (s *Store) settle(a *Approval) {
-	if a.State == recordsv1alpha1.ApprovalPending && !s.now().Before(a.ExpiresAt) {
-		a.State = recordsv1alpha1.ApprovalExpired
+	if a.State == recordsv1beta1.ApprovalPending && !s.now().Before(a.ExpiresAt) {
+		a.State = recordsv1beta1.ApprovalExpired
 		at := a.ExpiresAt
 		a.DecidedAt = &at
 	}
@@ -441,7 +441,7 @@ func scanApproval(row pgx.CollectableRow) (Approval, error) {
 		a.Arguments = args
 	}
 	a.Timeout = time.Duration(timeoutMS) * time.Millisecond
-	a.State = recordsv1alpha1.ApprovalState(state)
+	a.State = recordsv1beta1.ApprovalState(state)
 	return a, json.Unmarshal(rules, &a.Rules)
 }
 
