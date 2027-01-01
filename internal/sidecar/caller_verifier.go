@@ -45,14 +45,9 @@ type CallerVerifier struct {
 	attempted time.Time
 }
 
-// NewCallerVerifier creates a verifier that reads the keys of the server at
-// serverURL.
-func NewCallerVerifier(serverURL string, ca []byte) (*CallerVerifier, error) {
-	c, err := newServerClient(serverURL, ca, 10*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	return &CallerVerifier{url: strings.TrimSuffix(serverURL, "/") + JWKSPath, client: c, now: time.Now}, nil
+// NewCallerVerifier creates a verifier that reads the keys of the server.
+func NewCallerVerifier(server *Server) *CallerVerifier {
+	return &CallerVerifier{url: server.url + JWKSPath, client: server.client(10 * time.Second), now: time.Now}
 }
 
 // Verify returns the claims of a token issued for the audience.

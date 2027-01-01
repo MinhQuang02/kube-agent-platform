@@ -35,10 +35,9 @@ const (
 // servers and to the sidecars of other agents, and caches them per recipient
 // and run.
 type TokenClient struct {
-	url       string
-	tokenFile string
-	client    *http.Client
-	now       func() time.Time
+	server *Server
+	client *http.Client
+	now    func() time.Time
 
 	group singleflight.Group
 	mu    sync.Mutex
@@ -69,14 +68,9 @@ type cachedToken struct {
 	expires time.Time
 }
 
-// NewTokenClient creates a client for the server at serverURL.
-func NewTokenClient(serverURL, tokenFile string, ca []byte) (*TokenClient, error) {
-	c, err := newServerClient(serverURL, ca, 10*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	return &TokenClient{url: strings.TrimSuffix(serverURL, "/") + TokensPath, tokenFile: tokenFile, client: c,
-		now: time.Now, cache: map[tokenKey]cachedToken{}}, nil
+// NewTokenClient creates a client of the server.
+func NewTokenClient(server *Server) *TokenClient {
+	return &TokenClient{server: server, client: server.client(10 * time.Second), now: time.Now, cache: map[tokenKey]cachedToken{}}
 }
 
 // Token returns an identity token for a tool server and a run, which is empty
@@ -140,12 +134,12 @@ func (c *TokenClient) fetch(ctx context.Context, request tokenRequest) (cachedTo
 	if err != nil {
 		return cachedToken{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.server.url+TokensPath, bytes.NewReader(body))
 	if err != nil {
 		return cachedToken{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if err := authorize(req, c.tokenFile); err != nil {
+	if err := c.server.authorize(req); err != nil {
 		return cachedToken{}, err
 	}
 	resp, err := c.client.Do(req)

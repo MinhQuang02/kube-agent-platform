@@ -2,7 +2,6 @@ package sidecar
 
 import (
 	"context"
-	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -80,14 +79,13 @@ func TestServerSource(t *testing.T) {
 	fake := &fakeServer{version: "v1", changed: make(chan struct{})}
 	srv := httptest.NewTLSServer(fake)
 	defer srv.Close()
-	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
 	tokenFile := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(tokenFile, []byte("token-1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	applied := make(chan string, 10)
-	src := &ServerSource{URL: srv.URL + "/", TokenFile: tokenFile, CA: ca, Wait: 200 * time.Millisecond}
+	src := &ServerSource{Server: testServer(t, srv, tokenFile), Wait: 200 * time.Millisecond}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -142,18 +140,6 @@ func TestServerSource(t *testing.T) {
 	}
 }
 
-func TestServerSourceRejectsInsecureConfiguration(t *testing.T) {
-	for _, src := range []*ServerSource{
-		{URL: "http://kap-server.kap-system.svc"},
-		{URL: "not a url"},
-		{URL: "https://kap-server.kap-system.svc", CA: []byte("not pem")},
-	} {
-		if err := src.init(); err == nil {
-			t.Errorf("init(%+v) succeeded", src)
-		}
-	}
-}
-
 func TestServerSourceUntrustedServer(t *testing.T) {
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
 	defer srv.Close()
@@ -162,11 +148,11 @@ func TestServerSourceUntrustedServer(t *testing.T) {
 	tokenFile := filepath.Join(t.TempDir(), "token")
 	_ = os.WriteFile(tokenFile, []byte("t"), 0o600)
 
-	src := &ServerSource{URL: srv.URL, TokenFile: tokenFile, Wait: time.Second,
-		CA: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: other.Certificate().Raw})}
-	if err := src.init(); err != nil {
+	server, err := NewServer(srv.URL, tokenFile, caPEM(other))
+	if err != nil {
 		t.Fatal(err)
 	}
+	src := &ServerSource{Server: server, Wait: time.Second, client: server.client(time.Second)}
 	if _, err := src.fetch(context.Background(), ""); err == nil {
 		t.Error("fetch from a server with an untrusted certificate succeeded")
 	}

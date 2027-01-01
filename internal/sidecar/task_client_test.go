@@ -3,7 +3,6 @@ package sidecar
 import (
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -41,11 +40,7 @@ func TestTaskClient(t *testing.T) {
 	if err := os.WriteFile(tokenFile, []byte("sa-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
-	c, err := NewTaskClient(srv.URL+"/", tokenFile, ca, slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := NewTaskClient(testServer(t, srv, tokenFile), slog.New(slog.DiscardHandler))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	got, err := c.Task(ctx)

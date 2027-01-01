@@ -30,25 +30,19 @@ type Violation struct {
 // quarantines the agent. A report is retried until the server accepts it or
 // the context ends.
 type ViolationReporter struct {
-	url       string
-	tokenFile string
-	client    *http.Client
-	log       *slog.Logger
+	server *Server
+	client *http.Client
+	log    *slog.Logger
 	// backoff bounds the delay between attempts.
 	backoff time.Duration
 }
 
-// NewViolationReporter creates a reporter for the server at serverURL.
-func NewViolationReporter(serverURL string, ca []byte, tokenFile string, log *slog.Logger) (*ViolationReporter, error) {
-	client, err := newServerClient(serverURL, ca, 30*time.Second)
-	if err != nil {
-		return nil, err
-	}
+// NewViolationReporter creates a reporter to the server.
+func NewViolationReporter(server *Server, log *slog.Logger) *ViolationReporter {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &ViolationReporter{url: strings.TrimSuffix(serverURL, "/") + ViolationsPath, tokenFile: tokenFile,
-		client: client, log: log, backoff: 30 * time.Second}, nil
+	return &ViolationReporter{server: server, client: server.client(30 * time.Second), log: log, backoff: 30 * time.Second}
 }
 
 // Report sends a violation, retrying with exponential backoff.
@@ -75,12 +69,12 @@ func (r *ViolationReporter) Report(ctx context.Context, v Violation) {
 }
 
 func (r *ViolationReporter) send(ctx context.Context, body []byte) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.server.url+ViolationsPath, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if err := authorize(req, r.tokenFile); err != nil {
+	if err := r.server.authorize(req); err != nil {
 		return err
 	}
 	resp, err := r.client.Do(req)

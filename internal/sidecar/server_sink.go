@@ -28,10 +28,9 @@ const maxBatchBytes = 4 << 20
 // full, the oldest events are dropped and counted. Before that, new events lose
 // their payloads once the payloads would take up most of the buffer.
 type ServerSink struct {
-	url       string
-	tokenFile string
-	client    *http.Client
-	log       *slog.Logger
+	server *Server
+	client *http.Client
+	log    *slog.Logger
 
 	bufferSize    int
 	bufferBytes   int
@@ -51,12 +50,7 @@ type ServerSink struct {
 
 // ServerSinkOptions configures a ServerSink.
 type ServerSinkOptions struct {
-	// URL is the base URL of the server.
-	URL string
-	// TokenFile holds the projected service account token.
-	TokenFile string
-	// CA is the PEM-encoded certificate authority of the server.
-	CA []byte
+	Server *Server
 	// BufferSize bounds the number of buffered events. Defaults to 10000.
 	BufferSize int
 	// BufferBytes bounds the size of the buffered events. Defaults to 32 MiB.
@@ -70,11 +64,7 @@ type ServerSinkOptions struct {
 }
 
 // NewServerSink creates a sink. Events are sent once Run is called.
-func NewServerSink(o ServerSinkOptions) (*ServerSink, error) {
-	client, err := newServerClient(o.URL, o.CA, 30*time.Second)
-	if err != nil {
-		return nil, err
-	}
+func NewServerSink(o ServerSinkOptions) *ServerSink {
 	if o.BufferSize <= 0 {
 		o.BufferSize = 10000
 	}
@@ -92,16 +82,15 @@ func NewServerSink(o ServerSinkOptions) (*ServerSink, error) {
 		o.Logger = slog.Default()
 	}
 	return &ServerSink{
-		url:           strings.TrimSuffix(o.URL, "/") + EventsPath,
-		tokenFile:     o.TokenFile,
-		client:        client,
+		server:        o.Server,
+		client:        o.Server.client(30 * time.Second),
 		log:           o.Logger,
 		bufferSize:    o.BufferSize,
 		bufferBytes:   o.BufferBytes,
 		batchSize:     o.BatchSize,
 		flushInterval: o.FlushInterval,
 		wake:          make(chan struct{}, 1),
-	}, nil
+	}
 }
 
 // Emit implements event.Sink.
@@ -264,12 +253,12 @@ func (s *ServerSink) flush(ctx context.Context) error {
 
 func (s *ServerSink) send(ctx context.Context, batch [][]byte) error {
 	body := slices.Concat([]byte{'['}, bytes.Join(batch, []byte{','}), []byte{']'})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.server.url+EventsPath, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if err := authorize(req, s.tokenFile); err != nil {
+	if err := s.server.authorize(req); err != nil {
 		return err
 	}
 	resp, err := s.client.Do(req)
