@@ -234,7 +234,9 @@ the tree of runs that one request caused, across agents and namespaces.
 
 Agents that manage runs themselves can set the run ID explicitly with the
 `X-Kap-Run-Id` request header or the `kap.run.id` baggage member. Requests of a
-service agent that cannot be attributed to a run form a run of their own.
+service agent that cannot be attributed to a run form a run of their own. An agent that
+declares `spec.concurrency.maxRunsPerPod: 1` serves one run at a time, so that every
+request it makes meanwhile belongs to that run.
 
 The sidecar keeps the state of active runs, enforces per-run limits locally, and
 stops a run by rejecting its further requests. Operators stop a run with a

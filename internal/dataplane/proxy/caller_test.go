@@ -264,8 +264,8 @@ func TestPoliciesSeeTheCaller(t *testing.T) {
 	if d := p.AuthorizeEgress(nil, "pypi.org", 443); !d.Allowed {
 		t.Errorf("without a caller: %+v", d)
 	}
-	p.inbound.begin("delegated", originFrom("r1", 1), nil, true)
-	p.inbound.begin("user", nil, nil, true)
+	begin(&p.inbound, "delegated", originFrom("r1", 1), nil, true)
+	begin(&p.inbound, "user", nil, nil, true)
 	if d := p.AuthorizeEgress(http.Header{HeaderRunID: {"user"}}, "pypi.org", 443); !d.Allowed {
 		t.Errorf("run of a user: %+v", d)
 	}

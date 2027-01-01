@@ -304,7 +304,7 @@ func TestAgentCallLimits(t *testing.T) {
 		t.Errorf("third identical message: %q", e)
 	}
 
-	p.inbound.begin("deep", originFrom("r1", 1), nil, true)
+	begin(&p.inbound, "deep", originFrom("r1", 1), nil, true)
 	if e := call("deep", "a"); e != "" {
 		t.Errorf("call at depth 2: %q", e)
 	}
@@ -314,7 +314,7 @@ func TestAgentCallLimits(t *testing.T) {
 	if o := rec.last(t).Origin; o == nil || o.Depth != 1 || o.Parent.Run != "r1" {
 		t.Errorf("origin of the step = %+v", o)
 	}
-	p.inbound.begin("deeper", originFrom("r1", 2), nil, true)
+	begin(&p.inbound, "deeper", originFrom("r1", 2), nil, true)
 	if e := call("deeper", "a"); !strings.Contains(e, "chain of delegation") || rec.last(t).Decision.Limit != "maxDelegationDepth" {
 		t.Errorf("call at depth 3: %q", e)
 	}
@@ -323,13 +323,13 @@ func TestAgentCallLimits(t *testing.T) {
 	if e := call("invented", "a"); !strings.Contains(e, "chain of delegation") || rec.last(t).Origin != nil {
 		t.Errorf("call of an unknown run: %q", e)
 	}
-	p.inbound.begin("user", nil, nil, true)
+	begin(&p.inbound, "user", nil, nil, true)
 	if e := call("user", "a"); e != "" {
 		t.Errorf("call of a user's run: %q", e)
 	}
 	// Neither can a call after the response.
 	for _, run := range []string{"deep", "deeper", "user"} {
-		p.inbound.done(run, time.Now())
+		p.inbound.done(run, false, time.Now())
 	}
 	if e := call("deeper", "b"); !strings.Contains(e, "chain of delegation") {
 		t.Errorf("call after the end of the run: %q", e)

@@ -227,6 +227,19 @@ describe("agent", () => {
     expect((await screen.findByText("Warm pool")).nextElementSibling).toHaveTextContent(want);
   });
 
+  it.each([
+    [undefined, "-"],
+    [{ maxRunsPerPod: 1 }, "1, further requests wait up to 30s"],
+    [{ maxRunsPerPod: 4, maxWait: "5s" }, "4, further requests wait up to 5s"],
+  ])("shows the runs per pod", async (concurrency, want) => {
+    fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: { ...agent, spec: { ...agent.spec, concurrency } },
+    });
+    renderApp("/agents/team-a/triage");
+    expect((await screen.findByText("Runs per pod")).nextElementSibling).toHaveTextContent(want);
+  });
+
   it("hides actions the user may not take", async () => {
     fakeBackend({
       "POST /api/k8s/apis/authorization.k8s.io/v1/selfsubjectaccessreviews": { status: { allowed: false } },

@@ -86,6 +86,32 @@ spec:
                   type: object
                 maxItems: 64
                 type: array
+              concurrency:
+                description: Concurrency bounds the runs that a pod works on at a
+                  time.
+                properties:
+                  maxRunsPerPod:
+                    description: |-
+                      MaxRunsPerPod is the maximum number of runs that a pod works on at a time.
+                      With 1, every model, tool and agent call of the pod during a run counts
+                      toward the limits of that run, even if the agent does not pass the run on or
+                      names another one.
+                    format: int32
+                    maximum: 1000
+                    minimum: 1
+                    type: integer
+                  maxWait:
+                    description: |-
+                      MaxWait is how long a request waits for the pod to finish a run before it is
+                      rejected with status 503. With 0s, it is rejected at once. Defaults to 30s.
+                    type: string
+                    x-kubernetes-validations:
+                    - message: maxWait must be between 0s and 1h
+                      rule: duration(self) >= duration('0s') && duration(self) <=
+                        duration('1h')
+                required:
+                - maxRunsPerPod
+                type: object
               egress:
                 description: Egress lists the hosts the agent may connect to directly.
                 properties:

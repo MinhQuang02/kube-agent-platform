@@ -186,6 +186,10 @@ whole pod: the work of runs that the agent names counts toward the run of the po
 too, so naming runs does not extend the limits. Stopping the run of the pod stops
 all of them.
 
+With `spec.concurrency.maxRunsPerPod: 1`, the same holds for a service agent while it
+serves a run: the work of every run that the agent names counts toward the run that is
+served as well.
+
 When a run ends, the sidecar emits a `RunEnded` step with the run's usage if
 the run made any governed request, allowed or denied, so that runs whose every
 request was denied are recorded as ended too. Runs that a message of another
@@ -209,6 +213,28 @@ header, the sidecar records it in the `traceParent` field of every step of the
 run, so that the run's spans join the caller's trace; see the
 [tracing reference](tracing.md). The `RunEnded` step reports the time the run
 started in `runUsage.startedAt`.
+
+### Waiting for the pod
+
+With `spec.concurrency`, the inbound listener admits requests while the agent works on
+fewer than `maxRunsPerPod` runs:
+
+| Request | Handling |
+|---|---|
+| Of a run that the agent works on | Relayed |
+| A2A request that reads the agent card, or reads, follows or cancels a task, if the agent declares `spec.a2a` | Relayed |
+| Probe or lifecycle hook of the pod | Relayed |
+| Any other | Relayed if the agent may work on another run; otherwise it waits up to `maxWait`, and is then answered with `503`, `X-Kap-Error: kap_busy`, `Retry-After: 1` and `Connection: close` |
+
+The agent works on a run while a request of it is served, until the response is complete
+or the client disconnects, and while an A2A task of the run is in progress. A task that
+waits for input or authentication frees its place; the message that continues it waits
+like any other. The sidecar learns the state of a task from the responses to clients, so
+a task that no client follows keeps its place until `--run-idle-timeout` passes without
+activity.
+
+Callers are authenticated before their requests wait. The duration of a run starts when it
+is admitted. At most 100 requests wait per pod; further ones are answered at once.
 
 ### Users
 
@@ -238,7 +264,8 @@ pod's probes and lifecycle hooks remain available.
 A user is bound to the run until the run ends. A further request of the same user for
 the run replaces the token if the new one expires later. Steps record the user's
 issuer, subject and, if the IdentityProvider names a claim for it, name in the `user`
-field.
+field. Calls carry a token of the user only while the agent works on the run, not for a
+request that merely reads a task or while the run's task waits for the user.
 
 ### Calls from other agents
 
@@ -313,6 +340,7 @@ The `X-Kap-Error` response header identifies the cause:
 | `kap_identity_unavailable` | No identity token, or token of the user, could be obtained for a call to another agent or a tool server that requires one, or the token of a calling agent or user could not be verified. |
 | `kap_unauthenticated` | An inbound request carried no valid token of a user. |
 | `kap_user_required` | The call must be made on behalf of a user, and there is none, the user's token has expired, or the identity provider does not permit the agent to act for the user. |
+| `kap_busy` | The pod works on as many runs as `spec.concurrency` allows, and did not finish one in time. |
 | `kap_not_approved` | A tool call that requires approval was denied by a reviewer, expired, was canceled, or could not be submitted for approval. Held calls answered with an event stream carry no header. |
 
 ## Egress authorization

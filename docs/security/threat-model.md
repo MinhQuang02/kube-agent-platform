@@ -110,14 +110,17 @@ flowchart LR
 - **Runs that a service agent names.** A service agent serves many requests in one
   pod and may name the run of a request it sends, so a compromised one can spread
   its work over many runs, each with the limits of a run. The limits of a task or
-  scheduled agent cover its whole pod. Set an AgentBudget on service agents, which
-  bounds their spending regardless of runs.
+  scheduled agent cover its whole pod, and so do those of a service agent with
+  `spec.concurrency.maxRunsPerPod: 1` while it serves a request. Set this limit, or an
+  AgentBudget, which bounds the spending regardless of runs and also covers work outside
+  of requests.
 
 - **Users served at the same time.** A compromised agent chooses which run a call
   names, so it can use the identity of any user whose request it is serving at that
   moment, and pass the data of one user to another. The scopes that the identity
-  provider grants the client bound the effect. Run agents that handle sensitive data
-  per user group, or with one request at a time, if this matters.
+  provider grants the client bound the effect. With `spec.concurrency.maxRunsPerPod: 1`,
+  an agent can only act for the user it serves. It may still keep data of earlier requests
+  in memory, so run agents that handle sensitive data per user group if this matters.
 - **Identity providers without TLS.** The API accepts `http` URLs for providers inside
   the cluster. Whoever controls the network path can then replace the provider's keys.
   Use `https` URLs.

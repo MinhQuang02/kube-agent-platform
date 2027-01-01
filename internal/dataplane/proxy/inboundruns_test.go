@@ -1,15 +1,23 @@
 package proxy
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
+	"github.com/MinhQuang02/kube-agent-platform/internal/oidc"
 )
 
 func originFrom(run string, depth int) *event.Origin {
 	parent := event.RunRef{Namespace: "team-a", Agent: "caller", Run: run}
 	return &event.Origin{Parent: parent, Root: parent, Depth: depth}
+}
+
+// begin starts or joins a run, and reports whether the run accepted the request.
+func begin(f *inboundRuns, run string, origin *event.Origin, user *oidc.Token, minted bool) bool {
+	_, err := f.begin(context.Background(), inboundRequest{run: run, minted: minted, origin: origin, user: user})
+	return err == nil
 }
 
 func TestActiveRunAttributesConcurrentCalls(t *testing.T) {
@@ -18,22 +26,22 @@ func TestActiveRunAttributesConcurrentCalls(t *testing.T) {
 	if f.single() != "" {
 		t.Error("no request returned a run")
 	}
-	f.begin("a", nil, nil, true)
-	f.begin("a", nil, nil, true)
+	begin(&f, "a", nil, nil, true)
+	begin(&f, "a", nil, nil, true)
 	if f.single() != "a" {
 		t.Error("single run not returned")
 	}
-	f.begin("b", nil, nil, false)
+	begin(&f, "b", nil, nil, false)
 	if f.single() != "" {
 		t.Error("ambiguous runs returned a run")
 	}
-	if f.done("b", now) {
+	if f.done("b", false, now) {
 		t.Error("a run named by the client ended")
 	}
-	if f.done("a", now) || f.single() != "a" {
+	if f.done("a", false, now) || f.single() != "a" {
 		t.Error("remaining request of run a not attributed")
 	}
-	if !f.done("a", now) || f.single() != "" {
+	if !f.done("a", false, now) || f.single() != "" {
 		t.Error("finished run still active")
 	}
 }
@@ -41,11 +49,11 @@ func TestActiveRunAttributesConcurrentCalls(t *testing.T) {
 func TestRunsFollowTasks(t *testing.T) {
 	var f inboundRuns
 	now := time.Now()
-	f.begin("a", nil, nil, true)
+	begin(&f, "a", nil, nil, true)
 	if ended := f.openTask("a", "t1", true, now); ended != "" {
 		t.Errorf("run %q ended", ended)
 	}
-	if f.done("a", now) || f.single() != "a" {
+	if f.done("a", false, now) || f.single() != "a" {
 		t.Error("the run ended before its task")
 	}
 	// A task that waits for the client keeps its run, but the agent does not
@@ -60,7 +68,7 @@ func TestRunsFollowTasks(t *testing.T) {
 	if _, ok := f.taskRun("t1", originFrom("r1", 1)); ok {
 		t.Error("a call of an agent joined the run of a user")
 	}
-	f.begin("b", originFrom("r1", 1), nil, true)
+	begin(&f, "b", originFrom("r1", 1), nil, true)
 	if ended := f.openTask("b", "t1", true, now); ended != "a" {
 		t.Errorf("ended run = %q, want a", ended)
 	}
@@ -75,7 +83,7 @@ func TestRunsFollowTasks(t *testing.T) {
 	if ended := f.closeTask("t1", now); ended != "" {
 		t.Errorf("run %q ended during a request", ended)
 	}
-	if !f.done("b", now) {
+	if !f.done("b", false, now) {
 		t.Error("run b did not end")
 	}
 	if f.closeTask("t1", now) != "" || f.updateTask("t1", true) != "" || f.openTask("gone", "t2", true, now) != "" || len(f.tasks) != 0 {
@@ -86,13 +94,13 @@ func TestRunsFollowTasks(t *testing.T) {
 func TestOriginsOutliveRuns(t *testing.T) {
 	var f inboundRuns
 	now := time.Now()
-	f.begin("a", originFrom("r1", 2), nil, true)
-	f.begin("b", originFrom("r2", 5), nil, true)
-	f.begin("user", nil, nil, true)
+	begin(&f, "a", originFrom("r1", 2), nil, true)
+	begin(&f, "b", originFrom("r2", 5), nil, true)
+	begin(&f, "user", nil, nil, true)
 	if o := f.deepest(); o == nil || o.Depth != 5 {
 		t.Errorf("deepest() = %+v", o)
 	}
-	f.done("b", now)
+	f.done("b", false, now)
 	if o := f.deepest(); o == nil || o.Depth != 2 {
 		t.Errorf("deepest() after the end of a run = %+v", o)
 	}
@@ -106,13 +114,13 @@ func TestOriginsOutliveRuns(t *testing.T) {
 		t.Error("an unknown run is known")
 	}
 	// A client cannot shed the origin of a run by naming it.
-	f.begin("b", nil, nil, false)
+	begin(&f, "b", nil, nil, false)
 	if o, _ := f.origin("b"); o == nil || o.Depth != 5 {
 		t.Errorf("origin of a continued run = %+v", o)
 	}
-	f.done("b", now)
+	f.done("b", false, now)
 	f.openTask("a", "t1", true, now)
-	f.done("a", now)
+	f.done("a", false, now)
 	f.expire([]string{"a", "unknown"}, now, now.Add(-time.Minute))
 	if len(f.runs) != 1 || len(f.tasks) != 0 || len(f.ended) != 2 {
 		t.Errorf("after the expiry: %d runs, %d tasks, %d ended", len(f.runs), len(f.tasks), len(f.ended))

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -130,9 +132,12 @@ type Run struct {
 	usage          Usage
 	lastActive     time.Time
 	identicalCalls map[[sha256.Size]byte]int64
-	stopReason     string
-	traceParent    string
-	kept           bool
+	// charged are the runs that the last admitted request counted toward, this
+	// run among them.
+	charged     []*Run
+	stopReason  string
+	traceParent string
+	kept        bool
 	// inFlight counts the requests in progress. A run does not expire while
 	// it has any, however long they take.
 	inFlight int
@@ -148,7 +153,10 @@ type Tracker struct {
 	mu     sync.Mutex
 	limits Limits
 	root   string
-	runs   map[string]*Run
+	// serving returns the run that the pod works on, if it works on one run at
+	// a time.
+	serving func() string
+	runs    map[string]*Run
 }
 
 // NewTracker returns a tracker that enforces the given limits.
@@ -174,6 +182,16 @@ func (t *Tracker) SetRoot(id string) {
 	t.root = id
 }
 
+// SetServing makes every other run part of the run that serving returns, as of
+// the root run, for as long as it returns that run. It is for pods that work on
+// one run at a time: whatever run a request names, it is made during that run. A
+// nil function, or one that returns an empty ID, means that runs are independent.
+func (t *Tracker) SetServing(serving func() string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.serving = serving
+}
+
 // RestartRoot makes the duration of the root run count from now. A pod that waits
 // for its task may have made requests before, for example to list its tools.
 func (t *Tracker) RestartRoot() {
@@ -188,15 +206,19 @@ func (t *Tracker) RestartRoot() {
 	r.started = t.now()
 }
 
-// scope returns the runs that the work of a run counts toward: the root run,
-// if there is another, and the run itself. They are locked in this order.
+// scope returns the runs that the work of a run counts toward: the run that it
+// is part of, if there is another, and the run itself.
 func (t *Tracker) scope(r *Run) []*Run {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.root == "" || t.root == r.id {
+	root := t.root
+	if root == "" && t.serving != nil {
+		root = t.serving()
+	}
+	if root == "" || root == r.id {
 		return []*Run{r}
 	}
-	return []*Run{t.runLocked(t.root), r}
+	return []*Run{t.runLocked(root), r}
 }
 
 func (t *Tracker) currentLimits() Limits {
@@ -273,14 +295,7 @@ func (t *Tracker) Snapshot(r *Run) policy.Run {
 func (t *Tracker) admit(r *Run, check func(*Run, Limits) error, count func(*Run)) error {
 	limits := t.currentLimits()
 	runs := t.scope(r)
-	for _, r := range runs {
-		r.mu.Lock()
-	}
-	defer func() {
-		for _, r := range runs {
-			r.mu.Unlock()
-		}
-	}()
+	defer lockRuns(runs)()
 	for _, r := range runs {
 		if err := t.checkCommon(r, limits); err != nil {
 			return err
@@ -294,7 +309,22 @@ func (t *Tracker) admit(r *Run, check func(*Run, Limits) error, count func(*Run)
 		r.usage.Steps++
 		r.lastActive = t.now()
 	}
+	r.charged = runs
 	return nil
+}
+
+// lockRuns locks runs and returns a function that unlocks them. Either of two runs
+// may become the one that the other is part of, so the order is that of their IDs.
+func lockRuns(runs []*Run) (unlock func()) {
+	ordered := slices.SortedFunc(slices.Values(runs), func(a, b *Run) int { return strings.Compare(a.id, b.id) })
+	for _, r := range ordered {
+		r.mu.Lock()
+	}
+	return func() {
+		for _, r := range ordered {
+			r.mu.Unlock()
+		}
+	}
 }
 
 // AdmitModelCall checks the limits of the run and counts a new model call step.
@@ -356,9 +386,16 @@ func (t *Tracker) Touch(id string) {
 	r.mu.Unlock()
 }
 
-// RecordUsage adds the tokens and cost of a completed model call to the run.
+// RecordUsage adds the tokens and cost of a completed model call to the run, and to
+// the run that it was part of when the call was admitted.
 func (t *Tracker) RecordUsage(r *Run, tokens int64, cost money.Micros) {
-	for _, r := range t.scope(r) {
+	r.mu.Lock()
+	runs := r.charged
+	r.mu.Unlock()
+	if runs == nil {
+		runs = t.scope(r)
+	}
+	for _, r := range runs {
 		r.mu.Lock()
 		r.usage.Tokens += tokens
 		r.usage.Cost += cost

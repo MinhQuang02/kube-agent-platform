@@ -270,6 +270,10 @@ type AgentRevisionSpec struct {
 	// Limits are the limits of a run.
 	// +optional
 	Limits *RunLimits `json:"limits,omitempty"`
+
+	// Concurrency bounds the runs that a pod works on at a time.
+	// +optional
+	Concurrency *ConcurrencySpec `json:"concurrency,omitempty"`
 }
 
 // RevisionPhase is the role of a revision.

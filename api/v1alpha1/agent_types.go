@@ -1,6 +1,8 @@
 package v1alpha1
 
 import (
+	"time"
+
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -89,6 +91,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="!has(self.replicas) || self.mode == 'Service'",message="replicas is only supported for Service agents"
 // +kubebuilder:validation:XValidation:rule="!has(self.a2a) || self.mode == 'Service'",message="a2a is only supported for Service agents"
 // +kubebuilder:validation:XValidation:rule="!has(self.users) || self.mode == 'Service'",message="users is only supported for Service agents"
+// +kubebuilder:validation:XValidation:rule="!has(self.concurrency) || self.mode == 'Service'",message="concurrency is only supported for Service agents"
 // +kubebuilder:validation:XValidation:rule="!has(self.rollout) || (has(self.workload.template) && self.mode in ['Service', 'Task'])",message="rollout is only supported for managed Service and Task agents"
 // +kubebuilder:validation:XValidation:rule="!has(self.runtime) || !has(self.runtime.warmPool) || (has(self.workload.template) && self.mode == 'Task')",message="runtime.warmPool is only supported for managed Task agents"
 type AgentSpec struct {
@@ -175,6 +178,11 @@ type AgentSpec struct {
 	// Limits bounds the resources a single run may consume.
 	// +optional
 	Limits *RunLimits `json:"limits,omitempty"`
+
+	// Concurrency bounds the runs that a pod of a Service agent works on at a
+	// time. Without it, a pod works on every request at once.
+	// +optional
+	Concurrency *ConcurrencySpec `json:"concurrency,omitempty"`
 
 	// Observability configures what the flight recorder captures for this agent.
 	// +optional
@@ -541,6 +549,35 @@ type RunLimits struct {
 	// message to an agent.
 	// +optional
 	LoopDetection *LoopDetection `json:"loopDetection,omitempty"`
+}
+
+// ConcurrencySpec bounds the runs that a pod works on at a time.
+type ConcurrencySpec struct {
+	// MaxRunsPerPod is the maximum number of runs that a pod works on at a time.
+	// With 1, every model, tool and agent call of the pod during a run counts
+	// toward the limits of that run, even if the agent does not pass the run on or
+	// names another one.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=1000
+	MaxRunsPerPod int32 `json:"maxRunsPerPod"`
+
+	// MaxWait is how long a request waits for the pod to finish a run before it is
+	// rejected with status 503. With 0s, it is rejected at once. Defaults to 30s.
+	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('0s') && duration(self) <= duration('1h')",message="maxWait must be between 0s and 1h"
+	// +optional
+	MaxWait *metav1.Duration `json:"maxWait,omitempty"`
+}
+
+// DefaultMaxWait is how long requests wait for a pod that works on as many runs as
+// it may, unless spec.concurrency.maxWait declares another duration.
+const DefaultMaxWait = 30 * time.Second
+
+// MaxWaitOrDefault returns how long requests wait for the pod.
+func (c *ConcurrencySpec) MaxWaitOrDefault() time.Duration {
+	if c.MaxWait == nil {
+		return DefaultMaxWait
+	}
+	return c.MaxWait.Duration
 }
 
 // DefaultMaxDelegationDepth is the maximum depth of delegation between agents

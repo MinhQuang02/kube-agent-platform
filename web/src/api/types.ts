@@ -74,6 +74,7 @@ export interface Agent {
       maxDelegationDepth?: number;
       loopDetection?: { maxIdenticalToolCalls: number };
     };
+    concurrency?: { maxRunsPerPod: number; maxWait?: string };
     observability?: { payloadCapture?: string };
     suspend?: boolean;
     quarantine?: { reason?: string };
@@ -153,6 +154,7 @@ export interface AgentRevision {
     agents?: unknown[];
     egress?: unknown;
     limits?: unknown;
+    concurrency?: unknown;
   };
   status?: {
     phase?: "Candidate" | "Stable" | "Superseded" | "Rejected";

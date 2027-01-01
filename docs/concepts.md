@@ -265,7 +265,8 @@ governance:
 - limits (`spec.limits`) apply per run: steps, tool calls, tokens, cost,
   wall-clock duration, repeated identical calls and the depth of
   [delegation](#delegation-between-agents) to other agents. In a task or
-  scheduled pod they cover the whole pod, even if the agent names runs itself;
+  scheduled pod they cover the whole pod, even if the agent names runs itself, and
+  Service agents can [serve one run at a time](#runs-per-pod) to the same effect;
 - a run can be stopped individually without affecting other runs of the agent
   (see [Stopping a run](#stopping-a-run));
 - every model call, tool call, agent call, egress connection and policy decision
@@ -280,6 +281,41 @@ Kubernetes API, so they can be listed like other resources:
 kubectl get runs.records.kap.dev -n team-a -l kap.dev/agent=triage
 kubectl get steps.records.kap.dev -n team-a --field-selector step.decision.allowed=false
 ```
+
+### Runs per pod
+
+A pod of a Service agent works on every request at once unless the agent declares how
+many runs it takes on at a time:
+
+```yaml
+spec:
+  replicas: 3
+  concurrency:
+    maxRunsPerPod: 1
+    maxWait: 10s     # optional; defaults to 30s
+```
+
+A request that would start another run waits until the pod has finished one, in the
+order of arrival. After `maxWait`, or at once if 100 requests wait already, it is
+answered with status `503` and `Retry-After`, and the connection is closed so that the
+next attempt reaches another pod. Requests of a run that is in progress do not wait, nor
+do [A2A](#delegation-between-agents) requests that read the agent card, or read or cancel
+a task.
+
+With `maxRunsPerPod: 1`, everything that the agent does during a request belongs to its
+run:
+
+- calls count toward the limits of the run even if the agent does not pass the run on, or
+  names another one. Most frameworks that cannot attach headers to model calls need this
+  for accurate limits when requests overlap;
+- the agent can only act for the [user](#acting-for-users) whose request it serves;
+- stopping the run stops all that the pod does for it.
+
+The price is capacity: every pod serves one request at a time, including event streams
+and calls that wait for an [approval](#approvals), so size `replicas` for the requests
+that overlap. An agent whose calls lead back to itself waits for its own pod until
+`maxWait` passes. Work that an agent continues after its response counts toward the next
+run, and connections of other protocols than HTTP/1.x are not limited.
 
 ### Delegation between agents
 

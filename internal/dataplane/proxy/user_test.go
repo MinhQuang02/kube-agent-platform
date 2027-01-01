@@ -561,14 +561,14 @@ func TestUserTokenIsRenewed(t *testing.T) {
 	token := func(subject string, lifetime time.Duration) *oidc.Token {
 		return &oidc.Token{User: oidc.User{Issuer: testIssuer, Subject: subject}, Raw: lifetime.String(), Expires: now.Add(lifetime)}
 	}
-	f.begin("a", nil, token("alice", time.Hour), false)
-	f.begin("a", nil, token("alice", 2*time.Hour), false)
-	f.begin("a", nil, token("alice", time.Minute), false)
+	begin(&f, "a", nil, token("alice", time.Hour), false)
+	begin(&f, "a", nil, token("alice", 2*time.Hour), false)
+	begin(&f, "a", nil, token("alice", time.Minute), false)
 	if got := f.userToken("a"); got.Raw != "2h0m0s" {
 		t.Errorf("token = %s, want the one that expires last", got.Raw)
 	}
 	for range 3 {
-		f.done("a", now)
+		f.done("a", false, now)
 	}
 	if f.userToken("a") != nil {
 		t.Error("the token outlives the run")

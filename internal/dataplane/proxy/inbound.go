@@ -21,6 +21,7 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/run"
 	"github.com/MinhQuang02/kube-agent-platform/internal/identity"
+	"github.com/MinhQuang02/kube-agent-platform/internal/oidc"
 )
 
 // Probe is an HTTP probe of a container of the pod.
@@ -57,6 +58,10 @@ var inboundHeaders = []string{HeaderRunID, HeaderCaller, HeaderUser, "Baggage"}
 // always starts a run of its own, linked to the run that made the call, and the
 // agent learns the caller from the X-Kap-Caller header. If the agent answers
 // with an A2A task, the run continues until the task is finished.
+//
+// If the agent limits the runs that a pod works on, a request that would start
+// another one waits, and is rejected with status 503 after the configured time.
+// A2A requests that read the agent card or a task, or cancel one, do not wait.
 //
 // If the agent's users are authenticated, the run belongs to the user whose
 // token the request carries, and the agent learns the user's subject from the
@@ -141,16 +146,15 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 			return
 		}
 
-		id, minted := p.inboundRun(r, x, origin)
+		id, req, rejected := p.beginInbound(r, x, origin, user)
+		if rejected != nil {
+			rejected.write(w)
+			return
+		}
 		dropHeaders(r.Header, runHeaders)
 		dropBaggage(r.Header, BaggageRunID)
 		r.Header.Set(HeaderRunID, id)
 		r.Header.Add("Baggage", BaggageRunID+"="+id)
-		if !p.inbound.begin(id, origin, user, minted) {
-			p.log.Warn("rejected a request that names a run of another user", "run", id)
-			writeA2A(w, nil, http.StatusForbidden, codeDenied, "the request names a run that belongs to another user")
-			return
-		}
 		_, done := p.tracker.Begin(id)
 		defer done()
 		if tp := r.Header.Get("Traceparent"); tp != "" {
@@ -170,7 +174,7 @@ func (p *Proxy) Inbound(target *url.URL) http.Handler {
 			if x != nil && x.observer != nil {
 				p.observeTask(id, x.req, x.observer.Outcome())
 			}
-			if p.inbound.done(id, p.now()) {
+			if p.inbound.done(id, req.reads, p.now()) {
 				p.EndRun(id)
 			}
 		}()
@@ -184,11 +188,19 @@ type rejection struct {
 	code, message string
 	// challenge is the WWW-Authenticate header of the answer, if any.
 	challenge string
+	// elsewhere reports that another pod may accept the request.
+	elsewhere bool
 }
 
 func (r *rejection) write(w http.ResponseWriter) {
 	if r.challenge != "" {
 		w.Header().Set("WWW-Authenticate", r.challenge)
+	}
+	if r.elsewhere {
+		// Services balance connections, so the next request reaches another pod
+		// only with a new one.
+		w.Header().Set("Retry-After", "1")
+		w.Header().Set("Connection", "close")
 	}
 	writeA2A(w, nil, r.status, r.code, r.message)
 }
@@ -267,23 +279,34 @@ func (p *Proxy) inboundA2A(r *http.Request, s *config.Snapshot) (*inboundExchang
 	return nil, nil
 }
 
-// inboundRun returns the run of an inbound request, and whether the sidecar
-// names it.
-func (p *Proxy) inboundRun(r *http.Request, x *inboundExchange, origin *event.Origin) (id string, minted bool) {
+// beginInbound adds an inbound request to the runs in progress, as soon as the pod
+// may work on its run, and returns the ID of the run.
+func (p *Proxy) beginInbound(r *http.Request, x *inboundExchange, origin *event.Origin, user *oidc.Token) (string, inboundRequest, *rejection) {
+	req := inboundRequest{origin: origin, user: user}
 	if origin == nil {
-		if id = r.Header.Get(HeaderRunID); id != "" {
-			return id, false
-		}
-		if id = baggageValue(r.Header.Values("Baggage"), BaggageRunID); id != "" {
-			return id, false
+		if req.run = r.Header.Get(HeaderRunID); req.run == "" {
+			req.run = baggageValue(r.Header.Values("Baggage"), BaggageRunID)
 		}
 	}
-	if x != nil && x.req.TaskID != "" {
-		if id, ok := p.inbound.taskRun(x.req.TaskID, origin); ok {
-			return id, true
-		}
+	if req.run == "" {
+		req.run, req.minted = "run-"+randomID(), true
 	}
-	return "run-" + randomID(), true
+	if x != nil {
+		req.task = x.req.TaskID
+		req.reads = x.req.Kind != a2a.KindSend
+	}
+	id, err := p.inbound.begin(r.Context(), req)
+	switch {
+	case err == nil:
+		return id, req, nil
+	case errors.Is(err, errOtherUser):
+		p.log.Warn("rejected a request that names a run of another user", "run", req.run)
+		return "", req, &rejection{status: http.StatusForbidden, code: codeDenied, message: err.Error()}
+	default:
+		// The pod works on as many runs as it may, or the client stopped waiting.
+		p.log.Debug("rejected a request that would start another run", "error", err)
+		return "", req, &rejection{status: http.StatusServiceUnavailable, code: codeBusy, message: errBusy.Error(), elsewhere: true}
+	}
 }
 
 // observeTask keeps the run of an A2A task in progress until the task is

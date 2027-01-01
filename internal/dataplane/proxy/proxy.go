@@ -183,6 +183,7 @@ func New(o Options) *Proxy {
 	for _, probe := range o.Probes {
 		p.probes[probe] = true
 	}
+	p.tracker.SetServing(p.inbound.serving)
 	inbound := http.DefaultTransport.(*http.Transport).Clone()
 	inbound.Proxy = nil
 	p.inboundTransport = inbound
@@ -197,6 +198,11 @@ func (p *Proxy) Update(s *config.Snapshot) {
 		root = p.id.PodUID
 	}
 	p.tracker.SetRoot(root)
+	if c := s.Concurrency; c != nil {
+		p.inbound.setLimit(int(c.MaxRunsPerPod), c.MaxWaitOrDefault())
+	} else {
+		p.inbound.setLimit(0, 0)
+	}
 	for id, reason := range s.StoppedRuns {
 		p.tracker.Stop(id, reason)
 	}

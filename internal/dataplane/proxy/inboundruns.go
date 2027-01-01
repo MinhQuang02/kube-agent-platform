@@ -1,6 +1,9 @@
 package proxy
 
 import (
+	"context"
+	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -8,21 +11,66 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/oidc"
 )
 
-// maxEndedRuns bounds the runs whose origin and user are remembered after their
-// end.
-const maxEndedRuns = 10000
+const (
+	// maxEndedRuns bounds the runs whose origin and user are remembered after
+	// their end.
+	maxEndedRuns = 10000
+	// maxWaitingRequests bounds the requests that wait for the pod.
+	maxWaitingRequests = 100
+)
+
+var (
+	// errOtherUser reports that a request names a run of another user.
+	errOtherUser = errors.New("the request names a run that belongs to another user")
+	// errBusy reports that the pod works on as many runs as it may.
+	errBusy = errors.New("the agent works on as many requests as it accepts at a time")
+)
 
 // inboundRuns tracks the runs that inbound requests started and that are in
 // progress. A run is in progress while requests of it are served and while the
 // agent has an unfinished A2A task that a request of the run created.
+//
+// The runs that the agent works on may be limited. Requests that would start
+// another one wait, in the order of their arrival.
 type inboundRuns struct {
 	mu   sync.Mutex
 	runs map[string]*inboundRun
+	// limit is the number of runs that the agent may work on at a time, or 0 if
+	// it is not limited.
+	limit int
+	// maxWait is how long requests wait for the agent.
+	maxWait time.Duration
+	waiting []*waitingRequest
 	// tasks maps the IDs of unfinished tasks to their runs.
 	tasks map[string]string
 	// ended holds the origins and users of runs that ended, because an agent may
 	// still make requests for them, and clients may name them again.
 	ended map[string]endedRun
+}
+
+// inboundRequest is a request that starts a run or is part of one.
+type inboundRequest struct {
+	// run is the run that the request names, or the name of a new one if minted
+	// is set.
+	run    string
+	minted bool
+	// task is the A2A task that the request refers to. The request is part of
+	// the run of the task if it names none.
+	task   string
+	origin *event.Origin
+	user   *oidc.Token
+	// reads reports that the request only reads what the agent did or can do, and
+	// does not make it work on the run.
+	reads bool
+}
+
+// waitingRequest is a request that waits for the agent.
+type waitingRequest struct {
+	inboundRequest
+	// settled is closed when run and err are set.
+	settled chan struct{}
+	run     string
+	err     error
 }
 
 type inboundRun struct {
@@ -31,8 +79,10 @@ type inboundRun struct {
 	user *oidc.Token
 	// minted reports whether the sidecar named the run, and hence knows when
 	// it ends.
-	minted   bool
-	requests int
+	minted bool
+	// requests counts the requests of the run that are served, and reads those
+	// that only read.
+	requests, reads int
 	// tasks holds the unfinished tasks of the run. They are false while they
 	// wait for the client.
 	tasks map[string]bool
@@ -64,56 +114,151 @@ func (r *inboundRun) active() bool {
 	return false
 }
 
-// begin adds a request of a run, and reports whether the run may continue with
-// it. The origin of a run that is in progress, or ended recently, is kept. Such a
-// run does not accept requests of another user, or without one if it has one:
-// the agent would answer them with the identity of the run's user.
-func (f *inboundRuns) begin(id string, origin *event.Origin, user *oidc.Token, minted bool) bool {
+// setLimit changes the number of runs that the agent may work on at a time, which
+// is not limited if it is 0, and how long requests wait for it. Requests that wait
+// already keep their deadline.
+func (f *inboundRuns) setLimit(limit int, maxWait time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	r, ok := f.runs[id]
-	if ok {
-		if !identityOf(r.user).Is(identityOf(user)) {
+	f.limit, f.maxWait = limit, maxWait
+	f.admitWaiting()
+}
+
+// begin adds a request to its run, which it starts if it is not in progress, and
+// returns the ID of the run. If the agent works on as many runs as it may, and the
+// run is not one of them, the request waits. It returns errOtherUser, errBusy, or
+// the error of the context if the client does not wait any longer.
+func (f *inboundRuns) begin(ctx context.Context, req inboundRequest) (string, error) {
+	f.mu.Lock()
+	if f.admits(&req) {
+		defer f.mu.Unlock()
+		return f.join(&req)
+	}
+	maxWait := f.maxWait
+	if maxWait <= 0 || len(f.waiting) >= maxWaitingRequests {
+		f.mu.Unlock()
+		return "", errBusy
+	}
+	w := &waitingRequest{inboundRequest: req, settled: make(chan struct{})}
+	f.waiting = append(f.waiting, w)
+	f.mu.Unlock()
+
+	timeout := time.NewTimer(maxWait)
+	defer timeout.Stop()
+	var err error
+	select {
+	case <-w.settled:
+		return w.run, w.err
+	case <-timeout.C:
+		err = errBusy
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i := slices.Index(f.waiting, w); i >= 0 {
+		f.waiting = slices.Delete(f.waiting, i, i+1)
+		return "", err
+	}
+	// The request was admitted in the meantime.
+	return w.run, w.err
+}
+
+// admits reports whether a request need not wait: the agent works on its run
+// already or may work on another one. Requests that only read never wait, so that
+// clients can follow and cancel the work that the others wait for.
+func (f *inboundRuns) admits(req *inboundRequest) bool {
+	if f.limit == 0 || req.reads {
+		return true
+	}
+	id, _ := f.resolve(req)
+	if r, ok := f.runs[id]; ok && r.active() {
+		return true
+	}
+	return len(f.working()) < f.limit
+}
+
+// admitWaiting admits the requests that need not wait any longer.
+func (f *inboundRuns) admitWaiting() {
+	f.waiting = slices.DeleteFunc(f.waiting, func(w *waitingRequest) bool {
+		if !f.admits(&w.inboundRequest) {
 			return false
 		}
-		if user != nil && user.Expires.After(r.user.Expires) {
-			r.user = user
+		w.run, w.err = f.join(&w.inboundRequest)
+		close(w.settled)
+		return true
+	})
+}
+
+// resolve returns the run of a request, and whether the sidecar names it.
+func (f *inboundRuns) resolve(req *inboundRequest) (id string, minted bool) {
+	if req.minted && req.task != "" {
+		if id, ok := f.taskRun(req.task, req.origin); ok {
+			return id, true
+		}
+	}
+	return req.run, req.minted
+}
+
+// join adds a request to its run. The origin of a run that is in progress, or ended
+// recently, is kept. Such a run does not accept requests of another user, or
+// without one if it has one: the agent would answer them with the identity of the
+// run's user.
+func (f *inboundRuns) join(req *inboundRequest) (string, error) {
+	id, minted := f.resolve(req)
+	r, ok := f.runs[id]
+	if ok {
+		if !identityOf(r.user).Is(identityOf(req.user)) {
+			return "", errOtherUser
+		}
+		if req.user != nil && req.user.Expires.After(r.user.Expires) {
+			r.user = req.user
 		}
 	} else {
+		origin := req.origin
 		if e, ok := f.ended[id]; ok {
-			if !e.user.Is(identityOf(user)) {
-				return false
+			if !e.user.Is(identityOf(req.user)) {
+				return "", errOtherUser
 			}
 			origin = e.origin
 			delete(f.ended, id)
 		}
-		r = &inboundRun{origin: origin, user: user, minted: minted}
+		r = &inboundRun{origin: origin, user: req.user, minted: minted}
 		if f.runs == nil {
 			f.runs = map[string]*inboundRun{}
 		}
 		f.runs[id] = r
 	}
-	r.requests++
-	return true
+	if req.reads {
+		r.reads++
+	} else {
+		r.requests++
+	}
+	return id, nil
 }
 
 // done removes a request of a run, and reports whether the run ended with it.
 // Runs that clients named do not end: further requests may name them.
-func (f *inboundRuns) done(id string, now time.Time) bool {
+func (f *inboundRuns) done(id string, reads bool, now time.Time) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer f.admitWaiting()
 	r, ok := f.runs[id]
 	if !ok {
 		return false
 	}
-	r.requests--
+	if reads {
+		r.reads--
+	} else {
+		r.requests--
+	}
 	return f.release(id, r, now)
 }
 
 // release forgets a run that is no longer in progress, and reports whether it
 // ended.
 func (f *inboundRuns) release(id string, r *inboundRun, now time.Time) bool {
-	if r.requests > 0 || len(r.tasks) > 0 {
+	if r.requests > 0 || r.reads > 0 || len(r.tasks) > 0 {
 		return false
 	}
 	delete(f.runs, id)
@@ -136,17 +281,18 @@ func (f *inboundRuns) release(id string, r *inboundRun, now time.Time) bool {
 // call, started it: a run has the limits and the origin of its first request,
 // which must not apply to requests with another origin.
 func (f *inboundRuns) taskRun(task string, origin *event.Origin) (string, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	id, ok := f.tasks[task]
 	if !ok {
 		return "", false
 	}
-	have := f.runs[id].origin
-	if have == nil || origin == nil {
-		return id, have == origin
+	return id, sameOrigin(f.runs[id].origin, origin)
+}
+
+func sameOrigin(a, b *event.Origin) bool {
+	if a == nil || b == nil {
+		return a == b
 	}
-	return id, *have == *origin
+	return *a == *b
 }
 
 // openTask records that a request of a run created or continued a task that is
@@ -155,6 +301,7 @@ func (f *inboundRuns) taskRun(task string, origin *event.Origin) (string, bool) 
 func (f *inboundRuns) openTask(run, task string, working bool, now time.Time) (ended string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer f.admitWaiting()
 	r, ok := f.runs[run]
 	if !ok {
 		return ""
@@ -178,6 +325,7 @@ func (f *inboundRuns) openTask(run, task string, working bool, now time.Time) (e
 func (f *inboundRuns) updateTask(task string, working bool) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer f.admitWaiting()
 	run, ok := f.tasks[task]
 	if ok {
 		f.runs[run].tasks[task] = working
@@ -190,6 +338,7 @@ func (f *inboundRuns) updateTask(task string, working bool) string {
 func (f *inboundRuns) closeTask(task string, now time.Time) (ended string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer f.admitWaiting()
 	return f.dropTask(task, now)
 }
 
@@ -212,6 +361,7 @@ func (f *inboundRuns) dropTask(task string, now time.Time) string {
 func (f *inboundRuns) expire(runs []string, now, cutoff time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer f.admitWaiting()
 	for _, id := range runs {
 		r, ok := f.runs[id]
 		if !ok {
@@ -230,22 +380,61 @@ func (f *inboundRuns) expire(runs []string, now, cutoff time.Time) {
 	}
 }
 
-// single returns the run on whose behalf the agent works if it is the only one,
-// and an empty string otherwise.
+// working returns the runs that the agent works on.
+func (f *inboundRuns) working() []string {
+	var ids []string
+	for id, r := range f.runs {
+		if r.active() {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// single returns the run on whose behalf the agent makes a request that names
+// none, or an empty string if it may be one of several. That is the run that the
+// agent works on, unless the agent also serves a request that reads on behalf of
+// another user or agent.
 func (f *inboundRuns) single() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	found := ""
+	working := f.working()
+	if len(working) > 1 {
+		return ""
+	}
+	var found string
+	if len(working) == 1 {
+		found = working[0]
+	}
 	for id, r := range f.runs {
-		if !r.active() {
-			continue
-		}
-		if found != "" {
+		switch {
+		case r.reads == 0 || id == found:
+		case found == "":
+			found = id
+		case len(working) == 0, !f.runs[found].sameClient(r):
 			return ""
 		}
-		found = id
 	}
 	return found
+}
+
+// serving returns the run that the agent works on if it may only work on one, and
+// an empty string otherwise.
+func (f *inboundRuns) serving() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.limit != 1 {
+		return ""
+	}
+	if working := f.working(); len(working) == 1 {
+		return working[0]
+	}
+	return ""
+}
+
+// sameClient reports whether two runs have the same origin and user.
+func (r *inboundRun) sameClient(o *inboundRun) bool {
+	return sameOrigin(r.origin, o.origin) && identityOf(r.user).Is(identityOf(o.user))
 }
 
 // origin returns the origin of a run, which is nil if no agent call started it,
@@ -270,11 +459,12 @@ func (f *inboundRuns) user(id string) *oidc.User {
 	return f.ended[id].user
 }
 
-// userToken returns the token of the user of a run that is in progress, or nil.
+// userToken returns the token of the user of a run that the agent works on, or nil.
+// The agent does not act for users who only read or whose tasks wait for them.
 func (f *inboundRuns) userToken(id string) *oidc.Token {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if r, ok := f.runs[id]; ok {
+	if r, ok := f.runs[id]; ok && r.active() {
 		return r.user
 	}
 	return nil
@@ -287,7 +477,7 @@ func (f *inboundRuns) deepest() *event.Origin {
 	defer f.mu.Unlock()
 	var deepest *event.Origin
 	for _, r := range f.runs {
-		if r.origin != nil && r.active() && (deepest == nil || r.origin.Depth > deepest.Depth) {
+		if r.origin != nil && (r.active() || r.reads > 0) && (deepest == nil || r.origin.Depth > deepest.Depth) {
 			deepest = r.origin
 		}
 	}
