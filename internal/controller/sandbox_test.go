@@ -63,6 +63,15 @@ func poolOf(t *testing.T, agent *kapv1alpha1.Agent, not string) *sandboxextv1bet
 // returns the pod of the sandbox.
 func bindClaim(t *testing.T, ns, name, sandbox string, labels map[string]string) *corev1.Pod {
 	t.Helper()
+	pod := createSandboxPod(t, ns, sandbox, labels)
+	// The sandbox was ready before the task was created.
+	setClaim(t, ns, name, sandbox, metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "DependenciesReady",
+		LastTransitionTime: metav1.NewTime(time.Now().Add(-time.Hour))})
+	return pod
+}
+
+func createSandboxPod(t *testing.T, ns, sandbox string, labels map[string]string) *corev1.Pod {
+	t.Helper()
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: sandbox, Namespace: ns, Labels: labels, OwnerReferences: []metav1.OwnerReference{{
 			APIVersion: "agents.x-k8s.io/v1beta1", Kind: "Sandbox", Name: sandbox, UID: types.UID(sandbox), Controller: ptr.To(true),
@@ -72,25 +81,25 @@ func bindClaim(t *testing.T, ns, name, sandbox string, labels map[string]string)
 	if err := k8sClient.Create(context.Background(), pod); err != nil {
 		t.Fatal(err)
 	}
-	// The sandbox was ready before the task was created.
-	setClaim(t, ns, name, sandbox, metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "DependenciesReady",
-		LastTransitionTime: metav1.NewTime(time.Now().Add(-time.Hour))})
 	return pod
 }
 
 func setClaim(t *testing.T, ns, name, sandbox string, conds ...metav1.Condition) {
 	t.Helper()
-	eventually(t, "claim status update", func() error {
-		claim := &sandboxextv1beta1.SandboxClaim{}
-		if err := get(t, ns, name, claim); err != nil {
-			return err
-		}
-		claim.Status.SandboxStatus.Name = sandbox
-		for _, c := range conds {
-			meta.SetStatusCondition(&claim.Status.Conditions, c)
-		}
-		return k8sClient.Status().Update(context.Background(), claim)
-	})
+	eventually(t, "claim status update", func() error { return updateClaim(t, ns, name, sandbox, conds...) })
+}
+
+func updateClaim(t *testing.T, ns, name, sandbox string, conds ...metav1.Condition) error {
+	t.Helper()
+	claim := &sandboxextv1beta1.SandboxClaim{}
+	if err := get(t, ns, name, claim); err != nil {
+		return err
+	}
+	claim.Status.SandboxStatus.Name = sandbox
+	for _, c := range conds {
+		meta.SetStatusCondition(&claim.Status.Conditions, c)
+	}
+	return k8sClient.Status().Update(context.Background(), claim)
 }
 
 func TestWarmPoolFollowsTheAgent(t *testing.T) {
@@ -250,8 +259,13 @@ func TestSandboxedTaskRunsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForAbsent(t, ns, pod.Name, &corev1.Pod{})
-	bindClaim(t, ns, "lost-pod", "worker-lost1", labels)
-	setClaim(t, ns, "lost-pod", pod.Name, metav1.Condition{Type: "Ready", Status: metav1.ConditionFalse, Reason: "DependenciesNotReady"})
+	// The sandbox replaces its pod. The controller deletes the claim as soon as it
+	// notices that the first pod is gone, which may be before the replacement.
+	createSandboxPod(t, ns, pod.Name, labels)
+	eventually(t, "claim status update", func() error {
+		return client.IgnoreNotFound(updateClaim(t, ns, "lost-pod", pod.Name,
+			metav1.Condition{Type: "Ready", Status: metav1.ConditionFalse, Reason: "DependenciesNotReady"}))
+	})
 	done := waitForTaskPhase(t, lost, kapv1alpha1.AgentTaskFailed, kapv1alpha1.ReasonSandboxFailed)
 	if done.Status.RunID != string(pod.UID) || done.Status.Message != "the pod of the task was deleted" {
 		t.Errorf("status = %+v", done.Status)
