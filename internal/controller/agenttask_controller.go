@@ -17,7 +17,6 @@ import (
 	sandboxextv1beta1 "sigs.k8s.io/agent-sandbox/extensions/api/v1beta1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -175,7 +174,7 @@ func (r *AgentTaskReconciler) start(ctx context.Context, task *kapv1beta1.AgentT
 	}
 	if pool != "" {
 		claim := desiredSandboxClaim(agent, task, pool, r.now())
-		if err := controllerutil.SetControllerReference(task, claim, r.Scheme()); err != nil {
+		if err := setOwner(task, claim, r.Scheme()); err != nil {
 			return 0, err
 		}
 		if err := r.Create(ctx, claim, client.FieldOwner(FieldOwner)); err != nil {
@@ -192,7 +191,7 @@ func (r *AgentTaskReconciler) start(ctx context.Context, task *kapv1beta1.AgentT
 	}
 
 	job := desiredTaskJob(agent, task)
-	if err := controllerutil.SetControllerReference(task, job, r.Scheme()); err != nil {
+	if err := setOwner(task, job, r.Scheme()); err != nil {
 		return 0, err
 	}
 	if err := apply(ctx, r.Client, job); err != nil {
