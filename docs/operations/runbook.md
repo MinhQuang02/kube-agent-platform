@@ -88,6 +88,21 @@ No server instance is scraped successfully. See the failure modes above.
 3. Server pods stay in `ContainerCreating` until the controller issues the
    `kap-tls` Secret; check the controller.
 
+### KapServerRequestsFailing
+
+The server answers requests of a route with errors. The **Failed requests** panel
+of the platform dashboard shows the status codes.
+
+1. `kubectl -n kap-system logs deploy/kap-server` names the cause of each error.
+2. Errors of `/v1/sidecar/events`, `/v1/sidecar/leases` and `/v1/sidecar/approvals`
+   mostly come from the database. Check that it is reachable and not out of
+   connections, CPU or disk space.
+3. `503` responses of `/v1/sidecar/events` without errors in the log mean that the
+   server receives more steps than the database records. Sidecars buffer them;
+   `KapStepsLost` fires if steps are lost.
+4. Errors of all routes of the sidecars mean that the server cannot review tokens:
+   check that it reaches the Kubernetes API.
+
 ### KapStepsLost
 
 Steps of an agent are missing from its runs and its audit chain. The agent was still

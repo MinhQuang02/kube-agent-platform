@@ -154,6 +154,18 @@ spec:
             description: >-
               The agent keeps running its stable revision, although its spec describes the rejected one. The message
               in the agent's status.rollout names the reason. Correct the spec, or retry the revision.
+        - alert: KapServerRequestsFailing
+          expr: |
+            sum by (route) (rate(kap_server_requests_total{code=~"5.."}[5m]))
+              / sum by (route) (rate(kap_server_requests_total[5m])) > 0.05
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The server fails to serve {{ $labels.route }}"
+            description: >-
+              {{ $value | humanizePercentage }} of the requests fail. Sidecars send failed requests again. Until they
+              succeed, steps are not recorded, and budgets and approvals that need the server deny requests.
         - alert: KapServerDown
           expr: absent(up{job="kap-server-metrics"} == 1)
           for: 5m
