@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,23 +15,36 @@ import (
 
 type chainKey struct{ namespace, agent string }
 
+func (k chainKey) compare(o chainKey) int {
+	return cmp.Or(strings.Compare(k.namespace, o.namespace), strings.Compare(k.agent, o.agent))
+}
+
 type chainHead struct {
 	seq  int64
 	hash audit.Hash
 }
 
-// lockChains creates and locks the audit chains of the agents of the incoming
-// steps, and returns their heads.
-func lockChains(ctx context.Context, tx pgx.Tx) (map[chainKey]*chainHead, error) {
+// lockChains creates and locks the audit chains of the agents of the steps, and
+// returns their heads.
+func lockChains(ctx context.Context, tx pgx.Tx, steps *stepRows) (map[chainKey]*chainHead, error) {
+	seen := map[chainKey]bool{}
+	var namespaces, agents []string
+	for i := range steps.ids {
+		if k := (chainKey{steps.namespaces[i], steps.agents[i]}); !seen[k] {
+			seen[k] = true
+			namespaces, agents = append(namespaces, k.namespace), append(agents, k.agent)
+		}
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO kap_audit_chains (namespace, agent, seq, hash, updated_at)
-		SELECT DISTINCT namespace, agent, 0, $1::bytea, now() FROM kap_incoming_steps
-		ON CONFLICT DO NOTHING`, make([]byte, audit.HashSize)); err != nil {
+		SELECT namespace, agent, 0, $3::bytea, now() FROM unnest($1::text[], $2::text[]) AS a (namespace, agent)
+		ORDER BY namespace, agent
+		ON CONFLICT DO NOTHING`, namespaces, agents, make([]byte, audit.HashSize)); err != nil {
 		return nil, err
 	}
 	// Rows are locked in the order of the query.
 	rows, err := tx.Query(ctx, `SELECT namespace, agent, seq, hash FROM kap_audit_chains
-		WHERE (namespace, agent) IN (SELECT namespace, agent FROM kap_incoming_steps)
-		ORDER BY namespace, agent FOR UPDATE`)
+		WHERE (namespace, agent) IN (SELECT * FROM unnest($1::text[], $2::text[]))
+		ORDER BY namespace, agent FOR UPDATE`, namespaces, agents)
 	if err != nil {
 		return nil, err
 	}
@@ -47,44 +61,42 @@ func lockChains(ctx context.Context, tx pgx.Tx) (map[chainKey]*chainHead, error)
 	return heads, err
 }
 
-// appendToChains appends the inserted steps to the audit chains of their
-// agents, in the order of their time.
-func appendToChains(ctx context.Context, tx pgx.Tx, heads map[chainKey]*chainHead) error {
-	rows, err := tx.Query(ctx, `SELECT namespace, agent, time, id, data::text FROM kap_inserted_steps
-		ORDER BY namespace, agent, time, id`)
-	if err != nil {
-		return err
-	}
-	var records [][]any
-	var k chainKey
-	var stepTime time.Time
-	var id, data string
-	_, err = pgx.ForEachRow(rows, []any{&k.namespace, &k.agent, &stepTime, &id, &data}, func() error {
-		head := heads[k]
+// appendToChains appends recorded steps to the audit chains of their agents.
+func appendToChains(ctx context.Context, tx pgx.Tx, heads map[chainKey]*chainHead, steps []recordedStep) error {
+	var namespaces, agents, ids []string
+	var seqs []int64
+	var prevs, hashes [][]byte
+	var times []time.Time
+	changed := map[chainKey]*chainHead{}
+	for i := range steps {
+		st := &steps[i]
+		head := heads[st.chainKey]
 		if head == nil {
-			return fmt.Errorf("audit chain of %s/%s is not locked", k.namespace, k.agent)
+			return fmt.Errorf("audit chain of %s/%s is not locked", st.namespace, st.agent)
 		}
 		seq, prev := head.seq+1, head.hash
-		hash, err := audit.RecordHash(prev, seq, []byte(data))
+		hash, err := audit.RecordHash(prev, seq, []byte(st.data))
 		if err != nil {
 			return err
 		}
-		records = append(records, []any{k.namespace, k.agent, seq, prev[:], hash[:], stepTime, id})
+		namespaces, agents, seqs = append(namespaces, st.namespace), append(agents, st.agent), append(seqs, seq)
+		prevs, hashes = append(prevs, prev[:]), append(hashes, hash[:])
+		times, ids = append(times, st.time), append(ids, st.id)
 		head.seq, head.hash = seq, hash
-		return nil
-	})
-	if err != nil || len(records) == 0 {
-		return err
-	}
-	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"kap_audit_records"},
-		[]string{"namespace", "agent", "seq", "prev_hash", "hash", "step_time", "step_id"}, pgx.CopyFromRows(records)); err != nil {
-		return fmt.Errorf("copying audit records: %w", err)
+		changed[st.chainKey] = head
 	}
 	batch := &pgx.Batch{}
-	for key, head := range heads {
-		batch.Queue(`UPDATE kap_audit_chains SET seq = $3, hash = $4, updated_at = now() WHERE namespace = $1 AND agent = $2 AND seq < $3`,
-			key.namespace, key.agent, head.seq, head.hash[:])
+	batch.Queue(`INSERT INTO kap_audit_records (namespace, agent, seq, prev_hash, hash, step_time, step_id)
+		SELECT * FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bytea[], $5::bytea[], $6::timestamptz[], $7::text[])`,
+		namespaces, agents, seqs, prevs, hashes, times, ids)
+	namespaces, agents, seqs, hashes = nil, nil, nil, nil
+	for key, head := range changed {
+		namespaces, agents = append(namespaces, key.namespace), append(agents, key.agent)
+		seqs, hashes = append(seqs, head.seq), append(hashes, head.hash[:])
 	}
+	batch.Queue(`UPDATE kap_audit_chains c SET seq = h.seq, hash = h.hash, updated_at = now()
+		FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bytea[]) AS h (namespace, agent, seq, hash)
+		WHERE c.namespace = h.namespace AND c.agent = h.agent`, namespaces, agents, seqs, hashes)
 	return tx.SendBatch(ctx, batch).Close()
 }
 

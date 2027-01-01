@@ -54,7 +54,7 @@ SELECT namespace, agent, date_trunc('hour', time, 'UTC'),
     coalesce(sum((data->'usage'->>'outputTokens')::bigint), 0),
     coalesce(sum((data->'usage'->>'costMicros')::bigint), 0),
     max(time)
-FROM kap_inserted_steps
+FROM ` + stepsTable + `
 GROUP BY namespace, agent, date_trunc('hour', time, 'UTC')
 ORDER BY 1, 2, 3
 ON CONFLICT (namespace, agent, hour) DO UPDATE SET
