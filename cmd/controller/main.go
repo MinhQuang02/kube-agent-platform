@@ -179,7 +179,7 @@ func run(o options) error {
 		setup func(ctrl.Manager) error
 	}{
 		{"Agent", agents.SetupWithManager},
-		{"AgentTask", (&controller.AgentTaskReconciler{Client: c, Sandboxes: sandboxes}).SetupWithManager},
+		{"AgentTask", (&controller.AgentTaskReconciler{Client: c, APIReader: mgr.GetAPIReader(), Sandboxes: sandboxes}).SetupWithManager},
 		{"ModelProvider", (&controller.ModelProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},
 		{"ToolServer", (&controller.ToolServerReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},
 		{"IdentityProvider", (&controller.IdentityProviderReconciler{Client: c, APIReader: mgr.GetAPIReader()}).SetupWithManager},
