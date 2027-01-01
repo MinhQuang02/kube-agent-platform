@@ -364,6 +364,7 @@ speaks first, is then authorized by its destination address.
 |---|---|
 | `GET /healthz/live` | `200` while the process runs. |
 | `GET /healthz/ready` | `200` once a configuration is in force, `503` before. |
+| `GET /metrics` | Version of the sidecar and use of the pod in the text format of Prometheus; see the [metrics reference](metrics.md#sidecar-metrics). |
 | `GET /status` | JSON with the sidecar version, readiness, configuration version, agent, mode, number of active runs, the last configuration error, the state of the budget leases and the reason of a lockdown. |
 
 ## Configuration bundle

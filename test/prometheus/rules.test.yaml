@@ -80,3 +80,22 @@ tests:
         exp_samples:
           - labels: ALERTS{alertname="KapAgentRolloutRejected", alertstate="firing", namespace="shop", agent="billing", severity="warning"}
             value: 1
+
+  - name: pods at capacity
+    interval: 1m
+    input_series:
+      - series: 'kap_sidecar_requests_rejected_total{namespace="shop", agent="billing", pod="billing-0", reason="timeout"}'
+        values: '0x20 1+1x40'
+      - series: 'kap_sidecar_requests_rejected_total{namespace="shop", agent="billing", pod="billing-1", reason="timeout"}'
+        values: '0x60'
+      - series: 'kap_sidecar_requests_rejected_total{namespace="shop", agent="support", pod="support-0", reason="queue_full"}'
+        values: '0x20 3x40'
+    promql_expr_test:
+      - expr: ALERTS{alertname="KapAgentAtCapacity", alertstate="firing"}
+        eval_time: 25m
+        exp_samples: []
+      - expr: ALERTS{alertname="KapAgentAtCapacity", alertstate="firing"}
+        eval_time: 40m
+        exp_samples:
+          - labels: ALERTS{alertname="KapAgentAtCapacity", alertstate="firing", namespace="shop", agent="billing", severity="warning"}
+            value: 1

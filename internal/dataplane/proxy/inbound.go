@@ -244,6 +244,9 @@ func (p *Proxy) authenticateCaller(r *http.Request, s *config.Snapshot, token st
 	return origin, nil
 }
 
+// InboundStats returns how the pod of a service agent is used.
+func (p *Proxy) InboundStats() InboundStats { return p.inbound.stats() }
+
 // AcceptsUnauthenticated reports whether the agent accepts inbound connections
 // without the identity of a calling agent or a user, which only HTTP requests
 // carry.

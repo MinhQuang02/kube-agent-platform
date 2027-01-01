@@ -51,6 +51,14 @@ func platformSeries(t *testing.T) map[string]bool {
 	(&Approvals{}).RegisterMetrics(reg)
 	(&AnomalyDetector{}).RegisterMetrics(reg)
 	traces.New(nil, traces.Options{Metrics: reg})
+	// The sidecar writes its metrics without a registry.
+	source, err := os.ReadFile("../sidecar/metrics.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`metric\(w, "([^"]+)"`).FindAllStringSubmatch(string(source), -1) {
+		reg.names[m[1]] = true
+	}
 	record := regexp.MustCompile(`record: (\S+)`)
 	for _, f := range []string{"../../config/prometheus/rules.yaml", "../controller/testdata/slo-rules.yaml"} {
 		data, err := os.ReadFile(f)

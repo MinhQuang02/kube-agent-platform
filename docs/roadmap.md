@@ -125,7 +125,7 @@ tested increment. Items may move between milestones as the design evolves; the
 ## Milestone 14: Capacity of service agents
 
 - [x] Limit on the runs that a pod works on, which bounds all work of the pod by the run it serves
-- [ ] Metrics of runs in progress and waiting requests per pod
+- [x] Metrics of runs in progress and waiting requests per pod
 - [ ] Scaling of agents through the `scale` subresource, by hand and with a HorizontalPodAutoscaler
 - [ ] End-to-end tests
 - [ ] Release v0.9.0

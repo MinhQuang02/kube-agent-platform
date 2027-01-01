@@ -1,8 +1,8 @@
 # Metrics reference
 
 The server derives Prometheus metrics from the step events that sidecars
-report. The controller exposes the standard controller-runtime metrics in
-addition.
+report. The controller exposes the standard controller-runtime metrics, and the
+sidecar of each pod metrics of its capacity.
 
 ## Endpoints
 
@@ -21,6 +21,9 @@ kubectl create clusterrolebinding prometheus-kap-metrics \
   --clusterrole=kap-metrics-reader \
   --serviceaccount=monitoring:prometheus-k8s
 ```
+
+The sidecar serves its metrics over HTTP on port `15020` (`kap-admin`) of the agent's pod
+at `/metrics`, without authentication. They contain no names and no content of requests.
 
 The server runs several replicas and each receives the events of some
 sidecars, so aggregate agent metrics with `sum` across instances.
@@ -47,6 +50,21 @@ All agent metrics carry the `namespace` and `agent` labels.
 
 Requests denied before they reach an upstream, and egress connections, are not
 included in `kap_step_duration_seconds`.
+
+## Sidecar metrics
+
+Each sidecar reports on its own pod. The PodMonitor of the platform adds the `namespace`,
+`pod` and `agent` labels. Except for the version, the metrics exist for Service agents
+only; see [runs per pod](../concepts.md#runs-per-pod).
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `kap_sidecar_build_info` | Gauge | `version` | Always 1. Shows pods that still run the sidecar of an earlier version after an upgrade. |
+| `kap_sidecar_runs_in_progress` | Gauge | | Runs that the pod works on. |
+| `kap_sidecar_max_runs` | Gauge | | Runs that the pod may work on at a time. Absent without `spec.concurrency`. |
+| `kap_sidecar_waiting_requests` | Gauge | | Requests that wait for the pod to finish a run. |
+| `kap_sidecar_request_wait_seconds` | Summary | | Number of requests given to the agent and the time that they waited, as `_count` and `_sum`. |
+| `kap_sidecar_requests_rejected_total` | Counter | `reason` | Requests rejected because the pod works on as many runs as it may: after `maxWait` (`timeout`), or at once (`queue_full`). |
 
 ## Budget metrics
 
@@ -168,6 +186,20 @@ max by (namespace, budget, subject) (kap_budget_usage{dimension="cost"})
 max by (namespace, budget) (kap_budget_limit{dimension="cost"}) > 0.9
 ```
 
+Share of an agent's capacity in use:
+
+```promql
+sum by (namespace, agent) (kap_sidecar_runs_in_progress)
+/
+sum by (namespace, agent) (kap_sidecar_max_runs)
+```
+
+Pods whose sidecar is older than the platform, here 0.9.0:
+
+```promql
+kap_sidecar_build_info{version!="0.9.0"}
+```
+
 Median cost per run:
 
 ```promql
@@ -177,7 +209,8 @@ histogram_quantile(0.5, sum by (namespace, agent, le) (rate(kap_run_cost_dollars
 ## Recording rules and alerts
 
 On clusters that run the Prometheus Operator, `config/prometheus` provides
-ServiceMonitors for both endpoints and a PrometheusRule:
+ServiceMonitors for the controller and the server, a PodMonitor for the sidecars and a
+PrometheusRule:
 
 ```sh
 kubectl apply -k config/prometheus
@@ -196,6 +229,7 @@ kubectl apply -k config/prometheus
 | `KapAgentToolErrorRateHigh` | More than 25% of an agent's tool calls fail for 15 minutes. |
 | `KapAgentModelLatencyHigh` | The 95th percentile model call duration exceeds one minute for 15 minutes. |
 | `KapAgentRunLimitsExceeded` | More than five requests of an agent are denied by run limits within 15 minutes. |
+| `KapAgentAtCapacity` | The pods of an agent have rejected requests for ten minutes because they work on as many runs as they may. |
 | `KapBudgetNearlyExhausted` | A budget's usage exceeds 90% of its limit in the current period. |
 | `KapSidecarBypassDetected` | A sidecar reported traffic around it within the last ten minutes. |
 | `KapAgentAnomaly` | An anomaly of an agent was detected within the last 15 minutes. |
@@ -211,6 +245,9 @@ and burn rate alerts; see the [SLO reference](slos.md).
 The ServiceMonitor of the server sets `honorLabels: true`, because agent
 metrics carry the agent's namespace in the `namespace` label.
 
+The PodMonitor selects pods in every namespace. Prometheus needs permission to list pods
+there, and network policies must admit it to port `15020` of the agents' pods.
+
 ## Dashboards
 
 `config/grafana` provides three Grafana dashboards as ConfigMaps with the
@@ -221,7 +258,7 @@ chart, as deployed by kube-prometheus-stack, loads into the folder named by the
 | Dashboard | Content |
 |---|---|
 | KAP / Fleet | Active agents, requests, denials and cost of all agents; top agents by cost, denials and runtime events; token use and cost by model; budget usage; remaining SLO error budgets; pending approvals, approval decisions and the time to decision; anomalies by type and agent. Series link to the agent dashboard. |
-| KAP / Agent | One agent: requests by kind and decision, denials by layer, latency, upstream and tool errors, tokens and cost by model, run cost and steps per run, SLO error budgets and burn rates, runtime events. |
+| KAP / Agent | One agent: requests by kind and decision, denials by layer, latency, upstream and tool errors, tokens and cost by model, runs in progress and rejected requests, run cost and steps per run, SLO error budgets and burn rates, runtime events. |
 | KAP / Platform | Health of the platform: controller and server availability, reconciliations, admission webhook requests and latency, trace export, rejected runtime events, memory and CPU. |
 
 Apply them to a namespace that the sidecar watches, and set the dashboard

@@ -62,6 +62,16 @@ spec:
           annotations:
             summary: "Runs of agent {{ $labels.namespace }}/{{ $labels.agent }} keep exceeding their limits"
             description: "{{ $value }} requests were denied by run limits over the last 15 minutes, which indicates runaway or looping runs."
+        - alert: KapAgentAtCapacity
+          expr: sum by (namespace, agent) (rate(kap_sidecar_requests_rejected_total[5m])) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The pods of agent {{ $labels.namespace }}/{{ $labels.agent }} reject requests"
+            description: >-
+              The pods work on as many runs as spec.concurrency allows and have rejected requests for ten minutes.
+              Raise the agent's replicas, or the runs per pod if the agent passes the run on to its calls.
         - alert: KapBudgetNearlyExhausted
           expr: |
             max by (namespace, budget, subject, dimension) (kap_budget_usage)

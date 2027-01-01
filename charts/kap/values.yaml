@@ -208,6 +208,13 @@ metrics:
     enabled: false
     labels: {}
     interval: ""
+  podMonitor:
+    # -- Create a PodMonitor for the sidecars in the pods of all agents, whose
+    # metrics describe the capacity of service agents. Requires the Prometheus
+    # Operator, with access to the pods of the agents' namespaces.
+    enabled: false
+    labels: {}
+    interval: ""
   prometheusRule:
     # -- Create the PrometheusRule with the platform's recording rules and
     # alerts. Requires the Prometheus Operator.

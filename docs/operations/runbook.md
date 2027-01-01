@@ -191,7 +191,8 @@ the agent dashboard.
    The CRDs are upgraded with the chart. The flag keeps your values and adds the
    defaults of values that the new chart introduces, which `--reuse-values`
    does not.
-3. Running governed pods keep their injected sidecar until they are recreated.
+3. Running governed pods keep their injected sidecar until they are recreated; the metric
+   `kap_sidecar_build_info` shows the version in each pod.
    Restart agent workloads to move them to the new sidecar:
    `kubectl -n NAMESPACE rollout restart deployment/AGENT`. Task and scheduled
    agents pick it up with their next pod. Until then, the server adapts the
@@ -212,6 +213,7 @@ the agent dashboard.
    match, accept requests without a user although `spec.users.required` is set, and
    relay an `X-Kap-User` header that a client sends. Recreate the pods of an agent
    before it relies on `spec.users`.
+   Sidecars older than v0.9.0 ignore `spec.concurrency`.
 
 ## Warm pools
 
