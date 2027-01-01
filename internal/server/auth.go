@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
 	authenticationv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -57,8 +59,9 @@ type TokenReviewAuthenticator struct {
 	TTL      time.Duration
 	now      func() time.Time
 
-	mu    sync.Mutex
-	cache map[[sha256.Size]byte]cachedCaller
+	reviews singleflight.Group
+	mu      sync.Mutex
+	cache   map[[sha256.Size]byte]cachedCaller
 }
 
 type cachedCaller struct {
@@ -86,9 +89,11 @@ func (a *TokenReviewAuthenticator) Authenticate(ctx context.Context, token strin
 	}
 	a.mu.Unlock()
 
-	review, err := a.Reviews.Create(ctx, &authenticationv1.TokenReview{
-		Spec: authenticationv1.TokenReviewSpec{Token: token, Audiences: []string{a.Audience}},
-	}, metav1.CreateOptions{})
+	review, err := shared(ctx, &a.reviews, string(key[:]), func(ctx context.Context) (*authenticationv1.TokenReview, error) {
+		return a.Reviews.Create(ctx, &authenticationv1.TokenReview{
+			Spec: authenticationv1.TokenReviewSpec{Token: token, Audiences: []string{a.Audience}},
+		}, metav1.CreateOptions{})
+	})
 	if err != nil {
 		return nil, fmt.Errorf("reviewing token: %w", err)
 	}
@@ -99,8 +104,11 @@ func (a *TokenReviewAuthenticator) Authenticate(ctx context.Context, token strin
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.cache == nil || len(a.cache) >= maxCachedTokens {
+	if a.cache == nil {
 		a.cache = map[[sha256.Size]byte]cachedCaller{}
+	}
+	if len(a.cache) >= maxCachedTokens {
+		a.evict(now())
 	}
 	ttl := a.TTL
 	if ttl <= 0 {
@@ -108,6 +116,17 @@ func (a *TokenReviewAuthenticator) Authenticate(ctx context.Context, token strin
 	}
 	a.cache[key] = cachedCaller{caller: *caller, expires: now().Add(ttl)}
 	return caller, nil
+}
+
+// evict removes expired callers from the cache, or any if none expired.
+func (a *TokenReviewAuthenticator) evict(now time.Time) {
+	maps.DeleteFunc(a.cache, func(_ [sha256.Size]byte, c cachedCaller) bool { return !now.Before(c.expires) })
+	for key := range a.cache {
+		if len(a.cache) < maxCachedTokens {
+			return
+		}
+		delete(a.cache, key)
+	}
 }
 
 func callerFromReview(review *authenticationv1.TokenReview, audience string) (*Caller, error) {

@@ -306,12 +306,14 @@ func (s *httpsServer) Start(ctx context.Context) error {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           s.handler,
+		Handler:           limitConnectionAge(s.handler),
+		ConnContext:       expireConnection(maxConnectionAge),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		// The Kubernetes API server presents its front proxy certificate
 		// when it proxies requests to the records API.
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: watcher.GetCertificate, ClientAuth: tls.RequestClientCert},
+		HTTP2:     &http.HTTP2Config{MaxReceiveBufferPerStream: maxStreamBuffer, MaxReceiveBufferPerConnection: maxConnectionBuffer},
 		ErrorLog:  slog.NewLogLogger(s.opts.Logger.Handler(), slog.LevelDebug),
 	}
 	go func() {

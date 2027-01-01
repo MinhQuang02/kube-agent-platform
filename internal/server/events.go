@@ -7,6 +7,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync"
+	"time"
+
+	"golang.org/x/sync/semaphore"
 
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 )
@@ -17,6 +21,13 @@ const EventsPath = "/v1/sidecar/events"
 const (
 	maxEventsPerRequest = 1000
 	maxEventsBody       = 8 << 20
+	// maxEventsInFlight bounds the size of the batches that are read and recorded at
+	// the same time, and with it the memory of the server when many sidecars send
+	// what they buffered during an outage.
+	maxEventsInFlight = 32 << 20
+	// maxEventsWait is how long a batch waits for its turn, and how long the server
+	// waits for its body.
+	maxEventsWait = 10 * time.Second
 )
 
 // Recorder receives step events accepted from sidecars.
@@ -48,6 +59,30 @@ type EventsHandler struct {
 	Pods     *PodVerifier
 	Recorder Recorder
 	Logger   *slog.Logger
+
+	once     sync.Once
+	inFlight *semaphore.Weighted
+}
+
+// admit waits until the server has room for the batch of a request and returns its
+// size. It writes the response if the request cannot be served.
+func (h *EventsHandler) admit(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	h.once.Do(func() { h.inFlight = semaphore.NewWeighted(maxEventsInFlight) })
+	size := r.ContentLength
+	if size < 0 {
+		size = maxEventsBody
+	}
+	if size > maxEventsBody {
+		http.Error(w, fmt.Sprintf("event batches are limited to %d bytes", maxEventsBody), http.StatusRequestEntityTooLarge)
+		return 0, false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), maxEventsWait)
+	defer cancel()
+	if err := h.inFlight.Acquire(ctx, size); err != nil {
+		http.Error(w, "the server is recording other events", http.StatusServiceUnavailable)
+		return 0, false
+	}
+	return size, true
 }
 
 func (h *EventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +98,13 @@ func (h *EventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	size, ok := h.admit(w, r)
+	if !ok {
+		return
+	}
+	defer h.inFlight.Release(size)
+	// A sidecar that sends slowly must not keep others from recording.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(maxEventsWait))
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxEventsBody+1))
 	if err != nil {
 		http.Error(w, "reading events failed", http.StatusBadRequest)
