@@ -86,38 +86,22 @@ func run() error {
 				return fmt.Errorf("reading server certificate authority: %w", err)
 			}
 		}
-		o.Source = &sidecar.ServerSource{URL: serverURL, TokenFile: tokenFile, CA: ca, Logger: log}
-		leases, err := sidecar.NewLeaseClient(serverURL, tokenFile, ca)
+		server, err := sidecar.NewServer(serverURL, tokenFile, ca)
 		if err != nil {
 			return err
 		}
-		o.Budgets = budget.NewManager(leases, log)
-		tokens, err := sidecar.NewTokenClient(serverURL, tokenFile, ca)
-		if err != nil {
-			return err
-		}
-		o.IdentityTokens = tokens
-		if o.Callers, err = sidecar.NewCallerVerifier(serverURL, ca); err != nil {
-			return err
-		}
-		if o.Approvals, err = sidecar.NewApprovalClient(serverURL, tokenFile, ca); err != nil {
-			return err
-		}
-		if o.Tasks, err = sidecar.NewTaskClient(serverURL, tokenFile, ca, log); err != nil {
-			return err
-		}
+		o.Source = &sidecar.ServerSource{Server: server, Logger: log}
+		o.Budgets = budget.NewManager(sidecar.NewLeaseClient(server), log)
+		o.IdentityTokens = sidecar.NewTokenClient(server)
+		o.Callers = sidecar.NewCallerVerifier(server)
+		o.Approvals = sidecar.NewApprovalClient(server)
+		o.Tasks = sidecar.NewTaskClient(server, log)
 		if sendEvents {
-			var err error
-			sink, err = sidecar.NewServerSink(sidecar.ServerSinkOptions{URL: serverURL, TokenFile: tokenFile, CA: ca, Logger: log})
-			if err != nil {
-				return err
-			}
+			sink = sidecar.NewServerSink(sidecar.ServerSinkOptions{Server: server, Logger: log})
 			o.Sink = event.Sinks{event.LogSink{Logger: log}, sink}
 			o.StepBuffer = sink
 		}
-		if reporter, err = sidecar.NewViolationReporter(serverURL, ca, tokenFile, log); err != nil {
-			return err
-		}
+		reporter = sidecar.NewViolationReporter(server, log)
 	default:
 		return fmt.Errorf("one of --server-url or --bundle-file is required")
 	}

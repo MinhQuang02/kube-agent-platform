@@ -3,7 +3,6 @@ package sidecar
 import (
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,11 +30,7 @@ func newApprovalServer(t *testing.T, h http.HandlerFunc) *ApprovalClient {
 	if err := os.WriteFile(tokenFile, []byte("sa-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c, err := NewApprovalClient(srv.URL, tokenFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
+	return NewApprovalClient(testServer(t, srv, tokenFile))
 }
 
 func writeStatus(w http.ResponseWriter, code int, st approval.Status) {

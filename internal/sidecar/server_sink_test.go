@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -66,19 +65,11 @@ func newTestSink(t *testing.T, srv *httptest.Server, o ServerSinkOptions) *Serve
 	if err := os.WriteFile(token, []byte("sidecar-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	o.URL, o.TokenFile, o.CA = srv.URL, token, caPEM(srv)
+	o.Server = testServer(t, srv, token)
 	if o.FlushInterval == 0 {
 		o.FlushInterval = 10 * time.Millisecond
 	}
-	sink, err := NewServerSink(o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sink
-}
-
-func caPEM(srv *httptest.Server) []byte {
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	return NewServerSink(o)
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {
@@ -265,11 +256,5 @@ func TestServerSinkBoundsEvents(t *testing.T) {
 	}
 	if es.count() != 1 || len(es.received[0].Tool) > 1024 || strings.Contains(es.received[0].Tool, "\x00") {
 		t.Errorf("received %d events", es.count())
-	}
-}
-
-func TestServerSinkRequiresHTTPS(t *testing.T) {
-	if _, err := NewServerSink(ServerSinkOptions{URL: "http://kap-server"}); err == nil {
-		t.Error("plain HTTP server URL accepted")
 	}
 }

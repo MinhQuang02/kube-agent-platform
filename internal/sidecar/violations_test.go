@@ -37,10 +37,7 @@ func TestViolationReporterRetriesUntilAccepted(t *testing.T) {
 	if err := os.WriteFile(token, []byte("sidecar-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r, err := NewViolationReporter(srv.URL+"/", caPEM(srv), token, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := NewViolationReporter(testServer(t, srv, token), nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	r.Report(ctx, Violation{Kind: ViolationBypass, Message: "m", Sockets: []Socket{{Protocol: "tcp", Local: "10.0.0.1:1234"}}})
@@ -58,10 +55,7 @@ func TestViolationReporterStopsWithTheContext(t *testing.T) {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 	}))
 	defer srv.Close()
-	r, err := NewViolationReporter(srv.URL, caPEM(srv), filepath.Join(t.TempDir(), "missing"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := NewViolationReporter(testServer(t, srv, filepath.Join(t.TempDir(), "missing")), nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	done := make(chan struct{})
@@ -70,9 +64,5 @@ func TestViolationReporterStopsWithTheContext(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Report did not return after the context ended")
-	}
-
-	if _, err := NewViolationReporter("http://server", nil, "token", nil); err == nil {
-		t.Error("a plain HTTP server URL was accepted")
 	}
 }

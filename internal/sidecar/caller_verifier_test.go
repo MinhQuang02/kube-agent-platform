@@ -3,7 +3,6 @@ package sidecar
 import (
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -57,10 +56,7 @@ func TestCallerVerifier(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(published)
 	}))
 	defer srv.Close()
-	v, err := NewCallerVerifier(srv.URL, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	v := NewCallerVerifier(testServer(t, srv, ""))
 	v.now = func() time.Time { return now }
 	verify := func(s *identity.Signer, audience string) error {
 		t.Helper()
@@ -131,10 +127,7 @@ func TestTokenClientForAgents(t *testing.T) {
 	if err := os.WriteFile(tokenFile, []byte("sa"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c, err := NewTokenClient(srv.URL, tokenFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := NewTokenClient(testServer(t, srv, tokenFile))
 	peer := policy.AgentRef{Namespace: "team-b", Name: "researcher"}
 	root := &identity.RunRef{Namespace: "team-c", Agent: "front", Run: "f1"}
 	for _, d := range []identity.Delegation{{Depth: 1}, {Depth: 1}, {Depth: 2, Root: root}, {Depth: 2, Root: root}, {Depth: 2}} {

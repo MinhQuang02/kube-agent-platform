@@ -46,8 +46,10 @@ The server distributes a configuration bundle per agent over HTTPS:
   and a round trip, without a dedicated streaming protocol.
 - Credentials leave the server only towards pods whose identity the API server
   attested, and they live only in the sidecar's memory.
-- Every waiting sidecar holds one idle HTTPS connection to the server; the
-  server scales horizontally because it keeps no per-sidecar state.
+- Every sidecar holds one HTTP/2 connection to the server, which all of its
+  requests share; the server scales horizontally because it keeps no per-sidecar
+  state. A sidecar checks a connection on which the server is silent, so that it
+  reaches another replica within seconds after the node of the server was lost.
 - Anyone who can create pods with an agent's identity in its namespace can
   obtain the agent's configuration. The admission webhooks restrict which
   containers can read the projected token, and namespace RBAC remains the trust

@@ -18,18 +18,13 @@ const LeasesPath = "/v1/sidecar/leases"
 
 // LeaseClient obtains budget leases from the platform server.
 type LeaseClient struct {
-	url       string
-	tokenFile string
-	client    *http.Client
+	server *Server
+	client *http.Client
 }
 
-// NewLeaseClient creates a client for the server at serverURL.
-func NewLeaseClient(serverURL, tokenFile string, ca []byte) (*LeaseClient, error) {
-	c, err := newServerClient(serverURL, ca, 10*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	return &LeaseClient{url: strings.TrimSuffix(serverURL, "/") + LeasesPath, tokenFile: tokenFile, client: c}, nil
+// NewLeaseClient creates a client of the server.
+func NewLeaseClient(server *Server) *LeaseClient {
+	return &LeaseClient{server: server, client: server.client(10 * time.Second)}
 }
 
 // Lease implements budget.Client.
@@ -40,12 +35,12 @@ func (c *LeaseClient) Lease(ctx context.Context, claims []budget.Claim) ([]budge
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.server.url+LeasesPath, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if err := authorize(req, c.tokenFile); err != nil {
+	if err := c.server.authorize(req); err != nil {
 		return nil, err
 	}
 	resp, err := c.client.Do(req)

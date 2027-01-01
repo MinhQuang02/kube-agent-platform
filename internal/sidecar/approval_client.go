@@ -17,22 +17,18 @@ import (
 // ApprovalClient requests and tracks the approval of held tool calls with the
 // platform server.
 type ApprovalClient struct {
-	url       string
-	tokenFile string
-	client    *http.Client
+	server *Server
+	url    string
+	client *http.Client
 }
 
 // approvalClientTimeout bounds every request to the server; it exceeds the
 // longest wait of a read.
 const approvalClientTimeout = time.Minute
 
-// NewApprovalClient creates a client for the server at serverURL.
-func NewApprovalClient(serverURL, tokenFile string, ca []byte) (*ApprovalClient, error) {
-	c, err := newServerClient(serverURL, ca, approvalClientTimeout)
-	if err != nil {
-		return nil, err
-	}
-	return &ApprovalClient{url: strings.TrimSuffix(serverURL, "/") + approval.Path, tokenFile: tokenFile, client: c}, nil
+// NewApprovalClient creates a client of the server.
+func NewApprovalClient(server *Server) *ApprovalClient {
+	return &ApprovalClient{server: server, url: server.url + approval.Path, client: server.client(approvalClientTimeout)}
 }
 
 // Request implements proxy.Approvals.
@@ -84,7 +80,7 @@ func (c *ApprovalClient) do(ctx context.Context, method, target string, body any
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if err := authorize(req, c.tokenFile); err != nil {
+	if err := c.server.authorize(req); err != nil {
 		return approval.Status{}, 0, err
 	}
 	resp, err := c.client.Do(req)

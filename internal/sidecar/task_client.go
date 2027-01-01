@@ -19,20 +19,14 @@ const taskWait = 30 * time.Second
 
 // TaskClient obtains the task of the pod from the platform server.
 type TaskClient struct {
-	url       string
-	tokenFile string
-	client    *http.Client
-	log       *slog.Logger
+	server *Server
+	client *http.Client
+	log    *slog.Logger
 }
 
-// NewTaskClient creates a client for the server at serverURL.
-func NewTaskClient(serverURL, tokenFile string, ca []byte, log *slog.Logger) (*TaskClient, error) {
-	c, err := newServerClient(serverURL, ca, taskWait+30*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	return &TaskClient{url: strings.TrimSuffix(serverURL, "/") + task.ServerPath + "?wait=" + taskWait.String(),
-		tokenFile: tokenFile, client: c, log: log}, nil
+// NewTaskClient creates a client of the server.
+func NewTaskClient(server *Server, log *slog.Logger) *TaskClient {
+	return &TaskClient{server: server, client: server.client(taskWait + 30*time.Second), log: log}
 }
 
 // Task implements proxy.Tasks. It keeps trying while the server is unreachable.
@@ -62,11 +56,11 @@ func (c *TaskClient) Task(ctx context.Context) (*task.Assignment, error) {
 // fetch waits for the task once. It returns nil without an error if the pod has
 // none yet.
 func (c *TaskClient) fetch(ctx context.Context) (*task.Assignment, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.server.url+task.ServerPath+"?wait="+taskWait.String(), nil)
 	if err != nil {
 		return nil, err
 	}
-	if err := authorize(req, c.tokenFile); err != nil {
+	if err := c.server.authorize(req); err != nil {
 		return nil, err
 	}
 	resp, err := c.client.Do(req)

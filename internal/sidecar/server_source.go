@@ -2,16 +2,12 @@ package sidecar
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -28,12 +24,7 @@ const ConfigPath = "/v1/sidecar/config"
 // When the server is unreachable the sidecar keeps enforcing the last bundle
 // it received.
 type ServerSource struct {
-	// URL is the base URL of the server.
-	URL string
-	// TokenFile holds the projected service account token.
-	TokenFile string
-	// CA is the PEM-encoded certificate authority of the server.
-	CA []byte
+	Server *Server
 	// Wait is the long-polling duration requested from the server.
 	Wait   time.Duration
 	Logger *slog.Logger
@@ -55,10 +46,7 @@ func (s *ServerSource) Run(ctx context.Context, apply func(*config.Bundle) error
 	if s.Wait <= 0 {
 		s.Wait = 30 * time.Second
 	}
-	if err := s.init(); err != nil {
-		log.Error("configuring the server connection failed", "error", err)
-		return
-	}
+	s.client = s.Server.client(s.Wait + 30*time.Second)
 
 	version := ""
 	backoff := minBackoff
@@ -93,53 +81,6 @@ func (s *ServerSource) Run(ctx context.Context, apply func(*config.Bundle) error
 	}
 }
 
-func (s *ServerSource) init() error {
-	if s.client != nil {
-		return nil
-	}
-	c, err := newServerClient(s.URL, s.CA, s.Wait+30*time.Second)
-	if err != nil {
-		return err
-	}
-	s.client = c
-	return nil
-}
-
-// newServerClient returns an HTTP client for the server at serverURL that
-// trusts the PEM-encoded ca, or the system roots if ca is empty.
-func newServerClient(serverURL string, ca []byte, timeout time.Duration) (*http.Client, error) {
-	u, err := url.Parse(serverURL)
-	if err != nil || u.Host == "" {
-		return nil, fmt.Errorf("invalid server URL %q", serverURL)
-	}
-	if u.Scheme != "https" {
-		return nil, fmt.Errorf("server URL %q must use https", serverURL)
-	}
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
-	if len(ca) > 0 {
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(ca) {
-			return nil, errors.New("the server certificate authority contains no PEM certificate")
-		}
-		tlsConfig.RootCAs = pool
-	}
-	return &http.Client{
-		Timeout:   timeout,
-		Transport: &http.Transport{TLSClientConfig: tlsConfig, Proxy: nil, ForceAttemptHTTP2: true},
-	}, nil
-}
-
-// authorize sets the bearer token read from tokenFile. The file is read for
-// every request because the kubelet rotates the token.
-func authorize(req *http.Request, tokenFile string) error {
-	token, err := os.ReadFile(tokenFile)
-	if err != nil {
-		return fmt.Errorf("reading service account token: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
-	return nil
-}
-
 // fetch requests the configuration. It returns nil without an error if the
 // known version is current.
 func (s *ServerSource) fetch(ctx context.Context, known string) (*config.Bundle, error) {
@@ -147,11 +88,11 @@ func (s *ServerSource) fetch(ctx context.Context, known string) (*config.Bundle,
 	if known != "" {
 		q.Set("version", known)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(s.URL, "/")+ConfigPath+"?"+q.Encode(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.Server.url+ConfigPath+"?"+q.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}
-	if err := authorize(req, s.TokenFile); err != nil {
+	if err := s.Server.authorize(req); err != nil {
 		return nil, err
 	}
 	resp, err := s.client.Do(req)

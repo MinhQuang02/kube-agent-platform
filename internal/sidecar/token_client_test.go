@@ -3,7 +3,6 @@ package sidecar
 import (
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -50,11 +49,7 @@ func newTokenServer(t *testing.T, now *time.Time, fail *atomic.Bool) (*TokenClie
 	if err := os.WriteFile(tokenFile, []byte("sa-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
-	c, err := NewTokenClient(srv.URL, tokenFile, ca)
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := NewTokenClient(testServer(t, srv, tokenFile))
 	c.now = func() time.Time { return *now }
 	return c, &calls
 }
