@@ -15,6 +15,11 @@ commands assume the platform runs in `kap-system`.
 | Console | 1 | Only the console is affected. |
 | Node agent | 1 per node | Runtime events of the node are not recorded. |
 
+If the node of a server replica fails, its sidecars connect to another replica
+within about 15 seconds. The database releases the locks of the lost replica after
+15 seconds. Steps of the affected agents are recorded from then on, and nothing is
+lost.
+
 The quarantine NetworkPolicy is enforced by the cluster's network plugin and
 holds whatever the state of the platform.
 
