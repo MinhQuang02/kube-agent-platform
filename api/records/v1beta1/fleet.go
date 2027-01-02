@@ -56,11 +56,13 @@ type AgentSummary struct {
 	// LastActivityTime is the time of the agent's most recent recorded step
 	// within the retention period.
 	LastActivityTime *time.Time `json:"lastActivityTime,omitempty"`
-	// Last24Hours and Last7Days total the agent's recorded steps over the
-	// last 24 and 168 hours, in whole hours including the current one. They
-	// are absent when run recording is not configured.
+	// Last24Hours, Last7Days and Last30Days total the agent's recorded steps
+	// over the last 24, 168 and 720 hours, in whole hours including the current
+	// one and within the retention period. They are absent when run recording is
+	// not configured.
 	Last24Hours *Activity `json:"last24Hours,omitempty"`
 	Last7Days   *Activity `json:"last7Days,omitempty"`
+	Last30Days  *Activity `json:"last30Days,omitempty"`
 }
 
 // Activity totals the recorded steps of an agent over a period.

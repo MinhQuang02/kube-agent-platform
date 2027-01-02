@@ -28,10 +28,11 @@ type Activity struct {
 type AgentActivity struct {
 	Namespace string
 	Agent     string
-	// Day and Week cover the last 24 and 168 hours, in whole hours including
-	// the current one.
-	Day  Activity
-	Week Activity
+	// Day, Week and Month cover the last 24, 168 and 720 hours, in whole hours
+	// including the current one.
+	Day   Activity
+	Week  Activity
+	Month Activity
 	// LastStepAt is the time of the agent's most recent recorded step within
 	// the retention period.
 	LastStepAt time.Time
@@ -77,7 +78,7 @@ const activityColumns = `runs_ended, steps, model_calls, tool_calls, agent_calls
 // of one agent if agent is not.
 func (s *Store) RecentActivity(ctx context.Context, namespace, agent string) ([]AgentActivity, error) {
 	current := s.now().UTC().Truncate(time.Hour)
-	day, week := current.Add(-23*time.Hour), current.Add(-167*time.Hour)
+	day, week, month := current.Add(-23*time.Hour), current.Add(-167*time.Hour), current.Add(-719*time.Hour)
 	sums := func(since string) string {
 		var out string
 		for _, c := range strings.Split(activityColumns, ", ") {
@@ -85,20 +86,21 @@ func (s *Store) RecentActivity(ctx context.Context, namespace, agent string) ([]
 		}
 		return out
 	}
-	rows, err := s.pool.Query(ctx, `SELECT namespace, agent`+sums("$2")+sums("$3")+`, max(last_step_at)
+	rows, err := s.pool.Query(ctx, `SELECT namespace, agent`+sums("$2")+sums("$3")+sums("$5")+`, max(last_step_at)
 		FROM kap_agent_hourly
 		WHERE ($1 = '' OR namespace = $1) AND ($4 = '' OR agent = $4)
 		GROUP BY namespace, agent
-		ORDER BY namespace, agent`, namespace, day, week, agent)
+		ORDER BY namespace, agent`, namespace, day, week, agent, month)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (AgentActivity, error) {
 		var a AgentActivity
-		d, w := &a.Day, &a.Week
+		d, w, m := &a.Day, &a.Week, &a.Month
 		err := row.Scan(&a.Namespace, &a.Agent,
 			&d.RunsEnded, &d.Steps, &d.ModelCalls, &d.ToolCalls, &d.AgentCalls, &d.Egress, &d.Denials, &d.InputTokens, &d.OutputTokens, &d.CostMicros,
 			&w.RunsEnded, &w.Steps, &w.ModelCalls, &w.ToolCalls, &w.AgentCalls, &w.Egress, &w.Denials, &w.InputTokens, &w.OutputTokens, &w.CostMicros,
+			&m.RunsEnded, &m.Steps, &m.ModelCalls, &m.ToolCalls, &m.AgentCalls, &m.Egress, &m.Denials, &m.InputTokens, &m.OutputTokens, &m.CostMicros,
 			&a.LastStepAt)
 		return a, err
 	})

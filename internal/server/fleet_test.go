@@ -17,9 +17,17 @@ import (
 )
 
 type fakeFleet struct {
-	activity []store.AgentActivity
-	queries  []string
-	err      error
+	activity  []store.AgentActivity
+	intervals []store.ActivityInterval
+	queries   []string
+	// intervalQuery is the last query for intervals.
+	intervalQuery store.ActivityQuery
+	err           error
+}
+
+func (f *fakeFleet) ActivityIntervals(_ context.Context, q store.ActivityQuery) ([]store.ActivityInterval, error) {
+	f.intervalQuery = q
+	return f.intervals, f.err
 }
 
 func (f *fakeFleet) RecentActivity(_ context.Context, ns, agent string) ([]store.AgentActivity, error) {
@@ -95,8 +103,9 @@ func newFleetAPI(t *testing.T, fleet FleetStore) (*http.ServeMux, *rbac) {
 func testActivity() *fakeFleet {
 	return &fakeFleet{activity: []store.AgentActivity{{
 		Namespace: "team-a", Agent: "triage", LastStepAt: now.Add(-5 * time.Minute),
-		Day:  store.Activity{RunsEnded: 4, Steps: 10, ModelCalls: 6, Denials: 1, InputTokens: 600, OutputTokens: 60, CostMicros: 25000},
-		Week: store.Activity{RunsEnded: 20, Steps: 50, ModelCalls: 30, Denials: 3, CostMicros: 125000},
+		Day:   store.Activity{RunsEnded: 4, Steps: 10, ModelCalls: 6, Denials: 1, InputTokens: 600, OutputTokens: 60, CostMicros: 25000},
+		Week:  store.Activity{RunsEnded: 20, Steps: 50, ModelCalls: 30, Denials: 3, CostMicros: 125000},
+		Month: store.Activity{RunsEnded: 90, Steps: 200, CostMicros: 600000},
 	}}}
 }
 
@@ -132,8 +141,9 @@ func TestFleetListSummaries(t *testing.T) {
 	if len(triage.Tools) != 1 || triage.Tools[0] != "tickets/search" || len(triage.Hosts) != 1 || len(triage.SLOs) != 1 {
 		t.Errorf("tools = %v, hosts = %v, slos = %v", triage.Tools, triage.Hosts, triage.SLOs)
 	}
-	if d := triage.Last24Hours; d == nil || d.RunsEnded != 4 || d.CostMicros != 25000 || triage.Last7Days.Steps != 50 {
-		t.Errorf("activity = %+v, %+v", triage.Last24Hours, triage.Last7Days)
+	if d := triage.Last24Hours; d == nil || d.RunsEnded != 4 || d.CostMicros != 25000 || triage.Last7Days.Steps != 50 ||
+		triage.Last30Days.Steps != 200 {
+		t.Errorf("activity = %+v, %+v, %+v", triage.Last24Hours, triage.Last7Days, triage.Last30Days)
 	}
 	if triage.LastActivityTime == nil || !triage.LastActivityTime.Equal(now.Add(-5*time.Minute)) {
 		t.Errorf("last activity = %v", triage.LastActivityTime)

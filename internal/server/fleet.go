@@ -28,9 +28,10 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 )
 
-// FleetStore reads the recent activity of agents.
+// FleetStore reads the activity of agents.
 type FleetStore interface {
 	RecentActivity(ctx context.Context, namespace, agent string) ([]store.AgentActivity, error)
+	ActivityIntervals(ctx context.Context, q store.ActivityQuery) ([]store.ActivityInterval, error)
 }
 
 const resourceSummaries = "agentsummaries"
@@ -261,9 +262,9 @@ func toSummary(agent *kapv1beta1.Agent, activity map[client.ObjectKey]*store.Age
 	if activity == nil {
 		return s
 	}
-	s.Last24Hours, s.Last7Days = &recordsv1beta1.Activity{}, &recordsv1beta1.Activity{}
+	s.Last24Hours, s.Last7Days, s.Last30Days = &recordsv1beta1.Activity{}, &recordsv1beta1.Activity{}, &recordsv1beta1.Activity{}
 	if act := activity[client.ObjectKeyFromObject(agent)]; act != nil {
-		*s.Last24Hours, *s.Last7Days = toActivity(act.Day), toActivity(act.Week)
+		*s.Last24Hours, *s.Last7Days, *s.Last30Days = toActivity(act.Day), toActivity(act.Week), toActivity(act.Month)
 		last := act.LastStepAt
 		s.LastActivityTime = &last
 	}
