@@ -165,6 +165,18 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.patches = append(f.patches, r.Header.Get("Content-Type")+" "+string(body))
 		f.mu.Unlock()
 		writeTestJSON(w, http.StatusCreated, json.RawMessage(body))
+	case "GET /apis/kap.dev/v1beta1/namespaces/team-a/agentpolicies/guardrails":
+		writeTestJSON(w, http.StatusOK, kapv1beta1.AgentPolicy{
+			TypeMeta:   metav1.TypeMeta{Kind: "AgentPolicy", APIVersion: "kap.dev/v1beta1"},
+			ObjectMeta: metav1.ObjectMeta{Name: "guardrails", Namespace: "team-a"},
+			Spec:       kapv1beta1.AgentPolicySpec{Rules: []kapv1beta1.PolicyRule{{Name: "from-the-cluster", Action: kapv1beta1.RuleActionDeny}}},
+		})
+	case "POST " + records + "/namespaces/team-a/policysimulations":
+		body, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.patches = append(f.patches, r.Header.Get("Content-Type")+" "+string(body))
+		f.mu.Unlock()
+		writeTestJSON(w, http.StatusCreated, recordsv1beta1.PolicySimulation{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a"}, Status: testSimulation()})
 	case "GET " + records + "/namespaces/team-a/approvals", "GET " + records + "/approvals":
 		writeTestJSON(w, http.StatusOK, recordsv1beta1.ApprovalList{
 			TypeMeta: metav1.TypeMeta{Kind: "ApprovalList", APIVersion: "records.kap.dev/v1beta1"},
@@ -232,6 +244,19 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeTestJSON(w, http.StatusNotFound, metav1.Status{TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
 			Status: metav1.StatusFailure, Reason: metav1.StatusReasonNotFound, Code: 404, Message: "not found: " + r.URL.Path})
+	}
+}
+
+func testSimulation() *recordsv1beta1.PolicySimulationStatus {
+	triage := recordsv1beta1.SimulationCounts{Evaluated: 30, Denied: 3, Allowed: 1, Undetermined: 5}
+	total := triage
+	total.Evaluated = 40
+	return &recordsv1beta1.PolicySimulationStatus{
+		From: started.Add(-7 * 24 * time.Hour), To: started, Truncated: true, SimulationCounts: total,
+		Rules:  []recordsv1beta1.SimulatedRule{{Name: "large", Action: kapv1beta1.RuleActionDeny, Matched: 4, Failed: 1, Undetermined: 5}},
+		Agents: []recordsv1beta1.SimulatedAgent{{Name: "billing", SimulationCounts: recordsv1beta1.SimulationCounts{Evaluated: 10}}, {Name: "triage", SimulationCounts: triage}},
+		Examples: []recordsv1beta1.SimulatedRequest{{Outcome: recordsv1beta1.SimulatedDenied, Rule: "large", Step: "s1", Time: started.Add(-2 * time.Hour),
+			Agent: "triage", RunID: "run-1", Kind: event.KindToolCall, Target: "shop/refund"}},
 	}
 }
 

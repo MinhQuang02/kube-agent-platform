@@ -144,6 +144,43 @@ condition that does not compile reports `Ready=False` with reason `InvalidRule`
 and names the failing rule in the condition message. Each condition has a
 bounded evaluation cost.
 
+## Testing a policy
+
+Before a policy is applied, it can be evaluated against the requests that agents made in
+the past:
+
+```sh
+kubectl kap policy simulate -f guardrails.yaml --since 168h
+```
+
+The result counts the requests whose outcome would have been another: requests that the
+policy would have denied or held for approval, and requests that the policy of the same
+name denied or held and the new version would not have. The
+[plugin reference](kubectl-plugin.md#kubectl-kap-policy-simulate-policy) shows an example,
+and the [records API](api.md#simulate-a-policy) has the same result for other clients.
+
+The simulated policy is evaluated as if it were enforced, whatever its mode, in place of
+the policy with its name. The decisions of all other policies, limits and budgets are taken
+from the records. Three kinds of values may be missing from the records, and a request
+whose outcome depends on one of them is reported as undetermined:
+
+| Value | When it is not recorded |
+|---|---|
+| `request.tool.arguments`, `request.agent.message`, `request.agent.text` | The agent's `spec.observability.payloadCapture` is not `Full`, or the payload exceeds 64 KiB. |
+| `run.user.groups` | The run acts for a user. |
+| `run.steps`, `run.toolCalls`, `run.tokens`, `run.cost`, `run.elapsedSeconds` | The run started before the simulated period. |
+
+A simulation is an estimate of what the policy does:
+
+- It uses the current labels of agents.
+- An agent whose request is denied may continue differently than it did. The requests that
+  followed are evaluated as they were made.
+- The totals of a run are computed from its recorded steps. They can differ slightly from
+  those that the sidecar had when requests overlapped.
+
+To observe a policy with all values and without an effect on agents, apply it in `DryRun`
+mode instead. Its matches are recorded with the steps.
+
 ## Approvals
 
 A rule with the `RequireApproval` action applies to tool calls only: it must

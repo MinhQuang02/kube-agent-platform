@@ -69,9 +69,9 @@ func NewCommand(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Operate agents governed by the Kube Agent Platform",
 		Long: `kubectl kap inspects and controls the agents that the Kube Agent Platform governs:
 it lists recorded runs and their steps, shows activity and cost over time,
-stops runs, decides tool calls held for approval, controls the rollout of new
-revisions, suspends and quarantines agents, and exports and verifies audit
-chains.`,
+stops runs, decides tool calls held for approval, tests policies against past
+requests, controls the rollout of new revisions, suspends and quarantines
+agents, and exports and verifies audit chains.`,
 		Annotations:   map[string]string{cobra.CommandDisplayNameAnnotation: "kubectl kap"},
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -84,7 +84,7 @@ chains.`,
 	f.StringVarP(&g.namespace, "namespace", "n", "", "The namespace of the agents.")
 	f.StringVar(&g.platformNamespace, "platform-namespace", "kap-system", "The namespace in which the platform is installed.")
 
-	root.AddCommand(newRunsCommand(g), newStepsCommand(g), newAuditCommand(g), newActivityCommand(g), newAnomaliesCommand(g), newApprovalsCommand(g), newRolloutCommand(g),
+	root.AddCommand(newRunsCommand(g), newStepsCommand(g), newAuditCommand(g), newActivityCommand(g), newAnomaliesCommand(g), newApprovalsCommand(g), newRolloutCommand(g), newPolicyCommand(g),
 		newDecideCommand(g, recordsv1beta1.ApprovalApproved), newDecideCommand(g, recordsv1beta1.ApprovalDenied))
 	root.AddCommand(newAgentCommands(g)...)
 	root.AddCommand(&cobra.Command{
@@ -141,6 +141,7 @@ func (g *globals) connect() (*session, error) {
 	mapper := meta.NewDefaultRESTMapper(nil)
 	mapper.Add(kapv1beta1.GroupVersion.WithKind("Agent"), meta.RESTScopeNamespace)
 	mapper.Add(kapv1beta1.GroupVersion.WithKind("AgentRevision"), meta.RESTScopeNamespace)
+	mapper.Add(kapv1beta1.GroupVersion.WithKind("AgentPolicy"), meta.RESTScopeNamespace)
 	mapper.Add(corev1.SchemeGroupVersion.WithKind("ConfigMap"), meta.RESTScopeNamespace)
 	kube, err := client.New(cfg, client.Options{Scheme: scheme, Mapper: mapper})
 	if err != nil {

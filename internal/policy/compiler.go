@@ -21,7 +21,8 @@ const costLimit = 1_000_000
 // Compiler compiles AgentPolicy objects into an evaluable form. It is safe for
 // concurrent use.
 type Compiler struct {
-	env *cel.Env
+	env     *cel.Env
+	options cel.EvalOption
 }
 
 // NewCompiler returns a Compiler with the CEL environment used for rule
@@ -45,7 +46,12 @@ func NewCompiler() (*Compiler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("creating CEL environment: %w", err)
 	}
-	return &Compiler{env: env}, nil
+	return &Compiler{env: env, options: cel.OptOptimize}, nil
+}
+
+// ForPreview returns a compiler of policies whose Preview method is called.
+func (c *Compiler) ForPreview() *Compiler {
+	return &Compiler{env: c.env, options: c.options | cel.OptPartialEval}
 }
 
 // CompileCondition compiles a single CEL condition that must evaluate to a bool.
@@ -57,7 +63,7 @@ func (c *Compiler) CompileCondition(expr string) (cel.Program, error) {
 	if ast.OutputType() != cel.BoolType && ast.OutputType() != cel.DynType {
 		return nil, fmt.Errorf("condition must evaluate to bool, got %s", ast.OutputType())
 	}
-	return c.env.Program(ast, cel.CostLimit(costLimit), cel.EvalOptions(cel.OptOptimize))
+	return c.env.Program(ast, cel.CostLimit(costLimit), cel.EvalOptions(c.options))
 }
 
 // CompiledPolicy is an AgentPolicy prepared for evaluation.

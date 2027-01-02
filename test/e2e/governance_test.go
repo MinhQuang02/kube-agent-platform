@@ -235,6 +235,8 @@ func TestGuardrails(t *testing.T) {
 		Spec: kapv1beta1.AgentSpec{
 			Models: []kapv1beta1.ModelAccess{{Provider: "mock", Allow: []string{"mock-1"}}},
 			Tools:  []kapv1beta1.ToolAccess{{Server: "mock-tools", Allow: []string{"echo", "create_issue", "whoami"}}},
+			// Simulated policies need the arguments of the calls.
+			Observability: &kapv1beta1.ObservabilitySpec{PayloadCapture: kapv1beta1.PayloadCaptureFull},
 		},
 	}
 	_, results, logs := runTask(t, ns, agent, `
@@ -303,6 +305,39 @@ tool unstorable guard 'x\u0000' '{"y":"\u0000"}'
 	if !dryRun {
 		t.Errorf("dry-run decision = %+v", echo.Decision)
 	}
+
+	// Simulations tell what the policies would have done to these requests: the granted
+	// model call and the three granted tool calls.
+	enforced := simulate(t, ns, policies[1])
+	if want := (recordsv1beta1.SimulationCounts{Evaluated: 4, Denied: 1}); enforced.SimulationCounts != want ||
+		len(enforced.Examples) != 1 || enforced.Examples[0].Target != "mock-tools/echo" || enforced.Examples[0].Rule != "no-secrets" {
+		t.Errorf("simulation of the dry-run policy = %+v, want %+v", enforced, want)
+	}
+	changed := policies[0].DeepCopy()
+	changed.Spec.Rules[0].When = `request.tool.arguments.project != "HR"`
+	if got, want := simulate(t, ns, changed), (recordsv1beta1.SimulationCounts{Evaluated: 4, Denied: 1, Allowed: 1}); got.SimulationCounts != want {
+		t.Errorf("simulation of the changed policy = %+v, want %+v", got, want)
+	}
+}
+
+// simulate evaluates a policy against the requests of the last hour.
+func simulate(t *testing.T, ns string, p *kapv1beta1.AgentPolicy) *recordsv1beta1.PolicySimulationStatus {
+	t.Helper()
+	body, err := json.Marshal(recordsv1beta1.PolicySimulation{Spec: recordsv1beta1.PolicySimulationSpec{
+		PolicyName: p.Name, Policy: p.Spec, Period: &metav1.Duration{Duration: time.Hour}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := clientset.Discovery().RESTClient().Post().AbsPath("/apis/records.kap.dev/v1beta1/namespaces/"+ns+"/policysimulations").
+		SetHeader("Content-Type", "application/json").Body(body).DoRaw(context.Background())
+	if err != nil {
+		t.Fatalf("simulating policy %s: %v: %s", p.Name, err, raw)
+	}
+	sim := &recordsv1beta1.PolicySimulation{}
+	if err := json.Unmarshal(raw, sim); err != nil || sim.Status == nil {
+		t.Fatalf("simulation = %s, %v", raw, err)
+	}
+	return sim.Status
 }
 
 // TestRunLimits checks that repeated identical calls are detected as a loop,

@@ -228,21 +228,28 @@ func parseSend(r *Request, params []byte) (*Request, error) {
 	r.TaskID, _ = p.Message["taskId"].(string)
 	r.ContextID, _ = p.Message["contextId"].(string)
 	parts, _ := p.Message["parts"].([]any)
+	for _, part := range parts {
+		if fields, ok := part.(map[string]any); ok {
+			if err := strictjson.CheckNames(fields); err != nil {
+				return r, fmt.Errorf("invalid message part: %w", err)
+			}
+		}
+	}
+	r.Text = MessageText(p.Message)
+	return r, nil
+}
+
+// MessageText returns the text of the parts of a message, separated by newlines.
+func MessageText(message map[string]any) string {
+	parts, _ := message["parts"].([]any)
 	var text []string
 	for _, part := range parts {
-		fields, ok := part.(map[string]any)
-		if !ok {
-			continue
-		}
-		if err := strictjson.CheckNames(fields); err != nil {
-			return r, fmt.Errorf("invalid message part: %w", err)
-		}
+		fields, _ := part.(map[string]any)
 		if t, ok := fields["text"].(string); ok {
 			text = append(text, t)
 		}
 	}
-	r.Text = strings.Join(text, "\n")
-	return r, nil
+	return strings.Join(text, "\n")
 }
 
 // CodeDenied is the JSON-RPC error code of requests that the platform denied.

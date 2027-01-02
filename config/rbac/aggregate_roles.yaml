@@ -24,6 +24,10 @@ rules:
   - apiGroups: ["records.kap.dev"]
     resources: ["agents/runs", "agents/steps", "agents/audit"]
     verbs: ["get"]
+  # Policies evaluated against recorded steps; changes nothing.
+  - apiGroups: ["records.kap.dev"]
+    resources: ["policysimulations"]
+    verbs: ["create"]
   - apiGroups: ["records.kap.dev"]
     resources: ["runs/scores"]
     verbs: ["create"]
@@ -62,6 +66,10 @@ rules:
   - apiGroups: ["records.kap.dev"]
     resources: ["agents/runs", "agents/steps", "agents/audit"]
     verbs: ["get"]
+  # Policies evaluated against recorded steps; changes nothing.
+  - apiGroups: ["records.kap.dev"]
+    resources: ["policysimulations"]
+    verbs: ["create"]
   - apiGroups: ["records.kap.dev"]
     resources: ["runs/scores"]
     verbs: ["create"]
@@ -89,6 +97,10 @@ rules:
   - apiGroups: ["records.kap.dev"]
     resources: ["agents/runs", "agents/steps"]
     verbs: ["get"]
+  # Policies evaluated against recorded steps; changes nothing.
+  - apiGroups: ["records.kap.dev"]
+    resources: ["policysimulations"]
+    verbs: ["create"]
   - apiGroups: ["records.kap.dev"]
     resources: ["approvals"]
     verbs: ["get", "list"]
