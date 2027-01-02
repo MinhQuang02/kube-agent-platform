@@ -150,4 +150,4 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Charts of cost, runs, tokens and denied requests in the console
 - [x] Search for agents and pages, filters in the address, and longer lists in the console
 - [x] End-to-end tests
-- [ ] Release v0.11.0
+- [x] Release v0.11.0

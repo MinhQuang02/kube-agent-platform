@@ -16,7 +16,7 @@ signed with cosign:
 
 ```sh
 helm install kap oci://ghcr.io/minhquang02/charts/kap \
-  --version 0.10.0 --namespace kap-system --create-namespace
+  --version 0.11.0 --namespace kap-system --create-namespace
 ```
 
 To install the chart of the `main` branch, which runs the images of the latest
@@ -41,7 +41,7 @@ injected init container needs the `NET_ADMIN` capability; see
 Verify the signature of a chart version before installing it:
 
 ```sh
-cosign verify ghcr.io/minhquang02/charts/kap:0.10.0 \
+cosign verify ghcr.io/minhquang02/charts/kap:0.11.0 \
   --certificate-identity-regexp 'https://github.com/MinhQuang02/kube-agent-platform/.github/workflows/release.yaml@.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -51,7 +51,7 @@ build provenance attestations:
 
 ```sh
 for image in controller server sidecar init console node-agent; do
-  cosign verify "ghcr.io/minhquang02/kap-$image:0.10.0" \
+  cosign verify "ghcr.io/minhquang02/kap-$image:0.11.0" \
     --certificate-identity-regexp 'https://github.com/MinhQuang02/kube-agent-platform/.github/workflows/release.yaml@.*' \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com
 done
@@ -181,7 +181,7 @@ for the server.
 attached to the release before upgrading the chart:
 
 ```sh
-kubectl apply --server-side -f https://github.com/MinhQuang02/kube-agent-platform/releases/download/v0.10.0/crds.yaml
+kubectl apply --server-side -f https://github.com/MinhQuang02/kube-agent-platform/releases/download/v0.11.0/crds.yaml
 ```
 
 Since v0.11.0, resources are [stored in `v1beta1`](versions.md#stored-version); the
