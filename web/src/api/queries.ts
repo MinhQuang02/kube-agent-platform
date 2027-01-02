@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { refOf, rootOf } from "@/lib/runTree";
-import { ApiError, KAP, RECORDS, kubeGet, kubeMergePatch, kubePost, kubePut, request, scoped } from "./client";
+import { ApiError, KAP, RECORDS, kubeGet, kubeList, kubeMergePatch, kubePost, kubePut, request, scoped } from "./client";
 import type {
   Agent,
   AgentAccess,
@@ -53,7 +53,7 @@ export function useNamespaces() {
 export function useAgentSummaries(namespace: string | undefined) {
   return useQuery({
     queryKey: ["agentsummaries", namespace],
-    queryFn: () => kubeGet<List<AgentSummary>>(scoped(RECORDS, namespace, "agentsummaries")),
+    queryFn: () => kubeList<AgentSummary>(scoped(RECORDS, namespace, "agentsummaries")),
     ...live,
   });
 }
@@ -227,7 +227,7 @@ export function useSteps(f: StepFilter, enabled = true) {
 export function useAccesses(namespace: string | undefined, fieldSelector?: string) {
   return useQuery({
     queryKey: ["agentaccesses", namespace, fieldSelector],
-    queryFn: () => kubeGet<List<AgentAccess>>(scoped(RECORDS, namespace, "agentaccesses"), { fieldSelector }),
+    queryFn: () => kubeList<AgentAccess>(scoped(RECORDS, namespace, "agentaccesses"), { fieldSelector }),
     ...live,
   });
 }

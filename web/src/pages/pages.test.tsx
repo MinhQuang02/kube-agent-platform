@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { fakeBackend, renderApp, status } from "@/test/fake";
+import { fakeBackend, renderApp, status, type Call } from "@/test/fake";
 import { agent, revisions, rollingOut, run, step, summary } from "@/test/fixtures";
 
 const RECORDS = "/api/k8s/apis/records.kap.dev/v1beta1";
@@ -48,6 +48,19 @@ describe("sign-in", () => {
 });
 
 describe("fleet", () => {
+  it("shows fleets that the server lists in several pages", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/agentsummaries`]: (c: Call) =>
+        c.query.get("continue") === "page-2"
+          ? { metadata: {}, items: [{ ...summary, metadata: { name: "writer", namespace: "team-b" } }] }
+          : { metadata: { continue: "page-2" }, items: [summary] },
+    });
+    renderApp("/");
+    expect(await screen.findByRole("link", { name: "writer" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "triage" })).toBeInTheDocument();
+    expect(screen.getByText(/^2 of 2 agents/)).toBeInTheDocument();
+  });
+
   it("lists agents with their activity and filters them", async () => {
     fakeBackend({
       [`GET ${RECORDS}/namespaces/team-a/agentsummaries`]: {

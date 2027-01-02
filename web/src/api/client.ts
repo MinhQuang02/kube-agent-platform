@@ -1,6 +1,8 @@
 // The console backend forwards requests under /api/k8s to the Kubernetes API
 // server with the signed-in user's credential.
 
+import type { List } from "./types";
+
 export const KAP = "/apis/kap.dev/v1beta1";
 export const RECORDS = "/apis/records.kap.dev/v1beta1";
 
@@ -57,6 +59,19 @@ export function kubeGet<T>(path: string, query?: Record<string, string | number 
   }
   const qs = params.toString();
   return request<T>(`/api/k8s${path}${qs ? `?${qs}` : ""}`);
+}
+
+/** Reads all pages of a list, for resources that the server lists in pages by itself. */
+export async function kubeList<T>(path: string, query?: Record<string, string | number | undefined>): Promise<List<T>> {
+  const items: T[] = [];
+  let page: List<T>;
+  let next: string | undefined;
+  do {
+    page = await kubeGet<List<T>>(path, { ...query, continue: next });
+    items.push(...page.items);
+    next = page.metadata.continue || undefined;
+  } while (next);
+  return { ...page, items };
 }
 
 /** Applies a JSON merge patch to a Kubernetes resource. */
