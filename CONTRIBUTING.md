@@ -37,6 +37,7 @@ Run `make help` to list all targets. The most common ones are:
 | `make kind-create kind-load helm-deploy` | Run the platform in a local kind cluster with the Helm chart |
 | `make chart-lint` | Lint the Helm chart and render it with each values file in `charts/kap/ci` |
 | `make test-e2e` | Run end-to-end tests against the current kubectl context |
+| `make test-upgrade` | Upgrade an installed release to the working tree, roll it back and upgrade it again |
 | `make test-perf` | Measure the sidecar's latency and memory overhead against the current kubectl context |
 | `make test-load` | Measure the control plane with a large fleet and interrupt its parts, with a PostgreSQL database in `KAP_TEST_DATABASE_URL` |
 | `make web-test` | Lint, type-check and unit test the web console |
@@ -114,7 +115,8 @@ pull request title becomes the commit message on `main`.
 
 Every pull request must pass the CI checks: lint, generated file verification,
 unit and integration tests, vulnerability scanning, image build and end-to-end
-tests on kind.
+tests on kind. Changes of the platform are also tested as an upgrade of the
+latest release, with agents at work and a rollback.
 
 ## Releases
 

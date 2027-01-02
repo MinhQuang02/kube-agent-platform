@@ -163,3 +163,10 @@ jobs:
     uses: ./.github/workflows/verify-release.yaml
     with:
       version: ${{ github.ref_name }}
+
+  upgrade:
+    name: Upgrade from the previous release
+    needs: github-release
+    uses: ./.github/workflows/upgrade.yaml
+    with:
+      to: ${{ github.ref_name }}
