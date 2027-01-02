@@ -82,6 +82,7 @@ flowchart LR
 | Run kill switch for individual runs | Available |
 | Progressive delivery: each change of an agent is a revision that takes over in steps, next to the stable one and with its own grants; gates on failures, denials, cost, duration and evaluation scores of its runs reject it if it is worse | Available |
 | Human approval of sensitive tool calls: `RequireApproval` rules hold calls until a reviewer decides them from `kubectl`, the console or a webhook notification | Available |
+| Simulation of policies: the recorded requests that a new or changed policy would have denied, held or allowed, through the API, `kubectl kap` and the console | Available |
 | MCP tool call authorization with argument-level rules | Available |
 | Agent identity tokens for tool servers: short-lived JWTs naming the agent, pod and run, verifiable with a published key set | Available |
 | Agents that act for their users: users' tokens verified by the sidecar, runs that belong to one user, tool servers and other agents called with exchanged tokens of the user (RFC 8693) that the agent never sees, guardrails on the user's groups, and records of who an agent acted for | Available |
@@ -93,6 +94,7 @@ flowchart LR
 | Flight recorder: every run and step recorded in PostgreSQL, readable with `kubectl get runs.records.kap.dev` and `kubectl get steps.records.kap.dev` through an aggregated API | Available |
 | Evaluation scores: people and evaluation tools rate recorded runs through the API, `kubectl kap` or a scheduled job | Available |
 | Tamper-evident audit log: per-agent hash chains with signed checkpoints, exportable for verification | Available |
+| Capture of prompts, answers and arguments per agent, with redaction of credentials and configured patterns such as personal data | Available |
 | OpenTelemetry traces of every run, following the generative AI semantic conventions and joining callers' traces | Available |
 | Fleet inventory: every agent's declaration, state and activity over the last 24 hours, 7 days and 30 days, with `kubectl get agentsummaries` | Available |
 | Activity over time: runs, requests, denials, tokens and cost per hour or day, for the fleet, a namespace or an agent, through the API, `kubectl kap activity` and the console | Available |
@@ -110,7 +112,7 @@ Install the platform with the Helm chart, here with a PostgreSQL instance for
 evaluation:
 
 ```sh
-helm install kap oci://ghcr.io/minhquang02/charts/kap --version 0.11.0 \
+helm install kap oci://ghcr.io/minhquang02/charts/kap --version 0.12.0 \
   --namespace kap-system --create-namespace --set postgres.enabled=true --wait
 ```
 
@@ -120,7 +122,7 @@ also attaches `install.yaml`, which installs the same platform without Helm.
 Run a minimal task agent and watch its task complete:
 
 ```sh
-kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/v0.11.0/config/samples/quickstart.yaml
+kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/v0.12.0/config/samples/quickstart.yaml
 kubectl get agenttask hello-world --watch
 ```
 
