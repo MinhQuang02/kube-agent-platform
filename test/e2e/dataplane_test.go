@@ -419,6 +419,24 @@ func listRunsWithKubectlClient(t *testing.T, ns, agent, runID string) {
 		t.Errorf("agent summary = %s, %v", raw, err)
 	}
 
+	// The same activity is listed in the hour in which it was recorded.
+	raw, err = rest.Get().AbsPath(recordsAPI[len("https://kubernetes.default.svc"):]+"/namespaces/"+ns+"/activityintervals").
+		Param("labelSelector", "kap.dev/agent="+agent).DoRaw(ctx)
+	if err != nil {
+		t.Fatalf("listing activity: %v", err)
+	}
+	intervals := &recordsv1beta1.ActivityIntervalList{}
+	if err := json.Unmarshal(raw, intervals); err != nil {
+		t.Fatalf("activity = %s, %v", raw, err)
+	}
+	modelCalls := int64(0)
+	for i := range intervals.Items {
+		modelCalls += intervals.Items[i].Activity.ModelCalls
+	}
+	if modelCalls != 1 {
+		t.Errorf("activity = %s, want one model call", raw)
+	}
+
 	// The access graph compares the agent's grants with its recorded use: the
 	// model call is covered by the model grant and the egress connection was
 	// denied without a grant.

@@ -141,3 +141,13 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Metrics and alerts of the server's own work
 - [x] `v1beta1` of both API groups, with `v1alpha1` served for compatibility
 - [x] Release v0.10.0
+
+## Milestone 16: Activity over time
+
+- [x] Resources stored in `v1beta1`, and those of earlier releases migrated by the controller
+- [x] Clusters that enforce permissions on owner references (`OwnerReferencesPermissionEnforcement`)
+- [x] Activity per hour and day in the records API and `kubectl kap activity`
+- [x] Charts of cost, runs, tokens and denied requests in the console
+- [x] Search for agents and pages, filters in the address, and longer lists in the console
+- [x] End-to-end tests
+- [ ] Release v0.11.0
