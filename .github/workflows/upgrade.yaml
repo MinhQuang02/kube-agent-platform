@@ -62,7 +62,7 @@ jobs:
           if [[ -z "$FROM" ]]; then
             releases=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName')
             # The list is sorted together with the release to upgrade to, which ends it.
-            FROM=$(printf '%s\n' $releases "$TO" | sed '/^$/d' | sort -Vu |
+            FROM=$(printf '%s\n' "$releases" "$TO" | sed '/^$/d' | sort -Vu |
               awk -v to="$TO" '$0 == to { exit } { last = $0 } END { print last }')
           fi
           echo "FROM=$FROM" >> "$GITHUB_ENV"
