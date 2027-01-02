@@ -64,7 +64,7 @@ they are observed, not authorized.
 |---|---|
 | `container` | Container of the process. Events of the platform's `kap-sidecar` and `kap-init` containers are not recorded. |
 | `binary` | Path of the executable. |
-| `arguments` | Command line arguments, up to 4 KiB. Recorded only for agents with `spec.observability.payloadCapture: Full`, because arguments can contain secrets. |
+| `arguments` | Command line arguments, up to 4 KiB. Recorded only for agents with `spec.observability.payloadCapture: Full`, because arguments can contain secrets, and [redacted](recorded-content.md#redaction). |
 | `pid`, `uid` | Process and user ID in the container. |
 | `cwd` | Working directory. |
 | `parent` | Executable of the parent process. |

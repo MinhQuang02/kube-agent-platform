@@ -95,6 +95,9 @@ server:
     secretKey: url
   # -- How long recorded runs and steps are kept.
   retention: 720h
+  # -- RE2 regular expressions of content that is not recorded for any agent,
+  # such as personal data. Credentials are always removed.
+  redactPatterns: []
   # -- How often the heads of audit chains are signed.
   auditCheckpointInterval: 5m
   anomalyDetection:

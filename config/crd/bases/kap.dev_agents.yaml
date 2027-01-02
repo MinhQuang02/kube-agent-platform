@@ -298,6 +298,21 @@ spec:
                     - Metadata
                     - Full
                     type: string
+                  redactPatterns:
+                    description: |-
+                      RedactPatterns are RE2 regular expressions of content that is not recorded, such
+                      as personal data. Their matches are replaced in recorded payloads, command lines
+                      and error messages, in addition to credentials and the patterns of the platform.
+                    items:
+                      maxLength: 256
+                      minLength: 1
+                      type: string
+                      x-kubernetes-validations:
+                      - message: must be an RE2 regular expression
+                        rule: '''''.matches(self) in [true, false]'
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: atomic
                 type: object
               owner:
                 description: Owner identifies the team or individual accountable for
@@ -1236,6 +1251,21 @@ spec:
                     - Metadata
                     - Full
                     type: string
+                  redactPatterns:
+                    description: |-
+                      RedactPatterns are RE2 regular expressions of content that is not recorded, such
+                      as personal data. Their matches are replaced in recorded payloads, command lines
+                      and error messages, in addition to credentials and the patterns of the platform.
+                    items:
+                      maxLength: 256
+                      minLength: 1
+                      type: string
+                      x-kubernetes-validations:
+                      - message: must be an RE2 regular expression
+                        rule: '''''.matches(self) in [true, false]'
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: atomic
                 type: object
               owner:
                 description: Owner identifies the team or individual accountable for

@@ -150,8 +150,14 @@ flowchart LR
 - **Unrestricted pod security.** `kap-init` needs `NET_ADMIN`, so namespaces of
   governed pods cannot enforce the `baseline` Pod Security Standard. Admission
   policies other than the platform's should still restrict agent containers.
+- **Recorded payloads.** With `payloadCapture: Full`, everyone who may list the steps of
+  a namespace, which the `view` role includes, can read the prompts, answers and arguments
+  of its agents. Redaction removes credentials in known formats and configured patterns. It
+  is not a guarantee that no secret or personal data is recorded. Capture payloads only
+  for agents that need it, and bind `view` to users who may see what their agents process.
 - **Arguments of held calls.** Approvals record the arguments of the calls
-  they hold, up to 64 KiB, regardless of the agent's payload capture mode, and
+  they hold, up to 64 KiB, regardless of the agent's payload capture mode and without
+  redaction, and
   users who may list approvals can read them. Grant `approvals` to users who
   may see the data agents pass to the tools that require approval.
 - **Users in records.** Runs, steps, approvals and traces of agents with

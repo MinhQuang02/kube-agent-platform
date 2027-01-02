@@ -45,6 +45,9 @@ spec:
             - --anomaly-min-runs={{ $values.anomalyDetection.minRuns }}
             - --anomaly-factor={{ $values.anomalyDetection.factor }}
             {{- end }}
+            {{- range $values.redactPatterns }}
+            - {{ printf "--redact-pattern=%s" . | quote }}
+            {{- end }}
             - --quarantine-on-bypass={{ $values.quarantineOnBypass }}
             {{- if .Values.nodeAgent.enabled }}
             - --node-agent-service-account={{ .Values.nodeAgent.namespace }}/kap-node-agent

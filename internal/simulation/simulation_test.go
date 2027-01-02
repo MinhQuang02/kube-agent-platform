@@ -3,6 +3,7 @@ package simulation
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -160,6 +161,35 @@ func TestOutcomes(t *testing.T) {
 				t.Errorf("examples = %+v, want %s by rule %q", got.Examples, tt.want, tt.rule)
 			}
 		})
+	}
+}
+
+func TestRedactedValues(t *testing.T) {
+	password := rule("password", kapv1beta1.RuleActionDeny, `request.tool.arguments.login.password == "x"`)
+	amount := rule("amount", kapv1beta1.RuleActionDeny, "request.tool.arguments.amount > 100")
+	step := func() *event.Step {
+		return refund(0, args(`{"amount":120,"login":{"user":"bob","password":"[REDACTED]"}}`))
+	}
+	if got := add(t, simulator(t, password), step()); got.Undetermined != 1 || got.Rules[0].Undetermined != 1 {
+		t.Errorf("rule on a redacted value: %+v", got)
+	}
+	if got := add(t, simulator(t, amount), step()); got.Denied != 1 || got.Undetermined != 0 {
+		t.Errorf("rule on another value: %+v", got)
+	}
+
+	text := rule("text", kapv1beta1.RuleActionDeny, `request.agent.text.contains("invoice")`)
+	call := refund(0, args(`{"role":"user","parts":[{"kind":"text","text":"the invoice, key [REDACTED]"}]}`))
+	call.Kind, call.Server, call.Tool, call.Peer, call.Method = event.KindAgentCall, "", "", "team-b/writer", "message/send"
+	if got := add(t, simulator(t, text), call); got.Undetermined != 1 {
+		t.Errorf("rule on a redacted text: %+v", got)
+	}
+
+	many := make([]string, 0, 2*maxRedacted)
+	for i := range 2 * maxRedacted {
+		many = append(many, fmt.Sprintf(`"k%d":"[REDACTED]"`, i))
+	}
+	if got := add(t, simulator(t, amount), refund(0, args(`{"amount":120,`+strings.Join(many, ",")+`}`))); got.Undetermined != 1 {
+		t.Errorf("rule on a payload with many redacted values: %+v", got)
 	}
 }
 

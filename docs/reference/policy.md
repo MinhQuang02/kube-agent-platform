@@ -168,7 +168,7 @@ whose outcome depends on one of them is reported as undetermined:
 
 | Value | When it is not recorded |
 |---|---|
-| `request.tool.arguments`, `request.agent.message`, `request.agent.text` | The agent's `spec.observability.payloadCapture` is not `Full`, or the payload exceeds 64 KiB. |
+| `request.tool.arguments`, `request.agent.message`, `request.agent.text` | The agent's `spec.observability.payloadCapture` is not `Full`, or the payload exceeds 64 KiB. Single values are missing if they were [redacted](recorded-content.md#redaction). |
 | `run.user.groups` | The run acts for a user. |
 | `run.steps`, `run.toolCalls`, `run.tokens`, `run.cost`, `run.elapsedSeconds` | The run started before the simulated period. |
 

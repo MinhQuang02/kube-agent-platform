@@ -36,6 +36,7 @@ decision that changes is superseded by a new record.
 | [0028](0028-api-versions.md) | Serve v1beta1 and v1alpha1 with one schema | Accepted |
 | [0029](0029-stored-version-migration.md) | Migrate stored objects in the controller | Accepted |
 | [0030](0030-policy-simulation.md) | Simulate policies with recorded requests | Accepted |
+| [0031](0031-redaction.md) | Redact recorded content in the server | Accepted |
 
 ## Template
 
