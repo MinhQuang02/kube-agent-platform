@@ -240,6 +240,16 @@ export interface AgentSummary {
   lastActivityTime?: string;
   last24Hours?: Activity;
   last7Days?: Activity;
+  last30Days?: Activity;
+}
+
+/** The activity of a namespace, or of one of its agents, in an hour or a day. */
+export interface ActivityInterval {
+  metadata: ObjectMeta;
+  agent?: string;
+  start: string;
+  end: string;
+  activity: Activity;
 }
 
 export type StepKind =

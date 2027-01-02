@@ -17,6 +17,7 @@ import {
   type StepFilter,
 } from "@/api/queries";
 import type { Activity, Agent, AgentSummary, Condition } from "@/api/types";
+import { ActivityCharts } from "@/components/ActivityCharts";
 import { AccessDetails } from "@/components/AccessDetails";
 import { AnomaliesTable } from "@/components/AnomaliesTable";
 import { HealthBadge } from "@/components/badges";
@@ -29,15 +30,17 @@ import { ScaleAgent, scalable } from "@/components/ScaleAgent";
 import { StatTile } from "@/components/StatTile";
 import { StepFilters } from "@/components/StepFilters";
 import { StepsTable } from "@/components/StepsTable";
+import { PeriodFilter } from "@/components/PeriodFilter";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Empty, QueryState } from "@/components/ui/state";
 import { Tabs } from "@/components/ui/tabs";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
-import { age, count, dollars } from "@/lib/format";
+import { age, count, roundDollars } from "@/lib/format";
 import { useDebounced } from "@/lib/useDebounced";
+import { usePeriod } from "@/lib/usePeriod";
 
-const tabs = ["overview", "revisions", "runs", "steps", "anomalies", "access", "pods"] as const;
+const tabs = ["overview", "activity", "revisions", "runs", "steps", "anomalies", "access", "pods"] as const;
 type Tab = (typeof tabs)[number];
 
 export function AgentPage() {
@@ -73,6 +76,11 @@ export function AgentPage() {
             value: "overview",
             label: "Overview",
             content: <QueryState query={summary}>{(s) => <Overview summary={s} agent={agent.data} />}</QueryState>,
+          },
+          {
+            value: "activity",
+            label: "Activity",
+            content: tab === "activity" && <AgentActivity namespace={namespace} name={name} />,
           },
           ...(agent.data?.spec.rollout
             ? [{ value: "revisions", label: "Revisions", content: tab === "revisions" && <RevisionsTab agent={agent.data} /> }]
@@ -193,8 +201,18 @@ function activityTiles(a: Activity | undefined, period: string) {
         detail={a && `${count(a.modelCalls)} model calls · ${count(a.toolCalls)} tool calls${a.agentCalls ? ` · ${count(a.agentCalls)} agent calls` : ""} · ${count(a.egressConnections)} egress`}
       />
       <StatTile label={`Tokens, ${period}`} icon={Sparkles} value={a ? count(a.inputTokens + a.outputTokens) : "-"} detail={a && `${count(a.inputTokens)} in · ${count(a.outputTokens)} out`} />
-      <StatTile label={`Cost, ${period}`} icon={Coins} value={a ? dollars(a.costMicros) : "-"} />
+      <StatTile label={`Cost, ${period}`} icon={Coins} value={a ? roundDollars(a.costMicros) : "-"} />
     </>
+  );
+}
+
+function AgentActivity({ namespace, name }: { namespace: string; name: string }) {
+  const [period, setPeriod] = usePeriod();
+  return (
+    <div className="flex flex-col gap-4">
+      <PeriodFilter value={period} onChange={setPeriod} />
+      <ActivityCharts namespace={namespace} agent={name} period={period} />
+    </div>
   );
 }
 

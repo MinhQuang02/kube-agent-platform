@@ -21,6 +21,12 @@
   --kap-warning: light-dark(#b57700, #fbb315);
   --kap-critical: #d63637;
   --kap-critical-ink: light-dark(#b42a2b, #f07b7c);
+  /* Series of charts. Neighbors stay distinct with color vision deficiencies; keep the order. */
+  --kap-series-1: light-dark(#2f55e0, #4467ea);
+  --kap-series-2: light-dark(#f47230, #e76624);
+  --kap-series-3: light-dark(#00b894, #00a888);
+  --kap-series-4: light-dark(#f2a600, #d28e05);
+  --kap-series-other: light-dark(#8790ab, #68718f);
   --kap-shadow: light-dark(rgb(18 23 43 / 0.06), rgb(0 0 0 / 0.35));
 }
 :root[data-theme="light"] {

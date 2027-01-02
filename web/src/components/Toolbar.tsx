@@ -22,7 +22,7 @@ export function SearchInput({ className, ...props }: ComponentProps<"input">) {
   );
 }
 
-/** Filters a list by one of a few values, showing how many entries each has. */
+/** Selects one of a few values, and shows how many entries each has if that is known. */
 export function SegmentedFilter<T extends string>({
   label,
   value,
@@ -32,7 +32,7 @@ export function SegmentedFilter<T extends string>({
   label: string;
   value: T;
   onChange: (value: T) => void;
-  options: { value: T; label: string; count: number }[];
+  options: { value: T; label: string; count?: number }[];
 }) {
   return (
     <div role="group" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-lg bg-raised p-0.5">
@@ -45,7 +45,7 @@ export function SegmentedFilter<T extends string>({
           className="inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-muted hover:text-ink aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-card"
         >
           {o.label}
-          <span className="tabular font-normal text-muted">{o.count}</span>
+          {o.count !== undefined && <span className="tabular font-normal text-muted">{o.count}</span>}
         </button>
       ))}
     </div>
