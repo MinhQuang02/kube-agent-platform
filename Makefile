@@ -164,6 +164,11 @@ export DASHBOARD_QUERIES
 test-e2e: ## Run end-to-end tests against the current kubectl context.
 	go test ./test/e2e/... -tags e2e -v -count=1 -timeout 20m
 
+.PHONY: test-upgrade
+test-upgrade: ## Upgrade the Helm release in the current cluster to this chart with the images of TAG, roll it back and upgrade it again.
+	KAP_E2E_UPGRADE_TO="$(CURDIR)/charts/kap --set image.registry=$(REGISTRY) --set image.tag=$(TAG)" \
+		go test ./test/e2e -tags e2e -v -count=1 -timeout 40m -run '^TestUpgrade$$'
+
 .PHONY: test-perf
 test-perf: ## Measure the sidecar's overhead against the current kubectl context.
 	KAP_E2E_PERF=1 go test ./test/e2e/... -tags e2e -v -count=1 -timeout 30m -run TestSidecarOverhead
