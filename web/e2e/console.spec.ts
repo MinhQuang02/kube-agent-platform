@@ -218,6 +218,27 @@ const refunds = {
   },
 };
 
+const simulated = (name: string, evaluated: number, denied: number, held: number, undetermined: number) => ({ name, evaluated, denied, held, allowed: 0, undetermined });
+const example = (outcome: string, rule: string, step: string, hours: number, agent: string, target: string) => ({
+  outcome, rule, step, time: at(-hours * 3_600_000), agent, runID: `run-${step}f3a9c2e1b4d6a`, kind: "ToolCall", target,
+});
+const simulation = {
+  from: at(-7 * 86_400_000),
+  to: at(0),
+  ...simulated("", 18_930, 14, 4, 3),
+  rules: [
+    { name: "review-bulk-close", action: "RequireApproval", matched: 4, failed: 0, undetermined: 0 },
+    { name: "no-external-mail", action: "Deny", matched: 14, failed: 2, undetermined: 3 },
+  ],
+  agents: [simulated("refunds", 6104, 0, 0, 3), simulated("triage", 12_826, 14, 4, 0)],
+  examples: [
+    example("Denied", "no-external-mail", "7", 3, "triage", "mail/send"),
+    example("Held", "review-bulk-close", "4", 9, "triage", "tickets/close_all"),
+    example("Denied", "no-external-mail", "2", 31, "triage", "mail/send"),
+    example("Undetermined", "no-external-mail", "1", 50, "refunds", "mail/send"),
+  ],
+};
+
 const policies = [
   {
     metadata: { name: "ticket-safety", namespace: "team-a", creationTimestamp: at(-9 * 86_400_000) },
@@ -337,6 +358,10 @@ async function mockBackend(page: Page) {
         return json(route, { metadata: {}, items: [approval] });
       case `GET ${KAP}/agentpolicies`:
         return json(route, { metadata: {}, items: policies });
+      case `GET ${KAP}/namespaces/team-a/agentpolicies/ticket-safety`:
+        return json(route, policies[0]);
+      case `POST ${RECORDS}/namespaces/team-a/policysimulations`:
+        return json(route, { metadata: {}, spec: {}, status: simulation }, 201);
       case `GET ${KAP}/agentbudgets`:
         return json(route, { metadata: {}, items: [budget("support", "31.40", "100"), budget("research", "88.12", "100", falling, fallback([{ provider: "openai", replace: ["gpt-5", "gpt-5.1*"], with: "gpt-5-mini" }])), budget("trial", "20", "20", { conditions: [{ type: "Exhausted", status: "True" }] })] });
       case `GET ${RECORDS}/agentaccesses`:
@@ -481,6 +506,16 @@ test("keeps the chosen theme", async ({ page }) => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  test("fits the result of a simulation", async ({ page }) => {
+    await page.goto("/policies/team-a/ticket-safety/simulate");
+    await page.getByLabel("Token").fill("token");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("button", { name: "Simulate" }).click();
+    await expect(page.getByText("Would be held for approval")).toBeInViewport();
+    await page.screenshot({ path: test.info().outputPath("result.png") });
+    expect(await page.locator("html").evaluate((e) => e.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+
   test("fits the screen and opens the navigation", async ({ page }) => {
     await page.goto("/runs/team-a/triage/run-1");
     await page.getByLabel("Token").fill("token");
@@ -499,6 +534,7 @@ test.describe("on a phone", () => {
 for (const [path, heading, text] of [
   ["/agents/team-a/triage", "triage Active", "Service level objectives"],
   ["/policies", "Policies", "ticket-safety"],
+  ["/policies/simulate", "Simulate a policy", "Nothing is applied to the cluster."],
   ["/budgets", "Budgets", "research"],
   ["/access", "Access", "Broad grant"],
   ["/steps", "Steps", "No steps match."],
@@ -528,6 +564,22 @@ test("shows a rollout and the history of revisions", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 2000 });
   expect(await page.locator("html").evaluate((e) => e.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: test.info().outputPath("rollout-phone.png"), fullPage: true });
+});
+
+test("simulates a policy", async ({ page }) => {
+  await page.goto("/policies/team-a/ticket-safety/simulate");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByLabel("Manifest of the policy")).toHaveValue(/name: ticket-safety/);
+  await page.screenshot({ path: test.info().outputPath("manifest.png") });
+  await page.getByRole("button", { name: "Simulate" }).click();
+  await expect(page.getByText("18 requests would have had another outcome.")).toBeVisible();
+  // The result is scrolled into view.
+  await expect(page.getByText("Would be held for approval")).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Agents" })).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath("result.png") });
+  await page.getByText("The ten latest of each outcome.").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("requests.png") });
 });
 
 test("draws the access graph", async ({ page }) => {

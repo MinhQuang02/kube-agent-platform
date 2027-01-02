@@ -12,6 +12,7 @@ import { PoliciesPage, PolicyPage } from "@/pages/PoliciesPage";
 import { RouteError } from "@/pages/RouteError";
 import { RunPage } from "@/pages/RunPage";
 import { RunsPage } from "@/pages/RunsPage";
+import { SimulatePolicyPage } from "@/pages/SimulatePolicyPage";
 import { StepsPage } from "@/pages/StepsPage";
 import { Layout } from "./Layout";
 
@@ -32,7 +33,9 @@ export const routes: RouteObject[] = [
           { path: "anomalies", element: <AnomaliesPage /> },
           { path: "access", element: <AccessPage /> },
           { path: "policies", element: <PoliciesPage /> },
+          { path: "policies/simulate", element: <SimulatePolicyPage /> },
           { path: "policies/:namespace/:name", element: <PolicyPage /> },
+          { path: "policies/:namespace/:name/simulate", element: <SimulatePolicyPage /> },
           { path: "budgets", element: <BudgetsPage /> },
           { path: "audit", element: <AuditPage /> },
           { path: "*", element: <NotFound /> },

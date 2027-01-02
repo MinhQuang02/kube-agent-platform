@@ -20,6 +20,7 @@ installed with the platform as the `kap-console` Deployment and Service in the
 | Anomalies | Behavior that deviates from the agents' recent history, filtered by agent, type and time. The pages of agents and runs show their own anomalies. |
 | Access | The access of every agent with its findings, and reverse queries: the agents that can reach a host, a model, a model provider, a tool, a tool server, an agent or a secret, or that were observed to use a host, a model, a tool or an agent. |
 | Policies | Guardrail policies with their rules, the agents they select and the recent steps their rules matched. |
+| Simulate a policy | The effect that a new policy or a change of an existing one would have had on the requests of the last 24 hours, 7 days or 30 days: the requests it would have denied, held for approval or allowed, by rule and agent, with the latest of them. The manifest is edited in the page and not applied to the cluster. See [Testing a policy](policy.md#testing-a-policy). |
 | Budgets | Budgets with their consumption in the current period against their limits, what happens near and at the limit, and whether models are being replaced. |
 | Audit | Verification of an agent's audit chain against the published checkpoint keys, and export of the chain as JSON. |
 
@@ -102,6 +103,7 @@ namespace except where noted:
 | Runs, Run, Steps | `list`, `get` on `runs.records.kap.dev` and `steps.records.kap.dev`, or on `agents/runs` and `agents/steps` |
 | Access | `get`, `list` on `agentaccesses.records.kap.dev`: the `edit` and `admin` roles |
 | Policies, Budgets | `get`, `list` on `agentpolicies.kap.dev` and `agentbudgets.kap.dev` |
+| Simulate a policy | `create` on `policysimulations.records.kap.dev` and `list` on `steps.records.kap.dev` in the namespace |
 | Pods and events | `list` on `pods` and `events` |
 | Audit | `get` on `agents/audit` in `records.kap.dev`: the `edit` and `admin` roles |
 | Agent and run actions | `patch` on `agents.kap.dev`: the `edit` and `admin` roles |
@@ -116,7 +118,8 @@ server with a `SelfSubjectAccessReview`.
 
 - The console forwards only the requests its pages make: reads of namespaces,
   pods, events and the `kap.dev` and `records.kap.dev` APIs, merge patches of
-  Agents, decisions of approvals and `SelfSubjectAccessReview`s. Watches,
+  Agents, decisions of approvals, simulations of policies, which change nothing, and
+  `SelfSubjectAccessReview`s. Watches,
   other resources and other methods are rejected. Impersonation headers and cookies are removed from
   forwarded requests.
 - Requests to the console's API must carry the `X-KAP-Console` header, which

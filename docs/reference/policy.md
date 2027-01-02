@@ -153,6 +153,8 @@ the past:
 kubectl kap policy simulate -f guardrails.yaml --since 168h
 ```
 
+The web console does the same on the page of the policy, with *Simulate a change*.
+
 The result counts the requests whose outcome would have been another: requests that the
 policy would have denied or held for approval, and requests that the policy of the same
 name denied or held and the new version would not have. The
