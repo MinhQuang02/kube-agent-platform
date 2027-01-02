@@ -49,6 +49,36 @@ rules:
   - get
   - update
 - apiGroups:
+  - apiextensions.k8s.io
+  resourceNames:
+  - agentbudgets.kap.dev
+  - agentpolicies.kap.dev
+  - agentrevisions.kap.dev
+  - agents.kap.dev
+  - agenttasks.kap.dev
+  - identityproviders.kap.dev
+  - modelproviders.kap.dev
+  - toolservers.kap.dev
+  resources:
+  - customresourcedefinitions
+  verbs:
+  - get
+- apiGroups:
+  - apiextensions.k8s.io
+  resourceNames:
+  - agentbudgets.kap.dev
+  - agentpolicies.kap.dev
+  - agentrevisions.kap.dev
+  - agents.kap.dev
+  - agenttasks.kap.dev
+  - identityproviders.kap.dev
+  - modelproviders.kap.dev
+  - toolservers.kap.dev
+  resources:
+  - customresourcedefinitions/status
+  verbs:
+  - update
+- apiGroups:
   - apiregistration.k8s.io
   resourceNames:
   - v1alpha1.records.kap.dev
@@ -140,6 +170,7 @@ rules:
   - delete
   - get
   - list
+  - patch
   - watch
 - apiGroups:
   - kap.dev
@@ -152,6 +183,13 @@ rules:
   - patch
   - update
   - watch
+- apiGroups:
+  - kap.dev
+  resources:
+  - agents/finalizers
+  - agenttasks/finalizers
+  verbs:
+  - update
 - apiGroups:
   - monitoring.coreos.com
   resources:

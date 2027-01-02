@@ -184,10 +184,10 @@ attached to the release before upgrading the chart:
 kubectl apply --server-side -f https://github.com/MinhQuang02/kube-agent-platform/releases/download/v0.10.0/crds.yaml
 ```
 
-Since v0.10.0, the CRDs serve `kap.dev/v1beta1` next to `v1alpha1`, which is deprecated.
-Existing resources need no change; see [API versions](versions.md). You can
-[roll back](../operations/runbook.md#rolling-back) to v0.9.0, since objects are still stored
-in `v1alpha1`. Change manifests to `v1beta1` once you no longer intend to roll back.
+Since v0.11.0, resources are [stored in `v1beta1`](versions.md#stored-version); the
+controller moves existing ones after the upgrade. `v1alpha1` is deprecated, but still
+served, so manifests continue to work. You can
+[roll back](../operations/runbook.md#rolling-back) to v0.10, but not to an older release.
 
 The certificates and keys that the controller generates,
 the serving certificate, the console's session key and the audit signing key,

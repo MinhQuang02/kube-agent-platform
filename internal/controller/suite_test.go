@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
 	sandboxextv1beta1 "sigs.k8s.io/agent-sandbox/extensions/api/v1beta1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -30,6 +31,12 @@ import (
 // k8sClient is an uncached client for test assertions. It is nil when the
 // envtest binaries are not available.
 var k8sClient client.Client
+
+// restConfig and etcdURL reach the envtest control plane and its database.
+var (
+	restConfig *rest.Config
+	etcdURL    string
+)
 
 func TestMain(m *testing.M) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
@@ -62,6 +69,7 @@ func runWithEnvtest(m *testing.M) int {
 		return 1
 	}
 	defer func() { _ = testEnv.Stop() }()
+	restConfig, etcdURL = cfg, testEnv.ControlPlane.Etcd.URL.String()
 
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))

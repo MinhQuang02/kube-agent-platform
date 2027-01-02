@@ -1,0 +1,13 @@
+# A cluster for the end-to-end tests. OwnerReferencesPermissionEnforcement is enabled on
+# OpenShift, but not by default elsewhere: it rejects owner references from components that
+# may not update the finalizers of the owner.
+apiVersion: kind.x-k8s.io/v1alpha4
+kind: Cluster
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        kind: ClusterConfiguration
+        apiServer:
+          extraArgs:
+            enable-admission-plugins: NodeRestriction,OwnerReferencesPermissionEnforcement

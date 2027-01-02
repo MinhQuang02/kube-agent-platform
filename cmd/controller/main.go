@@ -233,6 +233,10 @@ func run(o options) error {
 		return err
 	}
 
+	if err := mgr.Add(&controller.StorageMigrator{Client: direct, Delay: time.Minute, RetryInterval: 5 * time.Minute}); err != nil {
+		return err
+	}
+
 	if o.enableWebhooks {
 		injector, err := setupWebhooks(mgr, o, rotator)
 		if err != nil {

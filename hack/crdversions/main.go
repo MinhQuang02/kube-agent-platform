@@ -17,10 +17,9 @@ import (
 const (
 	current = "v1beta1"
 	earlier = "v1alpha1"
-	// stored is the version in which the API server stores objects. Releases before
-	// v0.10 serve only the earlier version, and can be restored as long as no object is
-	// stored in the current one.
-	stored = earlier
+	// stored is the version in which the API server stores objects. The controller
+	// migrates those that are stored in another one.
+	stored = current
 )
 
 func main() {
