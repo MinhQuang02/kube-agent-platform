@@ -175,6 +175,13 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ObjectMeta: metav1.ObjectMeta{Name: "an-1", Namespace: "team-a", CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Hour))},
 			Agent:      "triage", Run: "run-1", Type: recordsv1beta1.AnomalyNewAccess, Message: "First use of tool tickets/close_all in the agent's recent history",
 		}}})
+	case "GET " + records + "/namespaces/team-a/activityintervals", "GET " + records + "/activityintervals":
+		writeTestJSON(w, http.StatusOK, recordsv1beta1.ActivityIntervalList{Items: []recordsv1beta1.ActivityInterval{
+			{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a"}, Start: started, Activity: recordsv1beta1.Activity{
+				RunsEnded: 4, Steps: 31, Denials: 2, InputTokens: 900, OutputTokens: 100, CostMicros: 1_250_000}},
+			{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a"}, Start: started.Add(2 * time.Hour), Activity: recordsv1beta1.Activity{
+				RunsEnded: 1, Steps: 9, InputTokens: 50, CostMicros: 30_000}},
+		}})
 	case "GET " + records + "/namespaces/team-a/approvals/ap-1":
 		writeTestJSON(w, http.StatusOK, testApproval(recordsv1beta1.ApprovalPending))
 	case "PUT " + records + "/namespaces/team-a/approvals/ap-1/approval":
@@ -581,6 +588,39 @@ func TestAnomaliesCommand(t *testing.T) {
 	}
 	if code, _, errOut := kap("anomalies", "--type", "Other"); code != 1 || !strings.Contains(errOut, "unknown type") {
 		t.Errorf("unknown type: exit %d: %s", code, errOut)
+	}
+}
+
+func TestActivityCommand(t *testing.T) {
+	api, kap := setup(t)
+	code, out, errOut := kap("activity", "--agent", "triage")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	want := `START                  RUNS   STEPS   DENIALS   TOKENS   COST
+2026-12-19 10:00 UTC   4      31      2         1000     $1.25
+2026-12-19 12:00 UTC   1      9       0         50       $0.03
+TOTAL                  5      40      2         1050     $1.28
+`
+	if out != want {
+		t.Errorf("output =\n%s\nwant\n%s", out, want)
+	}
+	for _, want := range []string{"interval=Hour", "labelSelector=kap.dev%2Fagent%3Dtriage", "since=24h0m0s", "timeZone=UTC"} {
+		if q := api.queries[0]; !strings.Contains(q, want) {
+			t.Errorf("query %s lacks %s", q, want)
+		}
+	}
+
+	// Longer periods are divided into days.
+	_, out, _ = kap("activity", "-A", "--since", "720h", "--time-zone", "Europe/Berlin")
+	if !strings.Contains(out, "NAMESPACE") || !strings.Contains(out, "team-a      2026-12-19 ") || strings.Contains(out, "10:00") {
+		t.Errorf("output of all namespaces:\n%s", out)
+	}
+	if q := api.queries[len(api.queries)-1]; !strings.Contains(q, "interval=Day") || !strings.Contains(q, "timeZone=Europe%2FBerlin") {
+		t.Errorf("query of a month = %s", q)
+	}
+	if code, _, errOut := kap("activity", "--interval", "week"); code != 1 || !strings.Contains(errOut, `unknown interval "week"`) {
+		t.Errorf("unknown interval: exit %d: %s", code, errOut)
 	}
 }
 

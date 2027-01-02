@@ -37,6 +37,7 @@ configured with ordinary RBAC rules on the resources of the
 | List or read access graphs | `list` or `get` on `agentaccesses` | `edit`, `admin` |
 | List or read approvals | `list` or `get` on `approvals` | `view`, `edit`, `admin`, `kap-approval-reviewer` |
 | List or read anomalies | `list` or `get` on `anomalies` | `view`, `edit`, `admin` |
+| List activity over time | `list` on `activityintervals` | `view`, `edit`, `admin` |
 | Approve or deny a held tool call | `update` on `approvals/approval` | `admin`, `kap-approval-reviewer` |
 
 To grant access to the runs of one agent only:
@@ -292,7 +293,8 @@ are the namespace's agents.
     "agentCalls": 0, "egressConnections": 0, "denials": 12,
     "inputTokens": 5210400, "outputTokens": 602310, "costMicros": 3984120
   },
-  "last7Days": { "runsEnded": 12015, "...": "..." }
+  "last7Days": { "runsEnded": 12015, "...": "..." },
+  "last30Days": { "runsEnded": 48210, "...": "..." }
 }
 ```
 
@@ -305,7 +307,7 @@ are the namespace's agents.
 | `agents` | Agents the agent may call, as `namespace/name`. |
 | `hosts`, `slos` | Hosts the agent may connect to directly, and the names of its SLOs. |
 | `lastActivityTime` | Time of the agent's most recent recorded step within the retention period. |
-| `last24Hours`, `last7Days` | Totals of the agent's recorded steps over the last 24 and 168 hours, in whole hours including the current one. `runsEnded` counts the runs that reported their end, `denials` the requests that were denied, and `costMicros` the cost of model calls in millionths of a US dollar. Absent when recording is not configured. |
+| `last24Hours`, `last7Days`, `last30Days` | Totals of the agent's recorded steps over the last 24, 168 and 720 hours, in whole hours including the current one and within the retention period. `runsEnded` counts the runs that reported their end, `denials` the requests that were denied, and `costMicros` the cost of model calls in millionths of a US dollar. Absent when recording is not configured. |
 
 ### AgentAccess
 
@@ -450,6 +452,31 @@ metric:
 | `metric.percentile95`, `metric.runs` | The 95th percentile of the runs compared with, and their number. |
 
 Anomalies are removed after the retention period.
+
+### ActivityInterval
+
+An `ActivityInterval` totals the recorded steps of a namespace, or of one of its agents, in
+an hour or a day. Its name and its creation timestamp are the start of the interval.
+
+```json
+{
+  "apiVersion": "records.kap.dev/v1beta1",
+  "kind": "ActivityInterval",
+  "metadata": { "name": "20261218t230000z", "namespace": "team-a", "labels": { "kap.dev/agent": "triage" } },
+  "agent": "triage",
+  "start": "2026-12-19T00:00:00+01:00",
+  "end": "2026-12-20T00:00:00+01:00",
+  "activity": {
+    "runsEnded": 1840, "steps": 6124, "modelCalls": 4410, "toolCalls": 1714,
+    "agentCalls": 0, "egressConnections": 0, "denials": 12,
+    "inputTokens": 5210400, "outputTokens": 602310, "costMicros": 3984120
+  }
+}
+```
+
+`agent` and the label are present if the list was restricted to an agent. `activity` has the
+fields of the totals of an [AgentSummary](#agentsummary). Intervals without activity are not
+listed.
 
 ## Endpoints
 
@@ -722,6 +749,28 @@ table.
 | `fieldSelector` | `type=<type>` and `run=<run>`, separated by a comma. |
 | `since` | An RFC 3339 time or a duration such as `24h`. |
 | `limit`, `continue` | Page through the list, as for runs. |
+
+### List activity over time
+
+```text
+GET /namespaces/{namespace}/activityintervals
+GET /activityintervals
+```
+
+Returns an `ActivityIntervalList`, the earliest interval first. A list of all namespaces has
+an item for each namespace and interval.
+
+| Query parameter | Description |
+|---|---|
+| `interval` | `Hour`, the default, or `Day`. |
+| `since` | An RFC 3339 time or a duration such as `168h`; `24h` by default. Only intervals that start later are listed, so that none is incomplete except the current one. Hours can be listed for 31 days and days for 366, within the retention period. |
+| `timeZone` | The time zone in which days start, as a name of the IANA database such as `Europe/Berlin`; `UTC` by default. Steps are totaled per hour of UTC, so in time zones with an offset of half an hour, the hour around midnight belongs to the day in which it starts. |
+| `labelSelector` | `kap.dev/agent=<agent>` selects the activity of one agent. |
+
+```sh
+kubectl get activityintervals -n team-a
+kubectl get --raw '/apis/records.kap.dev/v1beta1/activityintervals?interval=Day&since=720h&timeZone=Europe/Berlin'
+```
 
 ### Errors
 

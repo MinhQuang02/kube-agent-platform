@@ -168,6 +168,33 @@ pod:
 kubectl kap steps --agent support-assistant --pod support-assistant-6f7c9-2xkqp --kind ProcessExec
 ```
 
+## Activity
+
+### `kubectl kap activity`
+
+Shows the activity of the agents of a namespace in each hour or day: the runs that ended,
+requests, denied requests, tokens and the cost of model calls. Intervals without activity
+are left out.
+
+| Flag | Description |
+|---|---|
+| `-A`, `--all-namespaces` | Show the activity of each namespace. |
+| `--agent` | Show only the activity of one agent. |
+| `--since` | The duration to show, `24h` by default. |
+| `--interval` | `hour` or `day`. By default, periods of more than two days are divided into days. |
+| `--time-zone` | Time zone in which days start, such as `Europe/Berlin`; `UTC` by default. |
+| `-o`, `--output` | `json` or `yaml` instead of a table. |
+
+```text
+$ kubectl kap activity --agent triage --since 96h
+START        RUNS   STEPS   DENIALS   TOKENS     COST
+2026-12-16   1702   5836    9         5420180    $3.71
+2026-12-17   1840   6124    12        5812710    $3.98
+2026-12-18   1655   5570    7         5203944    $3.52
+2026-12-19   412    1398    2         1288031    $0.87
+TOTAL        5609   18928   30        17724865   $12.08
+```
+
 ## Anomalies
 
 ### `kubectl kap anomalies`

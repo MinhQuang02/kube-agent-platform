@@ -69,6 +69,8 @@ type UserAuthenticator interface {
 //	GET /agentaccesses                                     list agentaccesses
 //	GET /namespaces/{namespace}/agentaccesses              list agentaccesses
 //	GET /namespaces/{namespace}/agentaccesses/{name}       get agentaccesses
+//	GET /activityintervals                                 list activityintervals (all namespaces)
+//	GET /namespaces/{namespace}/activityintervals          list activityintervals
 //	GET /approvals                                         list approvals (all namespaces)
 //	GET /namespaces/{namespace}/approvals                  list approvals
 //	GET /namespaces/{namespace}/approvals/{name}           get approvals
@@ -123,6 +125,7 @@ func (a *RecordsAPI) Register(mux *http.ServeMux) {
 	a.registerScores(mux)
 	a.registerApprovals(mux)
 	a.registerAnomalies(mux)
+	a.registerActivity(mux)
 	mux.HandleFunc(recordsGroupPath+"/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeStatus(w, http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed,
@@ -169,6 +172,7 @@ func (a *RecordsAPI) resources(w http.ResponseWriter, r *http.Request) {
 			{Name: resourceApprovals, SingularName: "approval", Namespaced: true, Kind: "Approval", Verbs: []string{"get", "list"}},
 			{Name: resourceApprovals + "/" + subresourceApproval, Namespaced: true, Kind: "Approval", Verbs: []string{"update"}},
 			{Name: resourceAnomalies, SingularName: "anomaly", Namespaced: true, Kind: "Anomaly", Verbs: []string{"get", "list"}},
+			{Name: resourceActivity, SingularName: "activityinterval", Namespaced: true, Kind: "ActivityInterval", Verbs: []string{"list"}},
 		},
 	})
 }

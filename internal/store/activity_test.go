@@ -60,6 +60,9 @@ func TestRecentActivity(t *testing.T) {
 	if a.Week != wantWeek {
 		t.Errorf("week = %+v, want %+v", a.Week, wantWeek)
 	}
+	if a.Month != wantWeek {
+		t.Errorf("month = %+v, want %+v", a.Month, wantWeek)
+	}
 	if !a.LastStepAt.Equal(base.Add(25 * time.Minute)) {
 		t.Errorf("last step = %v", a.LastStepAt)
 	}

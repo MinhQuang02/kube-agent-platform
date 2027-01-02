@@ -246,7 +246,7 @@ for an agent whose runs are scored by a scheduled job.
 
 Every agent has an **agent summary** in the `records.kap.dev` API that
 combines its declaration, its state and its recorded activity over the last 24
-hours and 7 days: runs, steps, denials, tokens and cost. Summaries list the
+hours, 7 days and 30 days: runs, steps, denials, tokens and cost. Summaries list the
 whole fleet, or the agents of a namespace or label selector:
 
 ```sh
@@ -254,7 +254,17 @@ kubectl get agentsummaries -A
 kubectl get agentsummaries -n team-support -l tier=production -o yaml
 ```
 
-See the [API reference](reference/api.md#agentsummary).
+**Activity over time** divides the same totals into hours or days, for each namespace or for
+one agent. It shows when an agent became more expensive, or which team causes the cost of
+a cluster:
+
+```sh
+kubectl kap activity -A --since 720h
+kubectl kap activity -n team-support --agent support-assistant
+```
+
+See the API reference of [agent summaries](reference/api.md#agentsummary) and
+[activity intervals](reference/api.md#activityinterval).
 
 ### Access graphs and blast radius
 
