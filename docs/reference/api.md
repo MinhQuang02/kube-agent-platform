@@ -643,6 +643,7 @@ support-assistant   team-support   Service   Active   2      1840       12      
 | `continue` | Continues a list from the `metadata.continue` value of the previous page. |
 
 Summaries are served without recording, with their activity fields absent.
+The activity in a list may be ten seconds old; the summary of a single agent is current.
 
 For agents with [revisions](../concepts.md#revisions-and-rollouts), `rollout` is the
 phase of the rollout of the latest one, such as `AwaitingPromotion`.
@@ -757,7 +758,7 @@ GET /namespaces/{namespace}/activityintervals
 GET /activityintervals
 ```
 
-Returns an `ActivityIntervalList`, the earliest interval first. A list of all namespaces has
+Returns an `ActivityIntervalList`, the earliest interval first. Lists that cover more than one agent may be ten seconds old. A list of all namespaces has
 an item for each namespace and interval.
 
 | Query parameter | Description |
