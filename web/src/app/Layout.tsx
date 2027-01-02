@@ -1,5 +1,6 @@
 import {
   Activity,
+  ChartColumn,
   FileCheck2,
   LayoutGrid,
   ListChecks,
@@ -28,6 +29,7 @@ const nav: { label: string; items: NavItem[] }[] = [
     label: "Observe",
     items: [
       { to: "/", label: "Fleet", icon: LayoutGrid, end: true },
+      { to: "/activity", label: "Activity", icon: ChartColumn },
       { to: "/runs", label: "Runs", icon: PlayCircle },
       { to: "/steps", label: "Steps", icon: ListChecks },
       { to: "/anomalies", label: "Anomalies", icon: Activity },

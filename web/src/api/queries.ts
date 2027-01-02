@@ -1,7 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { bucketActivity, intervalStarts, localTimeZone, periods, type Period } from "@/lib/activity";
 import { refOf, rootOf } from "@/lib/runTree";
 import { ApiError, KAP, RECORDS, kubeGet, kubeMergePatch, kubePost, kubePut, request, scoped } from "./client";
 import type {
+  ActivityInterval,
   Agent,
   AgentAccess,
   AgentBudget,
@@ -71,6 +73,27 @@ export function useAgent(namespace: string, name: string) {
     queryKey: ["agent", namespace, name],
     queryFn: () => kubeGet<Agent>(`${KAP}/namespaces/${namespace}/agents/${name}`),
     ...live,
+  });
+}
+
+/** Reads the activity in each hour or day of a period, of the fleet, a namespace or an agent. */
+export function useActivity({ namespace, agent, period }: { namespace?: string; agent?: string; period: Period }) {
+  return useQuery({
+    queryKey: ["activityintervals", namespace, agent, period],
+    queryFn: async () => {
+      const starts = intervalStarts(period);
+      const { interval } = periods[period];
+      const list = await kubeGet<List<ActivityInterval>>(scoped(RECORDS, namespace, "activityintervals"), {
+        labelSelector: agent ? `kap.dev/agent=${agent}` : undefined,
+        interval,
+        // Intervals are listed if they start later.
+        since: new Date(starts[0]! - 1000).toISOString(),
+        timeZone: interval === "Day" ? localTimeZone() : undefined,
+      });
+      return { period, buckets: bucketActivity(starts, list.items) };
+    },
+    refetchInterval: 60_000,
+    placeholderData: keepPreviousData,
   });
 }
 

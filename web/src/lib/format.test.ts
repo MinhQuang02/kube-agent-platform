@@ -1,4 +1,4 @@
-import { age, count, dollars, humanDuration, moneyToMicros, percent, sentence, shortDuration, timeUntil } from "./format";
+import { age, axisDollars, costFormat, count, dollars, humanDuration, moneyToMicros, percent, roundDollars, sentence, shortDuration, timeUntil } from "./format";
 
 describe("dollars", () => {
   it.each([
@@ -9,6 +9,28 @@ describe("dollars", () => {
     [-500_000, "-$0.50"],
   ])("formats %d micros as %s", (micros, want) => {
     expect(dollars(micros)).toBe(want);
+  });
+});
+
+describe("rounded dollars", () => {
+  it.each([
+    [0, "$0.00"],
+    [12, "$0.000012"],
+    [6310, "$0.0063"],
+    [123_456, "$0.1235"],
+    [1_234_567, "$1.23"],
+    [1_204_567_891, "$1,204.57"],
+  ])("rounds %d micros to %s", (micros, want) => {
+    expect(roundDollars(micros)).toBe(want);
+  });
+
+  it("compares costs in the same unit", () => {
+    expect([2_500_000, 250_000, 900, 0].map(costFormat(2_500_000))).toEqual(["$2.50", "$0.25", "<$0.01", "$0.00"]);
+    expect(costFormat(40_000)(900)).toBe("$0.0009");
+  });
+
+  it("shortens the labels of an axis", () => {
+    expect([0, 500_000, 20_000_000, 1_500_000_000].map(axisDollars)).toEqual(["$0", "$0.50", "$20", "$1.5K"]);
   });
 });
 

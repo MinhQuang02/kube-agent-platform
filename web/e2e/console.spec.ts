@@ -40,16 +40,19 @@ const other = (namespace: string, name: string, description: string, owner: stri
   ...more,
 });
 
+const idle = { runsEnded: 0, steps: 0, modelCalls: 0, toolCalls: 0, egressConnections: 0, inputTokens: 0, outputTokens: 0, costMicros: 0 };
+const times = (a: typeof summary.last24Hours, n: number) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, Math.round(v * n)]));
+
 const fleet = [
   summary,
   other("team-a", "refunds", "Prepares refunds for review", "payments", 4, { runsEnded: 41, costMicros: 3_870_000, denials: 1 }, { rollout: "Progressing", pods: 5 }),
   other("team-b", "researcher", "Answers questions from the document store", "knowledge", 2, { runsEnded: 128, costMicros: 9_420_000, inputTokens: 842_000 }, { pods: 3 }),
   other("team-b", "release-notes", "Drafts release notes from merged changes", "developer-tools", 190, { runsEnded: 6, costMicros: 410_000 }, { mode: "Scheduled", pods: 0 }),
   other("platform", "cluster-doctor", "Diagnoses failing workloads", "sre", 35, { runsEnded: 17, costMicros: 2_160_000 }, { workload: "Attached", pods: 1 }),
-  other("platform", "backup-auditor", "Checks that backups can be restored", "sre", 600, { runsEnded: 0, costMicros: 0 }, { ready: false, pods: 0 }),
-  other("platform", "invoice-import", "Imports supplier invoices", "finance", 1500, { runsEnded: 0, costMicros: 0 }, { state: "Suspended", pods: 0 }),
+  other("platform", "backup-auditor", "Checks that backups can be restored", "sre", 600, idle, { ready: false, pods: 0 }),
+  other("platform", "invoice-import", "Imports supplier invoices", "finance", 1500, idle, { state: "Suspended", pods: 0 }),
   other("team-c", "web-scout", "Collects public product pages", "growth", 58, { runsEnded: 9, costMicros: 780_000, denials: 212 }, { state: "Quarantined", pods: 1 }),
-];
+].map((a) => ({ ...a, last7Days: times(a.last24Hours, 6.4), last30Days: times(a.last24Hours, 25.7) }));
 
 const access = {
   metadata: { name: "triage", namespace: "team-a" },
@@ -244,6 +247,46 @@ const budget = (name: string, cost: string, limit: string, more = {}, spec = {})
   status: { usage: { cost, tokens: 1_204_000 }, matchedAgents: 3, conditions: [{ type: "Ready", status: "True" }], ...more },
 });
 
+/** The activity of four busy namespaces and two small ones, with a daily rhythm. */
+function activityIntervals(query: URLSearchParams, only?: string) {
+  const daily = query.get("interval") === "Day";
+  const since = new Date(query.get("since") ?? 0);
+  const start = new Date(since);
+  start.setMinutes(0, 0, 0);
+  if (daily) start.setHours(0);
+  const items = [];
+  const scale: Record<string, number> = { "team-b": 1, platform: 0.55, "team-a": 0.42, "team-c": 0.2, finance: 0.06, sandbox: 0.03 };
+  for (let i = 0; start <= new Date(); i++) {
+    const next = new Date(start);
+    if (daily) next.setDate(next.getDate() + 1);
+    else next.setHours(next.getHours() + 1);
+    for (const [namespace, share] of Object.entries(scale)) {
+      if (start <= since || (only && namespace !== only)) continue;
+      const rhythm = 1 + 0.5 * Math.sin((i + namespace.length) * (daily ? 0.9 : 0.26)) + (i % 5) * 0.04;
+      const n = share * rhythm * (daily ? 24 : 1) * (next > new Date() ? 0.4 : 1);
+      items.push({
+        metadata: { name: start.toISOString(), namespace },
+        start: start.toISOString(),
+        end: next.toISOString(),
+        activity: {
+          ...summary.last24Hours,
+          runsEnded: Math.round(14 * n),
+          steps: Math.round(160 * n),
+          modelCalls: Math.round(90 * n),
+          toolCalls: Math.round(60 * n),
+          egressConnections: Math.round(10 * n),
+          denials: namespace === "team-c" && i % 6 === 2 ? Math.round(90 * n) : Math.round(n),
+          inputTokens: Math.round(61_000 * n),
+          outputTokens: Math.round(9_000 * n),
+          costMicros: Math.round(520_000 * n),
+        },
+      });
+    }
+    start.setTime(next.getTime());
+  }
+  return { metadata: {}, items };
+}
+
 async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
@@ -258,7 +301,7 @@ async function mockBackend(page: Page) {
     expect(req.headers()["x-kap-console"]).toBe("1");
     switch (key) {
       case "GET /api/config":
-        return json(route, { auth: "token", version: "v0.10.0 (1a2b3c4)" });
+        return json(route, { auth: "token", version: "v0.11.0 (1a2b3c4)" });
       case "GET /api/session":
         return signedIn ? json(route, { username: "alice" }) : json(route, { message: "not signed in" }, 401);
       case "POST /api/session":
@@ -300,6 +343,10 @@ async function mockBackend(page: Page) {
         return json(route, { metadata: {}, items: [access] });
       case `GET ${RECORDS}/steps`:
         return json(route, { metadata: {}, items: [] });
+      case `GET ${RECORDS}/activityintervals`:
+        return json(route, activityIntervals(url.searchParams));
+      case `GET ${RECORDS}/namespaces/team-a/activityintervals`:
+        return json(route, activityIntervals(url.searchParams, "team-a"));
       default:
         return json(route, { message: `${url.pathname} not found` }, 404);
     }
@@ -348,6 +395,47 @@ test("filters the fleet and links to what needs attention", async ({ page }) => 
   await expect(page.getByRole("link", { name: "triage" })).toBeHidden();
   await page.getByRole("link", { name: "1 tool call awaits approval" }).click();
   await expect(page.getByRole("heading", { name: "Approvals" })).toBeVisible();
+});
+
+test("charts activity over time", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1200 });
+  await page.goto("/activity?period=30d");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const cost = page.getByRole("group", { name: /^Cost per day by namespace/ });
+  await expect(cost.getByTestId("column")).toHaveCount(30);
+  await expect(page.getByText("Other namespaces")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("month.png"), fullPage: true });
+
+  await cost.getByTestId("column").nth(20).hover();
+  await expect(cost.getByText("team-b")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("tooltip.png") });
+
+  await page.getByRole("button", { name: "24 hours" }).click();
+  await expect(page).toHaveURL(/\/activity$/);
+  await expect(page.getByRole("group", { name: /^Runs per hour/ }).getByTestId("column")).toHaveCount(24);
+  await expect(page.getByRole("link", { name: "researcher" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("day.png"), fullPage: true });
+
+  await page.getByRole("button", { name: "Show cost as a table" }).click();
+  await expect(page.getByRole("table", { name: "Cost per hour by namespace" }).getByRole("columnheader", { name: "Total" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("table.png") });
+
+  await page.setViewportSize({ width: 390, height: 2400 });
+  await page.getByRole("button", { name: "Show cost as a chart" }).click();
+  await page.getByRole("button", { name: "30 days" }).click();
+  await expect(cost.getByTestId("column")).toHaveCount(30);
+  expect(await page.locator("html").evaluate((e) => e.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: test.info().outputPath("phone.png"), fullPage: true });
+});
+
+test("charts the activity of an agent", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/agents/team-a/triage?tab=activity&period=7d");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("group", { name: /^Cost per day\./ }).getByTestId("column")).toHaveCount(7);
+  await page.screenshot({ path: test.info().outputPath("agent.png"), fullPage: true });
 });
 
 test("keeps the chosen theme", async ({ page }) => {

@@ -47,6 +47,76 @@ describe("sign-in", () => {
   });
 });
 
+describe("activity", () => {
+  const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+  const interval = (namespace: string, start: number, more: object) => ({
+    metadata: { name: `${start}`, namespace },
+    start: new Date(start).toISOString(),
+    end: new Date(start + 3_600_000).toISOString(),
+    activity: { ...summary.last24Hours, ...more },
+  });
+
+  it("charts the fleet by namespace and lists the agents that cost most", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/activityintervals`]: {
+        metadata: {},
+        items: [
+          interval("team-a", hour - 7_200_000, { costMicros: 1_500_000, runsEnded: 4 }),
+          interval("team-b", hour - 7_200_000, { costMicros: 500_000, runsEnded: 1 }),
+          interval("team-b", hour, { costMicros: 250_000, runsEnded: 2 }),
+        ],
+      },
+      [`GET ${RECORDS}/agentsummaries`]: {
+        metadata: {},
+        items: [summary, { ...summary, metadata: { name: "writer", namespace: "team-b" }, last24Hours: { ...summary.last24Hours, costMicros: 3_750_000 } }],
+      },
+    });
+    renderApp("/activity");
+    const chart = await screen.findByRole("group", { name: /^Cost per hour by namespace/ });
+    expect(within(chart).getAllByTestId("column")).toHaveLength(24);
+    expect(screen.getByText("$2.25")).toBeInTheDocument();
+    expect(calls.find((c) => c.path.endsWith("/activityintervals"))?.query.get("interval")).toBe("Hour");
+
+    // The values are also read with the keyboard.
+    chart.focus();
+    await userEvent.keyboard("{End}{ArrowLeft}{ArrowLeft}");
+    expect(await screen.findByText(/\$2\.00, team-a \$1\.50, team-b \$0\.50$/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Show cost as a table" }));
+    const table = screen.getByRole("table", { name: "Cost per hour by namespace" });
+    expect(within(table).getAllByRole("row")).toHaveLength(25);
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent(/so far.*\$0\.00\$0\.25\$0\.25$/);
+
+    const agents = screen.getAllByRole("link", { name: /^(triage|writer)$/ });
+    expect(agents.map((a) => a.textContent)).toEqual(["writer", "triage"]);
+    expect(screen.getByText("75%")).toBeInTheDocument();
+  });
+
+  it("asks for days in the time zone of the browser", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/namespaces/team-a/activityintervals`]: { metadata: {}, items: [] },
+      [`GET ${RECORDS}/namespaces/team-a/agentsummaries/triage`]: summary,
+      [`GET ${KAP}/namespaces/team-a/agents/triage`]: agent,
+    });
+    renderApp("/agents/team-a/triage?tab=activity&period=7d", "team-a");
+    const chart = await screen.findByRole("group", { name: /^Runs per day/ });
+    expect(within(chart).getAllByTestId("column")).toHaveLength(7);
+    const query = calls.find((c) => c.path.endsWith("/activityintervals"))!.query;
+    expect(query.get("interval")).toBe("Day");
+    expect(query.get("timeZone")).toBeTruthy();
+    expect(query.get("labelSelector")).toBe("kap.dev/agent=triage");
+  });
+
+  it("reports that nothing is recorded", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/activityintervals`]: status(503, { message: "recording is not configured" }),
+      [`GET ${RECORDS}/agentsummaries`]: { metadata: {}, items: [] },
+    });
+    renderApp("/activity");
+    expect(await screen.findByRole("alert")).toHaveTextContent("recording is not configured");
+  });
+});
+
 describe("fleet", () => {
   it("lists agents with their activity and filters them", async () => {
     fakeBackend({

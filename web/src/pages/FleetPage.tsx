@@ -1,7 +1,7 @@
 import { Activity, ArrowDown, ArrowRight, Ban, Bot, CircleAlert, Coins, PlayCircle, Rocket, ShieldAlert, Sparkles, UserCheck } from "lucide-react";
 import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { Link } from "react-router";
-import { useAgentSummaries, useAnomalies, useApprovals, useCan } from "@/api/queries";
+import { useActivity, useAgentSummaries, useAnomalies, useApprovals, useCan } from "@/api/queries";
 import type { AgentSummary } from "@/api/types";
 import { useNamespace } from "@/app/namespace";
 import { HealthBadge, RolloutBadge } from "@/components/badges";
@@ -12,7 +12,7 @@ import { SearchInput, SegmentedFilter, Toolbar } from "@/components/Toolbar";
 import { Card } from "@/components/ui/card";
 import { Empty, QueryState } from "@/components/ui/state";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
-import { age, count, dollars } from "@/lib/format";
+import { age, count, dollars, roundDollars } from "@/lib/format";
 import { agentHealth, type AgentHealth } from "@/lib/health";
 
 const period = "last 24 hours";
@@ -75,6 +75,8 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
   }, [agents, search, state, sort]);
 
   const recorded = agents.some((a) => a.last24Hours);
+  const { namespace } = useNamespace();
+  const hours = useActivity({ namespace, period: "24h" }).data?.buckets.map((b) => b.total);
   const { Active: active, NotReady: notReady, Suspended: suspended, Quarantined: quarantined } = totals.health;
   const states = [`${active} active`, `${suspended} suspended`, `${quarantined} quarantined`];
   if (notReady) states.splice(1, 0, `${notReady} not ready`);
@@ -90,10 +92,10 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
           value={count(agents.length)}
           detail={states.map((s) => s.replaceAll(" ", "\u00a0")).join(" · ")}
         />
-        <StatTile label="Runs" detail={period} icon={PlayCircle} value={recorded ? count(totals.runs) : "-"} />
-        <StatTile label="Denied requests" detail={period} icon={Ban} tone={totals.denials > 0 ? "critical" : undefined} value={recorded ? count(totals.denials) : "-"} />
-        <StatTile label="Tokens" detail={period} icon={Sparkles} value={recorded ? count(totals.tokens) : "-"} />
-        <StatTile label="Cost" detail={period} icon={Coins} value={recorded ? dollars(totals.cost) : "-"} />
+        <StatTile label="Runs" detail={period} icon={PlayCircle} value={recorded ? count(totals.runs) : "-"} trend={hours?.map((h) => h.runsEnded)} />
+        <StatTile label="Denied requests" detail={period} icon={Ban} tone={totals.denials > 0 ? "critical" : undefined} value={recorded ? count(totals.denials) : "-"} trend={hours?.map((h) => h.denials)} />
+        <StatTile label="Tokens" detail={period} icon={Sparkles} value={recorded ? count(totals.tokens) : "-"} trend={hours?.map((h) => h.inputTokens + h.outputTokens)} />
+        <StatTile label="Cost" detail={period} icon={Coins} value={recorded ? roundDollars(totals.cost) : "-"} trend={hours?.map((h) => h.costMicros)} />
       </div>
       <Card>
         <Toolbar summary={`${shown.length} of ${agents.length} agents, activity of the last 24 hours`}>
