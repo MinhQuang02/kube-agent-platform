@@ -185,7 +185,7 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		o.Ledger = st
 		o.Audit = st
 		o.Approvals = st
-		o.Fleet = st
+		o.Fleet = &server.CachedFleet{FleetStore: st}
 		o.AccessUse = st
 		o.Checkpoints = st
 		if err := mgr.Add(maintenance(st, db.retention, o.Logger)); err != nil {
