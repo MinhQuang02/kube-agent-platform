@@ -185,6 +185,9 @@ export interface AgentPolicy {
   status?: { conditions?: Condition[]; matchedAgents: number };
 }
 
+/** The apiVersion of the policies that the console reads and simulates. */
+export const POLICY_API_VERSION = "kap.dev/v1beta1";
+
 export interface AgentBudget {
   metadata: ObjectMeta;
   spec: {
@@ -205,6 +208,36 @@ export interface AgentBudget {
 }
 
 // records.kap.dev/v1beta1
+
+export interface SimulationCounts {
+  evaluated: number;
+  denied: number;
+  held: number;
+  allowed: number;
+  undetermined: number;
+}
+
+export type SimulatedOutcome = "Denied" | "Held" | "Allowed" | "Undetermined";
+
+export interface SimulatedRequest {
+  outcome: SimulatedOutcome;
+  rule?: string;
+  step: string;
+  time: string;
+  agent: string;
+  runID?: string;
+  kind: StepKind;
+  target: string;
+}
+
+export interface PolicySimulationStatus extends SimulationCounts {
+  from: string;
+  to: string;
+  truncated?: boolean;
+  rules: { name: string; action: PolicyRule["action"]; matched: number; failed: number; undetermined: number }[];
+  agents: ({ name: string } & SimulationCounts)[];
+  examples: SimulatedRequest[];
+}
 
 export interface Activity {
   runsEnded: number;

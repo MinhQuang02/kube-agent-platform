@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeBackend, renderApp, status, type Call } from "@/test/fake";
 import { agent, revisions, rollingOut, run, step, summary } from "@/test/fixtures";
@@ -601,6 +601,83 @@ describe("policies", () => {
     expect(await screen.findByText("no-bulk-close")).toBeInTheDocument();
     expect(screen.getByText("tier=prod")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "run-1" })).toBeInTheDocument();
+  });
+});
+
+describe("policy simulation", () => {
+  const policy = {
+    metadata: { name: "safety", namespace: "team-a", creationTimestamp: "2026-12-01T00:00:00Z" },
+    spec: { mode: "Enforce", agentSelector: { matchLabels: { tier: "prod" } }, rules: [{ name: "no-close", action: "Deny", match: { tools: ["tickets/close"] } }] },
+    status: { matchedAgents: 1 },
+  };
+  const counts = { evaluated: 200, denied: 3, held: 0, allowed: 0, undetermined: 1 };
+  const result = {
+    from: "2026-12-26T09:00:00Z",
+    to: "2027-01-02T09:00:00Z",
+    ...counts,
+    rules: [{ name: "no-close", action: "Deny", matched: 4, failed: 0, undetermined: 1 }],
+    agents: [{ name: "triage", ...counts }],
+    examples: [{ outcome: "Denied", rule: "no-close", step: "s1", time: new Date().toISOString(), agent: "triage", runID: "run-1", kind: "ToolCall", target: "tickets/close" }],
+  };
+  const SIMULATIONS = `POST ${RECORDS}/namespaces/team-a/policysimulations`;
+  const editor = () => screen.findByLabelText<HTMLTextAreaElement>("Manifest of the policy", undefined, { timeout: 5000 });
+
+  it("simulates a change of a policy", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${KAP}/namespaces/team-a/agentpolicies/safety`]: policy,
+      [`GET ${RECORDS}/namespaces/team-a/steps`]: { metadata: {}, items: [] },
+      [SIMULATIONS]: { metadata: {}, spec: {}, status: result },
+    });
+    renderApp("/policies/team-a/safety");
+    await userEvent.click(await screen.findByRole("link", { name: "Simulate a change" }));
+    const manifest = await editor();
+    expect(manifest.value).toContain("name: safety");
+    expect(manifest.value).not.toContain("creationTimestamp");
+    fireEvent.change(manifest, { target: { value: manifest.value.replace("tickets/close", "tickets/*") } });
+    await userEvent.click(screen.getByRole("button", { name: "Simulate" }));
+
+    const section = await screen.findByRole("region", { name: "Result" });
+    expect(section).toHaveTextContent("3 requests would have had another outcome.");
+    expect(section).toHaveTextContent("200 requests of 1 agent");
+    expect(section).toHaveTextContent("The outcome of 1 request depends on values that were not recorded");
+    expect(within(section).getByText("tickets/close")).toBeInTheDocument();
+    expect(within(section).getByRole("link", { name: "run-1" })).toHaveAttribute("href", "/runs/team-a/triage/run-1");
+    expect(calls.find((c) => c.path.endsWith("/policysimulations"))?.body).toMatchObject({
+      kind: "PolicySimulation",
+      spec: { policyName: "safety", period: "168h", policy: { ...policy.spec, rules: [{ name: "no-close", match: { tools: ["tickets/*"] } }] } },
+    });
+    expect(screen.queryByText(/has changed since this result/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "24 hours" }));
+    expect(screen.getByText(/has changed since this result/)).toBeInTheDocument();
+  });
+
+  it("reports manifests that cannot be simulated", async () => {
+    const { calls } = fakeBackend({
+      [SIMULATIONS]: status(422, { message: "policy.rules[0].when: undeclared reference to 'tool'", reason: "Invalid" }),
+    });
+    renderApp("/policies/simulate", "team-a");
+    const manifest = await editor();
+    expect(manifest.value).toContain("namespace: team-a");
+    await userEvent.click(screen.getByRole("button", { name: "Simulate" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("undeclared reference to 'tool'");
+
+    fireEvent.change(manifest, { target: { value: "kind: ConfigMap" } });
+    await userEvent.click(screen.getByRole("button", { name: "Simulate" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("has no AgentPolicy");
+    expect(calls.filter((c) => c.path.endsWith("/policysimulations"))).toHaveLength(1);
+  });
+
+  it("is not offered to users who may not simulate", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${KAP}/namespaces/team-a/agentpolicies/safety`]: policy,
+      [`GET ${RECORDS}/namespaces/team-a/steps`]: { metadata: {}, items: [] },
+      "POST /api/k8s/apis/authorization.k8s.io/v1/selfsubjectaccessreviews": { status: { allowed: false } },
+    });
+    renderApp("/policies/team-a/safety");
+    expect(await screen.findByText("no-close")).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/selfsubjectaccessreviews"))).toBe(true));
+    expect(screen.queryByRole("link", { name: "Simulate a change" })).not.toBeInTheDocument();
   });
 });
 

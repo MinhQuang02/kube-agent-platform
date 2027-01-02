@@ -20,6 +20,7 @@ import type {
   List,
   Namespace,
   Pod,
+  PolicySimulationStatus,
   Run,
   StepObject,
   User,
@@ -295,6 +296,27 @@ export function usePolicy(namespace: string, name: string) {
     queryKey: ["agentpolicy", namespace, name],
     queryFn: () => kubeGet<AgentPolicy>(`${KAP}/namespaces/${namespace}/agentpolicies/${name}`),
     ...live,
+  });
+}
+
+export interface PolicySimulationRequest {
+  namespace: string;
+  name?: string;
+  spec: unknown;
+  period: string;
+}
+
+/** Evaluates a policy against recorded requests, without applying it. */
+export function useSimulatePolicy() {
+  return useMutation({
+    mutationFn: async ({ namespace, name, spec, period }: PolicySimulationRequest) => {
+      const simulation = await kubePost<{ status: PolicySimulationStatus }>(scoped(RECORDS, namespace, "policysimulations"), {
+        apiVersion: "records.kap.dev/v1beta1",
+        kind: "PolicySimulation",
+        spec: { policyName: name, policy: spec, period },
+      });
+      return simulation.status;
+    },
   });
 }
 

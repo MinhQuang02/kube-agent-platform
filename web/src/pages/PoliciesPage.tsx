@@ -1,10 +1,11 @@
-import { Eye, ShieldCheck } from "lucide-react";
+import { Eye, FlaskConical, ShieldCheck } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { usePolicies, usePolicy, useSteps } from "@/api/queries";
+import { useCan, usePolicies, usePolicy, useSteps } from "@/api/queries";
 import type { AgentPolicy, Condition, LabelSelector, Step, StepObject } from "@/api/types";
 import { useNamespace } from "@/app/namespace";
 import { PageHeader } from "@/components/PageHeader";
 import { StepsTable } from "@/components/StepsTable";
+import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Empty, QueryState } from "@/components/ui/state";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
@@ -53,12 +54,34 @@ function ready(conditions: Condition[] | undefined) {
   return c.status === "True" ? "Ready" : <span className="text-critical-ink">{c.reason ?? "Not ready"}</span>;
 }
 
+/** Links to the simulation of a policy, for users who may simulate. */
+function SimulateLink({ to, namespace, children }: { to: string; namespace?: string; children: string }) {
+  const can = useCan({ verb: "create", group: "records.kap.dev", resource: "policysimulations", namespace });
+  if (!can.data) return null;
+  return (
+    <Button asChild>
+      <Link to={to}>
+        <FlaskConical aria-hidden />
+        {children}
+      </Link>
+    </Button>
+  );
+}
+
 export function PoliciesPage() {
   const { namespace } = useNamespace();
   const policies = usePolicies(namespace);
   return (
     <>
-      <PageHeader title="Policies" description="Guardrails evaluated for every model call, tool call and egress connection of the agents they select." />
+      <PageHeader
+        title="Policies"
+        description="Guardrails evaluated for every model call, tool call and egress connection of the agents they select."
+        actions={
+          <SimulateLink to="/policies/simulate" namespace={namespace}>
+            Simulate a policy
+          </SimulateLink>
+        }
+      />
       <Card>
         <QueryState query={policies} empty={(l) => !l.items.length && <Empty art="policies" hint="An AgentPolicy denies, audits or holds requests of the agents it selects.">No policies.</Empty>}>
           {(list) => (
@@ -120,6 +143,11 @@ export function PolicyPage() {
         crumbs={[{ label: "Policies", to: "/policies" }]}
         title={name}
         description={namespace}
+        actions={
+          <SimulateLink to={`/policies/${namespace}/${name}/simulate`} namespace={namespace}>
+            Simulate a change
+          </SimulateLink>
+        }
       />
       <QueryState query={policy}>{(p) => <PolicyDetails policy={p} />}</QueryState>
     </>

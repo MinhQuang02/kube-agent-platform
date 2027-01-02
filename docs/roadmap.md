@@ -155,7 +155,7 @@ tested increment. Items may move between milestones as the design evolves; the
 ## Milestone 17: Safe policy changes
 
 - [x] Simulation of a policy with recorded requests, in the records API and `kubectl kap`
-- [ ] Simulation in the console
+- [x] Simulation in the console
 - [x] Upgrade from the previous release and rollback tested in CI
-- [ ] End-to-end tests
+- [x] End-to-end tests
 - [ ] Release v0.12.0
