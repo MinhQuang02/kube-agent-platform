@@ -30,6 +30,7 @@ import (
 
 	kapv1beta1 "github.com/MinhQuang02/kube-agent-platform/api/v1beta1"
 	"github.com/MinhQuang02/kube-agent-platform/internal/memlimit"
+	"github.com/MinhQuang02/kube-agent-platform/internal/redact"
 	"github.com/MinhQuang02/kube-agent-platform/internal/server"
 	"github.com/MinhQuang02/kube-agent-platform/internal/store"
 	"github.com/MinhQuang02/kube-agent-platform/internal/traces"
@@ -73,6 +74,11 @@ func main() {
 		"Period over which access graphs report the use of grants and denied requests.")
 	flag.DurationVar(&o.CheckpointInterval, "audit-checkpoint-interval", 5*time.Minute,
 		"How often the heads of the audit chains are signed.")
+	var redactPatterns []string
+	flag.Func("redact-pattern", "RE2 regular expression of content that is not recorded, in addition to credentials. Can be repeated.", func(p string) error {
+		redactPatterns = append(redactPatterns, p)
+		return nil
+	})
 	flag.StringVar(&nodeAgent, "node-agent-service-account", "kap-node/kap-node-agent",
 		"Service account, as namespace/name, of the node agents that report runtime events. Empty disables runtime events.")
 	flag.StringVar(&o.Namespace, "namespace", envOr("POD_NAMESPACE", "kap-system"), "Namespace of the platform.")
@@ -101,13 +107,18 @@ func main() {
 	}
 	ctrl.SetLogger(logr.FromSlogHandler(log.Handler()))
 	o.Logger = log
+	platformRedactor, err := redact.New(redactPatterns...)
+	if err != nil {
+		log.Error("invalid --redact-pattern", "error", err)
+		os.Exit(1)
+	}
 	log.Info("starting server", "version", version.String(), "memoryLimit", memlimit.Set())
 
 	metricsOpts := metricsserver.Options{BindAddress: metricsAddr, SecureServing: secureMetrics}
 	if secureMetrics {
 		metricsOpts.FilterProvider = filters.WithAuthenticationAndAuthorization
 	}
-	if err := run(o, probeAddr, metricsOpts, db); err != nil {
+	if err := run(o, probeAddr, metricsOpts, db, platformRedactor); err != nil {
 		log.Error("server failed", "error", err)
 		os.Exit(1)
 	}
@@ -121,7 +132,7 @@ type databaseOptions struct {
 	anomalies       store.AnomalyOptions
 }
 
-func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, db databaseOptions) error {
+func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, db databaseOptions, platformRedactor *redact.Redactor) error {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kapv1beta1.AddToScheme(scheme))
@@ -209,6 +220,7 @@ func run(o server.Options, probeAddr string, metricsOpts metricsserver.Options, 
 		o.Recorder = server.Recorders{o.Recorder, tracer}
 		o.Logger.Info("exporting runs as OpenTelemetry traces")
 	}
+	o.Recorder = &server.RedactingRecorder{Next: o.Recorder, Platform: platformRedactor, Agents: mgr.GetClient(), Logger: o.Logger}
 	ready, err := server.Setup(mgr, clientset.AuthenticationV1().TokenReviews(), o)
 	if err != nil {
 		return err

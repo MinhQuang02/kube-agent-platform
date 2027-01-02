@@ -355,7 +355,9 @@ multi-burn-rate alerts. See the [SLO reference](reference/slos.md) and
 
 By default only metadata is recorded: models, tools, token counts, decisions and
 timings. Recording of prompts, completions and tool arguments is enabled per
-agent with `spec.observability.payloadCapture: Full` and is subject to redaction.
+agent with `spec.observability.payloadCapture: Full`. The server removes credentials
+and configured patterns before it records them, see
+[Recorded content](reference/recorded-content.md).
 
 ### Runtime events
 

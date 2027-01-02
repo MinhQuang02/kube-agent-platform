@@ -36,7 +36,8 @@ const (
 	// policy decisions) without prompt, completion or argument content.
 	PayloadCaptureMetadata PayloadCaptureMode = "Metadata"
 
-	// PayloadCaptureFull additionally records redacted request and response content.
+	// PayloadCaptureFull additionally records request and response content, without
+	// credentials and what redactPatterns match.
 	PayloadCaptureFull PayloadCaptureMode = "Full"
 )
 
@@ -599,6 +600,17 @@ type ObservabilitySpec struct {
 	// +kubebuilder:default=Metadata
 	// +optional
 	PayloadCapture PayloadCaptureMode `json:"payloadCapture,omitempty"`
+
+	// RedactPatterns are RE2 regular expressions of content that is not recorded, such
+	// as personal data. Their matches are replaced in recorded payloads, command lines
+	// and error messages, in addition to credentials and the patterns of the platform.
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=256
+	// +kubebuilder:validation:items:XValidation:rule="''.matches(self) in [true, false]",message="must be an RE2 regular expression"
+	// +listType=atomic
+	// +optional
+	RedactPatterns []string `json:"redactPatterns,omitempty"`
 }
 
 // QuarantineSpec describes an active quarantine.

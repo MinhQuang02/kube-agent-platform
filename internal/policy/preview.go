@@ -13,8 +13,10 @@ type Field int
 const (
 	// FieldArguments are the arguments of a tool call.
 	FieldArguments Field = iota
-	// FieldMessage is the message of an agent call, including its text.
+	// FieldMessage is the message of an agent call.
 	FieldMessage
+	// FieldText is the text of an agent call's message.
+	FieldText
 	// FieldUserGroups are the groups of the run's user.
 	FieldUserGroups
 	// FieldRunTotals are the steps, tool calls, tokens, cost and duration of
@@ -22,18 +24,27 @@ const (
 	FieldRunTotals
 )
 
-func (f Field) patterns() []*cel.AttributePatternType {
+// Unknown is a field whose value is not known, or a value within the arguments or the
+// message that Path leads to by the names of fields and the positions in lists.
+type Unknown struct {
+	Field Field
+	Path  []any
+}
+
+func (u Unknown) patterns() []*cel.AttributePatternType {
 	request := func(kind, field string) *cel.AttributePatternType {
 		return cel.AttributePattern("request").QualString(kind).QualString(field)
 	}
 	run := func(field string) *cel.AttributePatternType {
 		return cel.AttributePattern("run").QualString(field)
 	}
-	switch f {
+	switch u.Field {
 	case FieldArguments:
-		return []*cel.AttributePatternType{request("tool", "arguments")}
+		return []*cel.AttributePatternType{within(request("tool", "arguments"), u.Path)}
 	case FieldMessage:
-		return []*cel.AttributePatternType{request("agent", "message"), request("agent", "text")}
+		return []*cel.AttributePatternType{within(request("agent", "message"), u.Path)}
+	case FieldText:
+		return []*cel.AttributePatternType{request("agent", "text")}
 	case FieldUserGroups:
 		return []*cel.AttributePatternType{run("user").QualString("groups")}
 	case FieldRunTotals:
@@ -41,6 +52,20 @@ func (f Field) patterns() []*cel.AttributePatternType {
 	default:
 		return nil
 	}
+}
+
+func within(p *cel.AttributePatternType, path []any) *cel.AttributePatternType {
+	for _, element := range path {
+		switch e := element.(type) {
+		case string:
+			p = p.QualString(e)
+		case int:
+			p = p.QualInt(int64(e))
+		default:
+			return p
+		}
+	}
+	return p
 }
 
 // RuleOutcome tells whether a rule applies to a request.
@@ -63,7 +88,7 @@ const (
 // fields are not known, and returns the outcomes in the order of the rules. The
 // policy must have been compiled by the compiler that ForPreview returns. Like
 // Authorize, it treats a rule whose condition fails as matching.
-func (p *CompiledPolicy) Preview(in Input, unknown ...Field) ([]RuleOutcome, error) {
+func (p *CompiledPolicy) Preview(in Input, unknown ...Unknown) ([]RuleOutcome, error) {
 	outcomes := make([]RuleOutcome, len(p.Rules))
 	var vars cel.PartialActivation
 	for i := range p.Rules {
@@ -77,8 +102,8 @@ func (p *CompiledPolicy) Preview(in Input, unknown ...Field) ([]RuleOutcome, err
 		}
 		if vars == nil {
 			var patterns []*cel.AttributePatternType
-			for _, f := range unknown {
-				patterns = append(patterns, f.patterns()...)
+			for _, u := range unknown {
+				patterns = append(patterns, u.patterns()...)
 			}
 			var err error
 			if vars, err = cel.PartialVars(activation(&in), patterns...); err != nil {

@@ -218,9 +218,9 @@ func TestGuardrails(t *testing.T) {
 			AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"guardrails": "on"}},
 			Mode:          kapv1beta1.PolicyModeDryRun,
 			Rules: []kapv1beta1.PolicyRule{{
-				Name: "no-secrets", Action: kapv1beta1.RuleActionDeny,
+				Name: "no-notes", Action: kapv1beta1.RuleActionDeny,
 				Match: kapv1beta1.RuleMatch{Tools: []string{"mock-tools/echo"}},
-				When:  `has(request.tool.arguments.secret)`,
+				When:  `has(request.tool.arguments.note)`,
 			}},
 		},
 	}}
@@ -236,7 +236,7 @@ func TestGuardrails(t *testing.T) {
 			Models: []kapv1beta1.ModelAccess{{Provider: "mock", Allow: []string{"mock-1"}}},
 			Tools:  []kapv1beta1.ToolAccess{{Server: "mock-tools", Allow: []string{"echo", "create_issue", "whoami"}}},
 			// Simulated policies need the arguments of the calls.
-			Observability: &kapv1beta1.ObservabilitySpec{PayloadCapture: kapv1beta1.PayloadCaptureFull},
+			Observability: &kapv1beta1.ObservabilitySpec{PayloadCapture: kapv1beta1.PayloadCaptureFull, RedactPatterns: []string{`\bemp-\d+\b`}},
 		},
 	}
 	_, results, logs := runTask(t, ns, agent, `
@@ -246,7 +246,7 @@ model model-not-granted guard mock-2
 tool issue-ops guard create_issue '{"project":"OPS"}'
 tool issue-hr guard create_issue '{"project":"HR"}'
 tool delete-repo guard delete_repo '{"name":"prod"}'
-tool echo-secret guard echo '{"secret":"x"}'
+tool echo-note guard echo '{"note":"hi","author":"by emp-17","password":"x"}'
 tool unstorable guard 'x\u0000' '{"y":"\u0000"}'
 `)
 
@@ -260,7 +260,7 @@ tool unstorable guard 'x\u0000' '{"y":"\u0000"}'
 		"issue-ops":         {status: 200, code: "none"},
 		"issue-hr":          {status: 200, code: "kap_denied", isError: true},
 		"delete-repo":       {status: 200, code: "kap_denied", isError: true},
-		"echo-secret":       {status: 200, code: "none"},
+		"echo-note":         {status: 200, code: "none"},
 		"unstorable":        {status: 200, code: "kap_denied", isError: true},
 	}
 	for label, w := range want {
@@ -300,17 +300,22 @@ tool unstorable guard 'x\u0000' '{"y":"\u0000"}'
 	echo := findStep(t, steps, "the call matching a dry-run rule", tool("echo", true))
 	dryRun := false
 	for _, m := range echo.Decision.Matches {
-		dryRun = dryRun || (m.Rule == "no-secrets" && m.DryRun)
+		dryRun = dryRun || (m.Rule == "no-notes" && m.DryRun)
 	}
 	if !dryRun {
 		t.Errorf("dry-run decision = %+v", echo.Decision)
+	}
+	// Credentials and what the agent's patterns match are not recorded.
+	var args map[string]string
+	if err := json.Unmarshal(echo.Request, &args); err != nil || args["password"] != "[REDACTED]" || args["author"] != "by [REDACTED]" {
+		t.Errorf("recorded arguments = %s, %v", echo.Request, err)
 	}
 
 	// Simulations tell what the policies would have done to these requests: the granted
 	// model call and the three granted tool calls.
 	enforced := simulate(t, ns, policies[1])
 	if want := (recordsv1beta1.SimulationCounts{Evaluated: 4, Denied: 1}); enforced.SimulationCounts != want ||
-		len(enforced.Examples) != 1 || enforced.Examples[0].Target != "mock-tools/echo" || enforced.Examples[0].Rule != "no-secrets" {
+		len(enforced.Examples) != 1 || enforced.Examples[0].Target != "mock-tools/echo" || enforced.Examples[0].Rule != "no-notes" {
 		t.Errorf("simulation of the dry-run policy = %+v, want %+v", enforced, want)
 	}
 	changed := policies[0].DeepCopy()

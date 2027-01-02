@@ -140,6 +140,7 @@ cluster with JSON export to `nodeAgent.exportFile`; see the
 | `server.database.existingSecret` | `""` | Secret with the PostgreSQL connection string. |
 | `server.database.secretKey` | `url` | Key of the connection string. |
 | `server.retention` | `720h` | How long runs and steps are kept. |
+| `server.redactPatterns` | `[]` | RE2 regular expressions of content that is not recorded for any agent, in addition to credentials. See [Recorded content](recorded-content.md#redaction). |
 | `server.auditCheckpointInterval` | `5m` | How often the heads of audit chains are signed. |
 | `server.anomalyDetection.enabled` | `true` | Report [anomalies](../concepts.md#anomalies) of agents. |
 | `server.anomalyDetection.window` | `336h` | Period of recent history that agents are compared with. |

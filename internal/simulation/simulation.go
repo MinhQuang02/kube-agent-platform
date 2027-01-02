@@ -15,6 +15,7 @@ import (
 	"github.com/MinhQuang02/kube-agent-platform/internal/dataplane/event"
 	"github.com/MinhQuang02/kube-agent-platform/internal/money"
 	"github.com/MinhQuang02/kube-agent-platform/internal/policy"
+	"github.com/MinhQuang02/kube-agent-platform/internal/redact"
 )
 
 // maxExamples is the number of requests that are reported of each outcome.
@@ -78,7 +79,7 @@ func (s *Simulator) Add(step *event.Step) error {
 	state, known := s.runs.before(step)
 	in.Run = state
 	if !known {
-		unknown = append(unknown, policy.FieldRunTotals)
+		unknown = append(unknown, policy.Unknown{Field: policy.FieldRunTotals})
 	}
 	s.runs.add(step)
 	if src := step.Decision.Source; src == policy.SourceCapability || src == policy.SourceAgentState {
@@ -243,9 +244,9 @@ func (s *Simulator) compare(step *event.Step, outcomes []policy.RuleOutcome) (re
 
 // input returns what the policy was given to decide about a recorded request, without
 // the totals of the run, and the fields that the record lacks.
-func input(step *event.Step, labels map[string]string) (policy.Input, []policy.Field, bool) {
+func input(step *event.Step, labels map[string]string) (policy.Input, []policy.Unknown, bool) {
 	in := policy.Input{Agent: policy.Agent{Name: step.Agent, Namespace: step.Namespace, Mode: step.Mode, Labels: labels}}
-	var unknown []policy.Field
+	var unknown []policy.Unknown
 	switch step.Kind {
 	case event.KindModelCall:
 		in.Request = policy.Request{Operation: kapv1beta1.OperationModelCall, Provider: step.Provider, Model: step.Model}
@@ -253,8 +254,9 @@ func input(step *event.Step, labels map[string]string) (policy.Input, []policy.F
 		in.Request = policy.Request{Operation: kapv1beta1.OperationToolCall, Server: step.Server, Tool: step.Tool}
 		if args, ok := object(step.Request); ok {
 			in.Request.Arguments = args
+			unknown = append(unknown, redacted(policy.FieldArguments, args)...)
 		} else {
-			unknown = append(unknown, policy.FieldArguments)
+			unknown = append(unknown, policy.Unknown{Field: policy.FieldArguments})
 		}
 	case event.KindAgentCall:
 		namespace, name, _ := strings.Cut(step.Peer, "/")
@@ -262,8 +264,12 @@ func input(step *event.Step, labels map[string]string) (policy.Input, []policy.F
 			Peer: policy.AgentRef{Namespace: namespace, Name: name}}
 		if message, ok := object(step.Request); ok {
 			in.Request.Message, in.Request.Text = message, a2a.MessageText(message)
+			unknown = append(unknown, redacted(policy.FieldMessage, message)...)
+			if strings.Contains(in.Request.Text, redact.Marker) {
+				unknown = append(unknown, policy.Unknown{Field: policy.FieldText})
+			}
 		} else {
-			unknown = append(unknown, policy.FieldMessage)
+			unknown = append(unknown, policy.Unknown{Field: policy.FieldMessage}, policy.Unknown{Field: policy.FieldText})
 		}
 	case event.KindEgress:
 		in.Request = policy.Request{Operation: kapv1beta1.OperationEgress, Host: step.Host, Port: step.Port}
@@ -271,9 +277,39 @@ func input(step *event.Step, labels map[string]string) (policy.Input, []policy.F
 		return in, nil, false
 	}
 	if step.User != nil {
-		unknown = append(unknown, policy.FieldUserGroups)
+		unknown = append(unknown, policy.Unknown{Field: policy.FieldUserGroups})
 	}
 	return in, unknown, true
+}
+
+// maxRedacted is the number of redacted values of a payload that are told apart.
+const maxRedacted = 32
+
+// redacted returns the values of a payload that were not recorded as they were.
+func redacted(field policy.Field, payload map[string]any) []policy.Unknown {
+	var out []policy.Unknown
+	var visit func(v any, path []any)
+	visit = func(v any, path []any) {
+		switch v := v.(type) {
+		case string:
+			if strings.Contains(v, redact.Marker) {
+				out = append(out, policy.Unknown{Field: field, Path: slices.Clone(path)})
+			}
+		case map[string]any:
+			for name, value := range v {
+				visit(value, append(path, name))
+			}
+		case []any:
+			for i, value := range v {
+				visit(value, append(path, i))
+			}
+		}
+	}
+	visit(payload, nil)
+	if len(out) > maxRedacted {
+		return []policy.Unknown{{Field: field}}
+	}
+	return out
 }
 
 // object decodes a captured payload. Nothing is captured of a payload that is not an

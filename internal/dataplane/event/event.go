@@ -158,7 +158,8 @@ type Step struct {
 	DurationMS int64    `json:"durationMs"`
 	Error      string   `json:"error,omitempty"`
 
-	// Request and Response hold redacted payloads when payload capture is Full.
+	// Request and Response hold the payloads when payload capture is Full. The server
+	// redacts them before they are recorded.
 	Request  json.RawMessage `json:"request,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 
