@@ -94,12 +94,13 @@ flowchart LR
 | Evaluation scores: people and evaluation tools rate recorded runs through the API, `kubectl kap` or a scheduled job | Available |
 | Tamper-evident audit log: per-agent hash chains with signed checkpoints, exportable for verification | Available |
 | OpenTelemetry traces of every run, following the generative AI semantic conventions and joining callers' traces | Available |
-| Fleet inventory: every agent's declaration, state and activity over the last 24 hours and 7 days, with `kubectl get agentsummaries` | Available |
+| Fleet inventory: every agent's declaration, state and activity over the last 24 hours, 7 days and 30 days, with `kubectl get agentsummaries` | Available |
+| Activity over time: runs, requests, denials, tokens and cost per hour or day, for the fleet, a namespace or an agent, through the API, `kubectl kap activity` and the console | Available |
 | Access graphs and blast radius: grants, credentials, readable secrets and RBAC permissions of every agent compared with its observed use, with findings and reverse queries | Available |
 | Anomaly detection: first uses of models, tools, hosts and programs, and runs far above an agent's usual totals, compared with the agent's own history | Available |
 | Runtime events: process executions, network connections and credential file accesses observed by Tetragon in agent containers, recorded in run timelines | Available |
-| `kubectl kap` plugin: run timelines, run stop, rollouts, approvals, anomalies, suspend, quarantine, audit export and verification | Available |
-| Web console: fleet, agent details, rollouts, run timelines, steps, access graphs and reverse queries, policies, budgets, approvals, anomalies, audit verification and incident actions, with each user's own Kubernetes permissions | Available |
+| `kubectl kap` plugin: run timelines, activity, run stop, rollouts, approvals, anomalies, suspend, quarantine, audit export and verification | Available |
+| Web console: fleet, charts of activity and cost, agent details, rollouts, run timelines, steps, access graphs and reverse queries, policies, budgets, approvals, anomalies, audit verification and incident actions, with each user's own Kubernetes permissions | Available |
 
 ## Quick start
 
@@ -109,7 +110,7 @@ Install the platform with the Helm chart, here with a PostgreSQL instance for
 evaluation:
 
 ```sh
-helm install kap oci://ghcr.io/minhquang02/charts/kap --version 0.10.0 \
+helm install kap oci://ghcr.io/minhquang02/charts/kap --version 0.11.0 \
   --namespace kap-system --create-namespace --set postgres.enabled=true --wait
 ```
 
@@ -119,7 +120,7 @@ also attaches `install.yaml`, which installs the same platform without Helm.
 Run a minimal task agent and watch its task complete:
 
 ```sh
-kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/v0.10.0/config/samples/quickstart.yaml
+kubectl apply -f https://raw.githubusercontent.com/MinhQuang02/kube-agent-platform/v0.11.0/config/samples/quickstart.yaml
 kubectl get agenttask hello-world --watch
 ```
 
