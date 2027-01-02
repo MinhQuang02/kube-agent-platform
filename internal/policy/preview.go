@@ -1,0 +1,101 @@
+package policy
+
+import (
+	"cel.dev/cel-go/cel"
+	"cel.dev/cel-go/common/types"
+)
+
+// Field is a part of the variables of conditions whose value may not be known
+// when a policy is evaluated against a request of the past.
+type Field int
+
+// Fields that recorded requests may lack.
+const (
+	// FieldArguments are the arguments of a tool call.
+	FieldArguments Field = iota
+	// FieldMessage is the message of an agent call, including its text.
+	FieldMessage
+	// FieldUserGroups are the groups of the run's user.
+	FieldUserGroups
+	// FieldRunTotals are the steps, tool calls, tokens, cost and duration of
+	// the run before the request.
+	FieldRunTotals
+)
+
+func (f Field) patterns() []*cel.AttributePatternType {
+	request := func(kind, field string) *cel.AttributePatternType {
+		return cel.AttributePattern("request").QualString(kind).QualString(field)
+	}
+	run := func(field string) *cel.AttributePatternType {
+		return cel.AttributePattern("run").QualString(field)
+	}
+	switch f {
+	case FieldArguments:
+		return []*cel.AttributePatternType{request("tool", "arguments")}
+	case FieldMessage:
+		return []*cel.AttributePatternType{request("agent", "message"), request("agent", "text")}
+	case FieldUserGroups:
+		return []*cel.AttributePatternType{run("user").QualString("groups")}
+	case FieldRunTotals:
+		return []*cel.AttributePatternType{run("steps"), run("toolCalls"), run("tokens"), run("cost"), run("elapsedSeconds")}
+	default:
+		return nil
+	}
+}
+
+// RuleOutcome tells whether a rule applies to a request.
+type RuleOutcome int
+
+// Outcomes of rules.
+const (
+	// RuleNotMatched means that the rule does not apply.
+	RuleNotMatched RuleOutcome = iota
+	// RuleMatched means that the rule applies.
+	RuleMatched
+	// RuleFailed means that the rule applies because its condition could not
+	// be evaluated.
+	RuleFailed
+	// RuleUndetermined means that it depends on a value that is not known.
+	RuleUndetermined
+)
+
+// Preview evaluates each rule of the policy against a request of which some
+// fields are not known, and returns the outcomes in the order of the rules. The
+// policy must have been compiled by the compiler that ForPreview returns. Like
+// Authorize, it treats a rule whose condition fails as matching.
+func (p *CompiledPolicy) Preview(in Input, unknown ...Field) ([]RuleOutcome, error) {
+	outcomes := make([]RuleOutcome, len(p.Rules))
+	var vars cel.PartialActivation
+	for i := range p.Rules {
+		r := &p.Rules[i]
+		if !matchesTarget(&r.Match, &in.Request) {
+			continue
+		}
+		if r.Condition == nil {
+			outcomes[i] = RuleMatched
+			continue
+		}
+		if vars == nil {
+			var patterns []*cel.AttributePatternType
+			for _, f := range unknown {
+				patterns = append(patterns, f.patterns()...)
+			}
+			var err error
+			if vars, err = cel.PartialVars(activation(&in), patterns...); err != nil {
+				return nil, err
+			}
+		}
+		out, _, err := r.Condition.Eval(vars)
+		switch {
+		case err != nil:
+			outcomes[i] = RuleFailed
+		case types.IsUnknown(out):
+			outcomes[i] = RuleUndetermined
+		case out == types.True:
+			outcomes[i] = RuleMatched
+		case out != types.False:
+			outcomes[i] = RuleFailed
+		}
+	}
+	return outcomes, nil
+}

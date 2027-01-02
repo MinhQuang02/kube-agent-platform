@@ -255,6 +255,45 @@ kubectl kap approve 3f9c2a7b1e0d4c5a -n shop --reason "verified with the custome
 kubectl kap deny 3f9c2a7b1e0d4c5a -n shop --reason "refunds of this order are disputed"
 ```
 
+## Policies
+
+### `kubectl kap policy simulate [POLICY]`
+
+Evaluates an AgentPolicy against the recorded requests of the agents that it selects, and
+shows those that it would have denied, held for approval or allowed in contrast to what
+happened. The policy is read from a file, or from the cluster if no file is given. See
+[Testing a policy](policy.md#testing-a-policy) for what is compared.
+
+| Flag | Description |
+|---|---|
+| `-f`, `--filename` | File that contains the policy, or `-` for the standard input. Other objects in it are skipped. If it has several policies, name one. |
+| `--agent` | Evaluate only the requests of one agent. |
+| `--since` | The duration to go back, `24h` by default. |
+| `-o`, `--output` | `json` or `yaml` instead of a summary. |
+
+```text
+$ kubectl kap policy simulate -f guardrails.yaml --since 168h -n shop
+Evaluated 18930 requests of 2 agents, from 2026-12-26 09:00 UTC to 2027-01-02 09:00 UTC.
+
+  14      would have been denied
+  0       would have been held for approval
+  0       were denied or held, and would have been allowed
+  3       depend on values that were not recorded
+  18913   would have had the same outcome
+
+RULE            ACTION   MATCHED   FAILED   UNDETERMINED
+large-refunds   Deny     14        2        3
+
+AGENT     REQUESTS   DENIED   HELD   ALLOWED   UNDETERMINED
+billing   6104       0        0      0         3
+support   12826      14       0      0         0
+
+Latest requests of each outcome:
+OUTCOME        AGE   AGENT     RUN                    KIND       TARGET        RULE
+Denied         3h    support   run-7f3a9c2e1b4d6a80   ToolCall   shop/refund   large-refunds
+Undetermined   2d    billing   run-5b0e6d1f7c2a9438   ToolCall   shop/refund   large-refunds
+```
+
 ## Agents
 
 | Command | Effect |
@@ -357,6 +396,7 @@ kubectl kap audit verify -f triage-audit.json --keys audit-keys.pem
 | `runs stop`, `suspend`, `resume`, `quarantine`, `release` | `patch` on `agents.kap.dev` |
 | `rollout status`, `rollout history` | `get` on `agents.kap.dev` and `list` on `agentrevisions.kap.dev` |
 | `rollout promote`, `reject`, `retry` and `undo` | These, and `patch` on `agents.kap.dev` |
+| `policy simulate` | `create` on `policysimulations` and `list` on `steps` in `records.kap.dev`; without a file, `get` on `agentpolicies.kap.dev` |
 | `anomalies` | `list` on `anomalies.records.kap.dev` in the namespace, or cluster-wide with `-A` |
 | `approvals`, `approvals show` | `list` or `get` on `approvals.records.kap.dev` |
 | `approve`, `deny` | `update` on `approvals/approval` in `records.kap.dev`, and membership in the reviewers of the rules that list reviewers |

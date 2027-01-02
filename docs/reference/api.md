@@ -38,6 +38,7 @@ configured with ordinary RBAC rules on the resources of the
 | List or read approvals | `list` or `get` on `approvals` | `view`, `edit`, `admin`, `kap-approval-reviewer` |
 | List or read anomalies | `list` or `get` on `anomalies` | `view`, `edit`, `admin` |
 | List activity over time | `list` on `activityintervals` | `view`, `edit`, `admin` |
+| Simulate a policy | `create` on `policysimulations` and `list` on `steps` in the namespace | `view`, `edit`, `admin` |
 | Approve or deny a held tool call | `update` on `approvals/approval` | `admin`, `kap-approval-reviewer` |
 
 To grant access to the runs of one agent only:
@@ -773,6 +774,58 @@ kubectl get activityintervals -n team-a
 kubectl get --raw '/apis/records.kap.dev/v1beta1/activityintervals?interval=Day&since=720h&timeZone=Europe/Berlin'
 ```
 
+### Simulate a policy
+
+```text
+POST /namespaces/{namespace}/policysimulations
+```
+
+Evaluates an AgentPolicy against the recorded requests of the agents that it selects, and
+returns those whose outcome it would have changed. [Testing a
+policy](policy.md#testing-a-policy) describes what is compared. Nothing is stored or changed.
+
+| Field of `spec` | Description |
+|---|---|
+| `policy` | The `spec` of the AgentPolicy. Fields that do not exist are rejected. |
+| `policyName` | The name of the AgentPolicy in the namespace that the policy replaces. Without a name, it is evaluated in addition to all policies. |
+| `agent` | Evaluates only the requests of this agent. |
+| `period` | How far to go back, `24h` by default. |
+
+```sh
+kubectl create --raw /apis/records.kap.dev/v1beta1/namespaces/shop/policysimulations -f - <<EOF
+{
+  "apiVersion": "records.kap.dev/v1beta1",
+  "kind": "PolicySimulation",
+  "spec": {
+    "policyName": "refund-limits",
+    "policy": {
+      "rules": [{"name": "large-refunds", "action": "Deny", "match": {"tools": ["shop/refund"]},
+                 "when": "request.tool.arguments.amount > 100"}]
+    },
+    "period": "168h"
+  }
+}
+EOF
+```
+
+The response is the object with a `status`:
+
+| Field of `status` | Description |
+|---|---|
+| `from`, `to` | The period that was evaluated. |
+| `truncated` | Set if the period has more than 100,000 requests. Only the latest are evaluated, and `from` is the time of the earliest of them. |
+| `evaluated` | Requests that the policy was evaluated for. Requests that the agent's grants do not cover are not among them. |
+| `denied`, `held` | Requests that would have been denied or held for approval, and were not. |
+| `allowed` | Requests that were denied or held, and would have been allowed. |
+| `undetermined` | Requests whose outcome depends on a value that was not recorded. |
+| `rules` | For each rule, the requests that it `matched`, those of them for which its condition `failed`, and those for which it is `undetermined`, whether or not the outcome changes. |
+| `agents` | The counts of each selected agent. |
+| `examples` | The ten latest requests of each outcome, with the rule that decides it. |
+
+A server runs one simulation at a time and answers others with `429` if they wait too long.
+A simulation that takes longer than 45 seconds fails with `504`; select a shorter period or
+one agent.
+
 ### Errors
 
 Errors are returned as Kubernetes `Status` objects:
@@ -783,11 +836,13 @@ Errors are returned as Kubernetes `Status` objects:
 | `401` | `Unauthorized` | The request did not come through the Kubernetes API server. |
 | `403` | `Forbidden` | The user lacks the required permission, or may not decide the approval. |
 | `404` | `NotFound` | The run, approval or anomaly is not recorded, or the agent does not exist. |
-| `405` | `MethodNotAllowed` | The method is not supported: the API serves reads and approval decisions only, and no watches. |
+| `405` | `MethodNotAllowed` | The method is not supported: the API serves reads, scores, approval decisions and policy simulations, and no watches. |
 | `409` | `Conflict` | The approval is no longer pending. |
 | `410` | `Expired` | The `continue` token is invalid; restart the list. |
-| `422` | `Invalid` | The decision's state is not `Approved` or `Denied`, or its reason is too long. |
+| `422` | `Invalid` | The decision's state is not `Approved` or `Denied`, or its reason is too long. The score or the simulated policy is invalid. |
+| `429` | `TooManyRequests` | The server is busy with another policy simulation. |
 | `503` | `ServiceUnavailable` | Recording is not configured, or the database or the Kubernetes API is unavailable. |
+| `504` | `Timeout` | The policy simulation took too long. |
 
 ## Recording runs
 

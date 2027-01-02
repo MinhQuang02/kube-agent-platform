@@ -151,3 +151,11 @@ tested increment. Items may move between milestones as the design evolves; the
 - [x] Search for agents and pages, filters in the address, and longer lists in the console
 - [x] End-to-end tests
 - [x] Release v0.11.0
+
+## Milestone 17: Safe policy changes
+
+- [x] Simulation of a policy with recorded requests, in the records API and `kubectl kap`
+- [ ] Simulation in the console
+- [x] Upgrade from the previous release and rollback tested in CI
+- [ ] End-to-end tests
+- [ ] Release v0.12.0

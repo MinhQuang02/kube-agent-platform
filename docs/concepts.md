@@ -544,7 +544,8 @@ rules:
     when: request.tool.arguments.project != "OPS"
 ```
 
-Policies can run in `DryRun` mode to observe their effect before enforcing them,
+`kubectl kap policy simulate` tells which requests of the past a policy would have denied.
+Policies can also run in `DryRun` mode to observe their effect before enforcing them,
 and rules with the `Audit` action record matches without denying. See the
 [policy reference](reference/policy.md) for the full semantics.
 

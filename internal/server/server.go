@@ -81,6 +81,9 @@ type Options struct {
 	// models, tools and hosts; nil if recording is not configured.
 	Fleet     FleetStore
 	AccessUse AccessStore
+	// Replay reads the recorded requests that policies are simulated with; nil if
+	// recording is not configured.
+	Replay ReplayStore
 	// AccessPeriod is the observation period of access graphs.
 	AccessPeriod time.Duration
 	// Checkpoints signs audit checkpoints if set, with the key in the audit
@@ -235,6 +238,13 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 		}
 	}
 	if o.AccessReviews != nil {
+		var simulations *Simulations
+		if o.Replay != nil {
+			var err error
+			if simulations, err = NewSimulations(o.Replay); err != nil {
+				return nil, err
+			}
+		}
 		(&RecordsAPI{
 			Users:        &FrontProxyAuthenticator{Reader: mgr.GetAPIReader()},
 			Access:       &AccessAuthorizer{Reviews: o.AccessReviews},
@@ -248,6 +258,7 @@ func Setup(mgr ctrl.Manager, reviews TokenReviewer, o Options) (func(*http.Reque
 			Approvals:    approvals,
 			Scores:       scores,
 			Anomalies:    o.Anomalies,
+			Simulations:  simulations,
 			Logger:       o.Logger,
 		}).Register(mux)
 	}

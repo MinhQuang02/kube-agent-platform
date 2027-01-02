@@ -78,6 +78,7 @@ type UserAuthenticator interface {
 //	GET /anomalies                                         list anomalies (all namespaces)
 //	GET /namespaces/{namespace}/anomalies                  list anomalies
 //	GET /namespaces/{namespace}/anomalies/{name}           get anomalies
+//	POST /namespaces/{namespace}/policysimulations         create policysimulations, list steps
 type RecordsAPI struct {
 	Users  UserAuthenticator
 	Access *AccessAuthorizer
@@ -99,8 +100,11 @@ type RecordsAPI struct {
 	Scores *Scores
 	// Anomalies serves anomalies; nil if recording is not configured.
 	Anomalies AnomalyStore
-	Logger    *slog.Logger
-	Now       func() time.Time
+	// Simulations evaluates policies against recorded steps; nil if recording is
+	// not configured.
+	Simulations *Simulations
+	Logger      *slog.Logger
+	Now         func() time.Time
 }
 
 // Register adds the API's routes to mux.
@@ -126,10 +130,11 @@ func (a *RecordsAPI) Register(mux *http.ServeMux) {
 	a.registerApprovals(mux)
 	a.registerAnomalies(mux)
 	a.registerActivity(mux)
+	a.registerSimulations(mux)
 	mux.HandleFunc(recordsGroupPath+"/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeStatus(w, http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed,
-				"the records API supports only reads, the scores of runs and the decisions of approvals")
+				"the records API supports only reads, the scores of runs, the decisions of approvals and policy simulations")
 			return
 		}
 		writeStatus(w, http.StatusNotFound, metav1.StatusReasonNotFound, "the server could not find the requested resource")
@@ -173,6 +178,7 @@ func (a *RecordsAPI) resources(w http.ResponseWriter, r *http.Request) {
 			{Name: resourceApprovals + "/" + subresourceApproval, Namespaced: true, Kind: "Approval", Verbs: []string{"update"}},
 			{Name: resourceAnomalies, SingularName: "anomaly", Namespaced: true, Kind: "Anomaly", Verbs: []string{"get", "list"}},
 			{Name: resourceActivity, SingularName: "activityinterval", Namespaced: true, Kind: "ActivityInterval", Verbs: []string{"list"}},
+			{Name: resourceSimulations, SingularName: "policysimulation", Namespaced: true, Kind: "PolicySimulation", Verbs: []string{"create"}},
 		},
 	})
 }
