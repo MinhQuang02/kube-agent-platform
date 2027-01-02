@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 import { bucketActivity, intervalStarts, localTimeZone, periods, type Period } from "@/lib/activity";
 import { refOf, rootOf } from "@/lib/runTree";
 import { ApiError, KAP, RECORDS, kubeGet, kubeList, kubeMergePatch, kubePost, kubePut, request, scoped } from "./client";
@@ -29,6 +29,31 @@ import type {
 export const POLL_INTERVAL = 15_000;
 
 const live = { refetchInterval: POLL_INTERVAL, placeholderData: keepPreviousData } as const;
+
+const PAGE_SIZE = 200;
+
+/** Reads a list of records in pages, the most recent first, as one list that grows. */
+function useRecordList<T>(
+  queryKey: QueryKey,
+  path: string,
+  { limit = PAGE_SIZE, ...query }: Record<string, string | number | undefined>,
+  enabled = true,
+) {
+  return useInfiniteQuery({
+    queryKey,
+    enabled,
+    queryFn: ({ pageParam }) => kubeGet<List<T>>(path, { ...query, limit, continue: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.metadata.continue || undefined,
+    select: ({ pages }: InfiniteData<List<T>>): List<T> => ({
+      metadata: pages[pages.length - 1]!.metadata,
+      items: pages.flatMap((p) => p.items),
+    }),
+    // Every page is read again, so longer lists are refreshed less often.
+    refetchInterval: (q) => POLL_INTERVAL * Math.min(q.state.data?.pages.length ?? 1, 8),
+    placeholderData: keepPreviousData,
+  });
+}
 
 export function useConfig() {
   return useQuery({ queryKey: ["config"], queryFn: () => request<ConsoleConfig>("/api/config"), staleTime: Infinity });
@@ -138,16 +163,11 @@ export function useRuns(f: RunFilter) {
     f.namespace && f.agent
       ? `${RECORDS}/namespaces/${f.namespace}/agents/${f.agent}/runs`
       : scoped(RECORDS, f.namespace, "runs");
-  return useQuery({
-    queryKey: ["runs", f],
-    queryFn: () =>
-      kubeGet<List<Run>>(path, {
-        labelSelector: f.agent && !f.namespace ? `kap.dev/agent=${f.agent}` : undefined,
-        fieldSelector: runFieldSelector(f),
-        since: f.since,
-        limit: f.limit ?? 200,
-      }),
-    ...live,
+  return useRecordList<Run>(["runs", f], path, {
+    labelSelector: f.agent && !f.namespace ? `kap.dev/agent=${f.agent}` : undefined,
+    fieldSelector: runFieldSelector(f),
+    since: f.since,
+    limit: f.limit,
   });
 }
 
@@ -233,18 +253,17 @@ export function useSteps(f: StepFilter, enabled = true) {
     f.namespace && f.agent
       ? `${RECORDS}/namespaces/${f.namespace}/agents/${f.agent}/steps`
       : scoped(RECORDS, f.namespace, "steps");
-  return useQuery({
-    queryKey: ["steps", f],
-    queryFn: () =>
-      kubeGet<List<StepObject>>(path, {
-        labelSelector: f.agent && !f.namespace ? `kap.dev/agent=${f.agent}` : undefined,
-        fieldSelector: stepFieldSelector(f),
-        since: f.since,
-        limit: f.limit ?? 200,
-      }),
+  return useRecordList<StepObject>(
+    ["steps", f],
+    path,
+    {
+      labelSelector: f.agent && !f.namespace ? `kap.dev/agent=${f.agent}` : undefined,
+      fieldSelector: stepFieldSelector(f),
+      since: f.since,
+      limit: f.limit,
+    },
     enabled,
-    ...live,
-  });
+  );
 }
 
 export function useAccesses(namespace: string | undefined, fieldSelector?: string) {
@@ -288,17 +307,15 @@ export function useBudgets(namespace: string | undefined) {
 }
 
 export function useApprovals(namespace: string | undefined, state: ApprovalState | "", agent?: string, enabled = true) {
-  return useQuery({
-    queryKey: ["approvals", namespace, state, agent],
+  return useRecordList<Approval>(
+    ["approvals", namespace, state, agent],
+    scoped(RECORDS, namespace, "approvals"),
+    {
+      fieldSelector: state ? `status.state=${state}` : undefined,
+      labelSelector: agent ? `kap.dev/agent=${agent}` : undefined,
+    },
     enabled,
-    queryFn: () =>
-      kubeGet<List<Approval>>(scoped(RECORDS, namespace, "approvals"), {
-        fieldSelector: state ? `status.state=${state}` : undefined,
-        labelSelector: agent ? `kap.dev/agent=${agent}` : undefined,
-        limit: 200,
-      }),
-    ...live,
-  });
+  );
 }
 
 export interface AnomalyFilter {
@@ -311,16 +328,10 @@ export interface AnomalyFilter {
 
 export function useAnomalies(f: AnomalyFilter) {
   const fields = [f.type && `type=${f.type}`, f.run && `run=${f.run}`].filter(Boolean).join(",");
-  return useQuery({
-    queryKey: ["anomalies", f],
-    queryFn: () =>
-      kubeGet<List<Anomaly>>(scoped(RECORDS, f.namespace, "anomalies"), {
-        labelSelector: f.agent ? `kap.dev/agent=${f.agent}` : undefined,
-        fieldSelector: fields || undefined,
-        since: f.since,
-        limit: 200,
-      }),
-    ...live,
+  return useRecordList<Anomaly>(["anomalies", f], scoped(RECORDS, f.namespace, "anomalies"), {
+    labelSelector: f.agent ? `kap.dev/agent=${f.agent}` : undefined,
+    fieldSelector: fields || undefined,
+    since: f.since,
   });
 }
 

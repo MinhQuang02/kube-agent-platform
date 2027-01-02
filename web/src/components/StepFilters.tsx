@@ -1,5 +1,6 @@
 import type { StepFilter } from "@/api/queries";
 import type { StepKind } from "@/api/types";
+import { useFilters } from "@/lib/useFilters";
 import { Checkbox, Input, Select } from "./ui/input";
 
 const kinds: StepKind[] = ["ModelCall", "ToolCall", "AgentCall", "Egress", "RunEnded", "ProcessExec", "NetworkConnect", "FileAccess"];
@@ -11,6 +12,31 @@ export const sinceOptions = [
   { value: "24h", label: "Last 24 hours" },
   { value: "168h", label: "Last 7 days" },
 ];
+
+/** Keeps the filter of a list of steps in the URL. */
+export function useStepFilter(): [StepFilter, (f: StepFilter) => void] {
+  const [f, change] = useFilters({ agent: "", kind: "", run: "", pod: "", since: "24h", denied: "" });
+  const filter: StepFilter = {
+    agent: f.agent || undefined,
+    kind: f.kind || undefined,
+    run: f.run || undefined,
+    pod: f.pod || undefined,
+    since: f.since || undefined,
+    denied: f.denied === "true" || undefined,
+  };
+  return [
+    filter,
+    (n) =>
+      change({
+        agent: n.agent ?? "",
+        kind: n.kind ?? "",
+        run: n.run ?? "",
+        pod: n.pod ?? "",
+        since: n.since ?? "",
+        denied: n.denied ? "true" : "",
+      }),
+  ];
+}
 
 export function StepFilters({
   filter,

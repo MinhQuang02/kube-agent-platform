@@ -9,6 +9,7 @@ import { BudgetsPage } from "@/pages/BudgetsPage";
 import { FleetPage } from "@/pages/FleetPage";
 import { NotFound } from "@/pages/NotFound";
 import { PoliciesPage, PolicyPage } from "@/pages/PoliciesPage";
+import { RouteError } from "@/pages/RouteError";
 import { RunPage } from "@/pages/RunPage";
 import { RunsPage } from "@/pages/RunsPage";
 import { StepsPage } from "@/pages/StepsPage";
@@ -18,20 +19,25 @@ export const routes: RouteObject[] = [
   {
     element: <Layout />,
     children: [
-      { index: true, element: <FleetPage /> },
-      { path: "activity", element: <ActivityPage /> },
-      { path: "agents/:namespace/:name", element: <AgentPage /> },
-      { path: "runs", element: <RunsPage /> },
-      { path: "runs/:namespace/:agent/:run", element: <RunPage /> },
-      { path: "steps", element: <StepsPage /> },
-      { path: "approvals", element: <ApprovalsPage /> },
-      { path: "anomalies", element: <AnomaliesPage /> },
-      { path: "access", element: <AccessPage /> },
-      { path: "policies", element: <PoliciesPage /> },
-      { path: "policies/:namespace/:name", element: <PolicyPage /> },
-      { path: "budgets", element: <BudgetsPage /> },
-      { path: "audit", element: <AuditPage /> },
-      { path: "*", element: <NotFound /> },
+      {
+        errorElement: <RouteError />,
+        children: [
+          { index: true, element: <FleetPage /> },
+          { path: "activity", element: <ActivityPage /> },
+          { path: "agents/:namespace/:name", element: <AgentPage /> },
+          { path: "runs", element: <RunsPage /> },
+          { path: "runs/:namespace/:agent/:run", element: <RunPage /> },
+          { path: "steps", element: <StepsPage /> },
+          { path: "approvals", element: <ApprovalsPage /> },
+          { path: "anomalies", element: <AnomaliesPage /> },
+          { path: "access", element: <AccessPage /> },
+          { path: "policies", element: <PoliciesPage /> },
+          { path: "policies/:namespace/:name", element: <PolicyPage /> },
+          { path: "budgets", element: <BudgetsPage /> },
+          { path: "audit", element: <AuditPage /> },
+          { path: "*", element: <NotFound /> },
+        ],
+      },
     ],
   },
 ];

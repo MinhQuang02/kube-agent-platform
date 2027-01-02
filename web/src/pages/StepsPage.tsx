@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { useSteps, type StepFilter } from "@/api/queries";
+import { useSteps } from "@/api/queries";
 import { useNamespace } from "@/app/namespace";
+import { LoadMore } from "@/components/LoadMore";
 import { PageHeader } from "@/components/PageHeader";
-import { StepFilters } from "@/components/StepFilters";
+import { StepFilters, useStepFilter } from "@/components/StepFilters";
 import { StepsTable } from "@/components/StepsTable";
 import { Card } from "@/components/ui/card";
 import { QueryState } from "@/components/ui/state";
@@ -10,7 +10,7 @@ import { useDebounced } from "@/lib/useDebounced";
 
 export function StepsPage() {
   const { namespace } = useNamespace();
-  const [filter, setFilter] = useState<StepFilter>({ since: "24h" });
+  const [filter, setFilter] = useStepFilter();
   const debounced = useDebounced(filter);
   const steps = useSteps({ ...debounced, namespace });
   return (
@@ -24,6 +24,7 @@ export function StepsPage() {
           <StepFilters filter={filter} onChange={setFilter} />
         </div>
         <QueryState query={steps}>{(list) => <StepsTable steps={list.items} showNamespace={!namespace} />}</QueryState>
+        <LoadMore list={steps} noun="steps" />
       </Card>
     </>
   );

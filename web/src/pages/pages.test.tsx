@@ -117,6 +117,84 @@ describe("activity", () => {
   });
 });
 
+describe("quick search", () => {
+  const writer = { ...summary, metadata: { name: "writer", namespace: "team-b" }, owner: "docs", description: "Writes release notes" };
+
+  it("opens an agent with the keyboard", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/agentsummaries`]: { metadata: {}, items: [summary, writer] },
+      [`GET ${RECORDS}/namespaces/team-b/agentsummaries/writer`]: writer,
+      [`GET ${KAP}/namespaces/team-b/agents/writer`]: { ...agent, metadata: { name: "writer", namespace: "team-b" } },
+    });
+    renderApp("/budgets");
+    await screen.findByRole("heading", { name: "Budgets" });
+    await userEvent.keyboard("{Control>}k{/Control}");
+    const input = await screen.findByRole("combobox", { name: "Search agents and pages" });
+    await userEvent.type(input, "team-b docs");
+    expect(await screen.findByRole("option", { name: /writer/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("option", { name: /triage/ })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("heading", { level: 1, name: /writer/ })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("opens a page, and the steps of a run by its ID", async () => {
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/agentsummaries`]: { metadata: {}, items: [summary] },
+      [`GET ${RECORDS}/steps`]: { metadata: {}, items: [] },
+    });
+    renderApp("/");
+    await userEvent.click(await screen.findByRole("button", { name: "Search" }));
+    await userEvent.type(screen.getByRole("combobox"), "run-7f3a");
+    await userEvent.click(screen.getByRole("option", { name: "Steps of run run-7f3a" }));
+    expect(await screen.findByRole("heading", { name: "Steps" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Run ID")).toHaveValue("run-7f3a");
+    const query = calls.find((c) => c.path.endsWith("/steps"))!.query;
+    expect(query.get("fieldSelector")).toBe("step.runID=run-7f3a");
+    expect(query.has("since")).toBe(false);
+  });
+});
+
+it("keeps the navigation when a page fails", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  fakeBackend({ [`GET ${KAP}/agentbudgets`]: { metadata: {}, items: [{ metadata: { name: "broken" } }] } });
+  renderApp("/budgets");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The console ran into an unexpected error.");
+  expect(screen.getAllByRole("link", { name: "Fleet" }).length).toBeGreaterThan(0);
+});
+
+describe("lists", () => {
+  it("keeps filters in the URL and reads further pages on request", async () => {
+    const more = { ...run, metadata: { ...run.metadata, name: "run-older" } };
+    const { calls } = fakeBackend({
+      [`GET ${RECORDS}/runs`]: (c: Call) =>
+        c.query.get("continue") === "page-2" ? { metadata: {}, items: [more] } : { metadata: { continue: "page-2" }, items: [run] },
+    });
+    renderApp("/runs?agent=triage&since=1h");
+    expect(await screen.findByLabelText("Agent")).toHaveValue("triage");
+    expect(screen.getByLabelText("Time range")).toHaveValue("1h");
+    expect(await screen.findByText("The 1 most recent runs are shown.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByRole("link", { name: "run-older" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: run.metadata.name })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+    const last = calls.filter((c) => c.path.endsWith("/runs")).pop()!.query;
+    expect(last.get("labelSelector")).toBe("kap.dev/agent=triage");
+    expect(last.get("since")).toBe("1h");
+  });
+
+  it("reports that a further page could not be read", async () => {
+    fakeBackend({
+      [`GET ${RECORDS}/runs`]: (c: Call) =>
+        c.query.has("continue") ? status(410, { message: "the continue token is invalid" }) : { metadata: { continue: "page-2" }, items: [run] },
+    });
+    renderApp("/runs");
+    await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("the continue token is invalid");
+    expect(screen.getByRole("link", { name: run.metadata.name })).toBeInTheDocument();
+  });
+});
+
 describe("fleet", () => {
   it("shows fleets that the server lists in several pages", async () => {
     fakeBackend({

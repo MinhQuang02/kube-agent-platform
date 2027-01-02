@@ -6,6 +6,7 @@ import type { Approval, ApprovalState } from "@/api/types";
 import { useNamespace } from "@/app/namespace";
 import { AgentText } from "@/components/AgentText";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { LoadMore } from "@/components/LoadMore";
 import { PageHeader } from "@/components/PageHeader";
 import { AgentLink, RunLink } from "@/components/links";
 import { ToolArguments } from "@/components/ToolArguments";
@@ -16,6 +17,7 @@ import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
 import { Empty, QueryState } from "@/components/ui/state";
 import { age, dateTime, timeUntil } from "@/lib/format";
+import { useFilters } from "@/lib/useFilters";
 import { cn } from "@/lib/utils";
 
 const STATES: { value: ApprovalState | ""; label: string }[] = [
@@ -29,7 +31,8 @@ const STATES: { value: ApprovalState | ""; label: string }[] = [
 
 export function ApprovalsPage() {
   const { namespace } = useNamespace();
-  const [state, setState] = useState<ApprovalState | "">("Pending");
+  const [filters, change] = useFilters({ state: "Pending" });
+  const state = STATES.find((s) => s.value === filters.state)?.value ?? "Pending";
   const approvals = useApprovals(namespace, state);
   return (
     <>
@@ -39,7 +42,7 @@ export function ApprovalsPage() {
       />
       <Card>
         <Toolbar>
-          <Select value={state} onChange={(e) => setState(e.target.value as ApprovalState | "")} aria-label="State">
+          <Select value={state} onChange={(e) => change({ state: e.target.value })} aria-label="State">
             {STATES.map((s) => (
               <option key={s.label} value={s.value}>
                 {s.label}
@@ -63,6 +66,7 @@ export function ApprovalsPage() {
             </ul>
           )}
         </QueryState>
+        <LoadMore list={approvals} noun="approvals" />
       </Card>
     </>
   );

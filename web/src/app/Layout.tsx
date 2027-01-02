@@ -1,51 +1,17 @@
-import {
-  Activity,
-  ChartColumn,
-  FileCheck2,
-  LayoutGrid,
-  ListChecks,
-  Menu,
-  PlayCircle,
-  Share2,
-  Shield,
-  UserCheck,
-  Wallet,
-} from "lucide-react";
+import { Menu } from "lucide-react";
 import { Dialog as D } from "radix-ui";
-import { useState, type ComponentType } from "react";
+import { useState } from "react";
 import { NavLink, Outlet } from "react-router";
 import { useApprovals, useCan, useConfig, useNamespaces } from "@/api/queries";
 import { LogoMark } from "@/components/brand/Logo";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { listCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useNamespace } from "./namespace";
+import { navigation } from "./navigation";
+import { QuickSearch } from "./QuickSearch";
 import { UserMenu } from "./UserMenu";
-
-type NavItem = { to: string; label: string; icon: ComponentType<{ className?: string }>; end?: boolean };
-
-const nav: { label: string; items: NavItem[] }[] = [
-  {
-    label: "Observe",
-    items: [
-      { to: "/", label: "Fleet", icon: LayoutGrid, end: true },
-      { to: "/activity", label: "Activity", icon: ChartColumn },
-      { to: "/runs", label: "Runs", icon: PlayCircle },
-      { to: "/steps", label: "Steps", icon: ListChecks },
-      { to: "/anomalies", label: "Anomalies", icon: Activity },
-      { to: "/access", label: "Access", icon: Share2 },
-    ],
-  },
-  {
-    label: "Control",
-    items: [
-      { to: "/approvals", label: "Approvals", icon: UserCheck },
-      { to: "/policies", label: "Policies", icon: Shield },
-      { to: "/budgets", label: "Budgets", icon: Wallet },
-    ],
-  },
-  { label: "Verify", items: [{ to: "/audit", label: "Audit", icon: FileCheck2 }] },
-];
 
 export function Layout() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -80,7 +46,8 @@ export function Layout() {
             </D.Portal>
           </D.Root>
           <NamespacePicker />
-          <div className="ml-auto min-w-0">
+          <div className="ml-auto flex min-w-0 items-center gap-2">
+            <QuickSearch />
             <UserMenu />
           </div>
         </header>
@@ -102,7 +69,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <span className="font-semibold tracking-tight">Kube Agent Platform</span>
       </div>
       <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-3" aria-label="Main">
-        {nav.map((group) => (
+        {navigation.map((group) => (
           <div key={group.label} role="group" aria-label={group.label} className="flex flex-col gap-0.5">
             <div className="px-2.5 pb-1 text-xs font-medium text-muted" aria-hidden>
               {group.label}
@@ -138,11 +105,10 @@ function PendingApprovals() {
   const { namespace } = useNamespace();
   const can = useCan({ verb: "list", group: "records.kap.dev", resource: "approvals", namespace });
   const pending = useApprovals(namespace, "Pending", undefined, can.data === true);
-  const n = pending.data?.items.length ?? 0;
-  if (!n) return null;
+  if (!pending.data?.items.length) return null;
   return (
     <span className="ml-auto min-w-5 rounded-full bg-accent px-1.5 text-center text-xs leading-5 font-medium tabular text-accent-ink">
-      {n}
+      {listCount(pending.data)}
       <span className="sr-only"> pending</span>
     </span>
   );

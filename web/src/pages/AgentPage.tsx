@@ -14,7 +14,6 @@ import {
   useRuns,
   useSteps,
   type AgentAction,
-  type StepFilter,
 } from "@/api/queries";
 import type { Activity, Agent, AgentSummary, Condition } from "@/api/types";
 import { ActivityCharts } from "@/components/ActivityCharts";
@@ -22,13 +21,14 @@ import { AccessDetails } from "@/components/AccessDetails";
 import { AnomaliesTable } from "@/components/AnomaliesTable";
 import { HealthBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { LoadMore } from "@/components/LoadMore";
 import { PageHeader } from "@/components/PageHeader";
 import { RevisionsTab } from "@/components/RevisionsTab";
 import { RolloutCard } from "@/components/RolloutCard";
 import { RunsTable } from "@/components/RunsTable";
 import { ScaleAgent, scalable } from "@/components/ScaleAgent";
 import { StatTile } from "@/components/StatTile";
-import { StepFilters } from "@/components/StepFilters";
+import { StepFilters, useStepFilter } from "@/components/StepFilters";
 import { StepsTable } from "@/components/StepsTable";
 import { PeriodFilter } from "@/components/PeriodFilter";
 import { Button } from "@/components/ui/button";
@@ -451,6 +451,7 @@ function AgentRuns({ namespace, name, revision, onShowAll }: { namespace: string
         </div>
       )}
       <QueryState query={runs}>{(list) => <RunsTable runs={list.items} showAgent={false} />}</QueryState>
+      <LoadMore list={runs} noun="runs" />
     </Card>
   );
 }
@@ -461,12 +462,13 @@ function AgentAnomalies({ namespace, name }: { namespace: string; name: string }
     <Card>
       <CardHeader title="Anomalies" description="Behavior that deviates from the agent's own recent history." />
       <QueryState query={anomalies}>{(list) => <AnomaliesTable anomalies={list.items} showAgent={false} />}</QueryState>
+      <LoadMore list={anomalies} noun="anomalies" />
     </Card>
   );
 }
 
 function AgentSteps({ namespace, name }: { namespace: string; name: string }) {
-  const [filter, setFilter] = useState<StepFilter>({ since: "24h" });
+  const [filter, setFilter] = useStepFilter();
   const debounced = useDebounced(filter);
   const steps = useSteps({ ...debounced, namespace, agent: name });
   return (
@@ -475,6 +477,7 @@ function AgentSteps({ namespace, name }: { namespace: string; name: string }) {
         <StepFilters filter={filter} onChange={setFilter} agentField={false} />
       </div>
       <QueryState query={steps}>{(list) => <StepsTable steps={list.items} showAgent={false} />}</QueryState>
+      <LoadMore list={steps} noun="steps" />
     </Card>
   );
 }

@@ -50,6 +50,11 @@ export function count(n: number): string {
   return Math.abs(n) >= 10_000 ? compact.format(n) : integer.format(n);
 }
 
+/** Formats the length of a list that may continue: 12, 200+. */
+export function listCount(list: { metadata: { continue?: string }; items: unknown[] }): string {
+  return `${count(list.items.length)}${list.metadata.continue ? "+" : ""}`;
+}
+
 /** Formats a duration like kubectl's ages: 45s, 5m, 3h12m, 4d. */
 export function humanDuration(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
