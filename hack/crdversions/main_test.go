@@ -49,8 +49,8 @@ func TestAddEarlierVersion(t *testing.T) {
 	if old["name"] != "v1alpha1" || cur["name"] != "v1beta1" {
 		t.Errorf("versions are %v and %v, want v1alpha1 and v1beta1", old["name"], cur["name"])
 	}
-	if old["storage"] != true || cur["storage"] != false {
-		t.Errorf("storage is %v and %v, want the earlier version to be stored", old["storage"], cur["storage"])
+	if old["storage"] != false || cur["storage"] != true {
+		t.Errorf("storage is %v and %v, want the current version to be stored", old["storage"], cur["storage"])
 	}
 	if old["served"] != true || cur["served"] != true {
 		t.Error("both versions must be served")

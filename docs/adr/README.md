@@ -34,6 +34,7 @@ decision that changes is superseded by a new record.
 | [0026](0026-model-fallback.md) | Replace models when a budget runs low | Accepted |
 | [0027](0027-runs-per-pod.md) | Limit the runs that a pod works on | Accepted |
 | [0028](0028-api-versions.md) | Serve v1beta1 and v1alpha1 with one schema | Accepted |
+| [0029](0029-stored-version-migration.md) | Migrate stored objects in the controller | Accepted |
 
 ## Template
 

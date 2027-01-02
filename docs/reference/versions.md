@@ -52,10 +52,22 @@ versions of a group.
 
 ## Stored version
 
-The API server stores the objects of `kap.dev` in one of the versions and converts them when they are read.
-It stores `v1alpha1` for now: releases before v0.10 serve only that version, so an
-installation can be rolled back to them as long as no object is stored in another. A later
-release changes the stored version, and its notes describe the steps of the upgrade.
+The API server stores the objects of `kap.dev` in one of the versions and converts them when
+they are read. Since v0.11.0, this is `v1beta1`. The controller moves the objects that an
+earlier release stored in `v1alpha1`, about a minute after the upgrade and without changing
+them. The migration is complete when each resource lists `v1beta1` only:
+
+```sh
+kubectl get crd -o custom-columns='NAME:.metadata.name,STORED:.status.storedVersions' | grep kap.dev
+```
+
+`v1alpha1` can be removed from a later release once this is the case. If an entry keeps both
+versions, the log of the controller names the object that could not be written, and the
+controller tries again every five minutes.
+
+Releases before v0.10 do not serve `v1beta1`. To keep the option of
+[rolling back](../operations/runbook.md#rolling-back) while you upgrade from one of them,
+upgrade to v0.10 first and to a later release once you no longer need it.
 
 ## Versions of components
 

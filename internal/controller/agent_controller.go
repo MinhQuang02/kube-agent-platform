@@ -23,6 +23,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -67,6 +68,7 @@ const sloRetryInterval = 10 * time.Minute
 
 // +kubebuilder:rbac:groups=kap.dev,resources=agents,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=kap.dev,resources=agents/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=kap.dev,resources=agents/finalizers,verbs=update
 // +kubebuilder:rbac:groups=kap.dev,resources=agentrevisions,verbs=get;list;watch;create;delete
 // +kubebuilder:rbac:groups=kap.dev,resources=agentrevisions/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
@@ -194,7 +196,7 @@ func (r *AgentReconciler) reconcileResources(ctx context.Context, agent *kapv1be
 }
 
 func (r *AgentReconciler) applyOwned(ctx context.Context, agent *kapv1beta1.Agent, obj client.Object) error {
-	if err := setOwner(agent, obj, r.Scheme()); err != nil {
+	if err := controllerutil.SetControllerReference(agent, obj, r.Scheme()); err != nil {
 		return err
 	}
 	return apply(ctx, r.Client, obj)

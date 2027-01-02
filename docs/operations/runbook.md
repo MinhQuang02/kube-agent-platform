@@ -262,10 +262,9 @@ continue, and the records are kept.
 
 - Return to the release that was installed before, not to an older one: the API server must
   serve the [version in which objects are stored](../reference/versions.md#stored-version).
-- Releases before v0.10 do not serve `v1beta1`. `kubectl` remembers the versions of an API
-  and reports `the server could not find the requested resource` until you run
-  `kubectl api-resources`, which reads them again. Manifests in `v1beta1` cannot be applied
-  until you upgrade again.
+  It rejects the CRDs of releases before v0.10, which do not serve `v1beta1`. Helm reports
+  that the rollback failed, but has already returned the deployments to the older release.
+  Roll back to the revision of v0.10 to leave that state.
 - Fields that only the newer release has are removed from objects when they are next
   changed.
 
