@@ -29,7 +29,7 @@ export function ActivityPage() {
       <div className="flex flex-col gap-4">
         <ActivityCharts namespace={namespace} period={period} />
         <Card>
-          <CardHeader title="Agents with the highest cost" description={`Totals of the ${totals[period].description}`} />
+          <CardHeader title="Agents with the highest cost" description={`Rolling totals of the ${totals[period].description}`} />
           <QueryState query={summaries}>
             {(list) => <TopAgents agents={list.items} period={period} showNamespace={!namespace} />}
           </QueryState>
@@ -41,8 +41,8 @@ export function ActivityPage() {
 
 const totals: Record<Period, { description: string; of: (a: AgentSummary) => Activity | undefined }> = {
   "24h": { description: "last 24 hours, including the current hour", of: (a) => a.last24Hours },
-  "7d": { description: "last 168 hours, including the current hour", of: (a) => a.last7Days },
-  "30d": { description: "last 720 hours, including the current hour", of: (a) => a.last30Days },
+  "7d": { description: "last 7 days, including the current hour", of: (a) => a.last7Days },
+  "30d": { description: "last 30 days, including the current hour", of: (a) => a.last30Days },
 };
 
 function TopAgents({ agents, period, showNamespace }: { agents: AgentSummary[]; period: Period; showNamespace: boolean }) {

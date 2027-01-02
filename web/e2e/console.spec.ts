@@ -397,6 +397,34 @@ test("filters the fleet and links to what needs attention", async ({ page }) => 
   await expect(page.getByRole("heading", { name: "Approvals" })).toBeVisible();
 });
 
+test("finds agents and pages", async ({ page }) => {
+  await page.goto("/budgets");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Budgets" })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("combobox").fill("a");
+  await expect(page.getByRole("option", { name: /triage/ })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("search.png") });
+  await page.getByRole("combobox").fill("activity");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Budgets" })).toBeVisible();
+});
+
+test("keeps the filters of a list when navigating back", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Token").fill("token");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("searchbox", { name: "Filter agents" }).fill("triage");
+  await page.getByRole("link", { name: "triage" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /triage/ })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("searchbox", { name: "Filter agents" })).toHaveValue("triage");
+  await expect(page.getByRole("link", { name: "researcher" })).toBeHidden();
+});
+
 test("charts activity over time", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1200 });
   await page.goto("/activity?period=30d");

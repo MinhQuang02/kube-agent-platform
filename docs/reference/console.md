@@ -26,6 +26,13 @@ installed with the platform as the `kap-console` Deployment and Service in the
 The namespace selector at the top restricts every page to a namespace. Users
 who may not list namespaces type the namespace they work in.
 
+The search at the top, which Ctrl+K or ⌘K opens from every page, finds agents by their name,
+namespace, owner or description, pages by their name, and the steps of a run by its ID.
+
+The filters of a list are part of the address of the page, so a bookmark or a link that is
+shared keeps them; the selected namespace is not. Lists of runs, steps, approvals and
+anomalies show the 200 most recent records, and more on request.
+
 The values of a chart are shown when the pointer is over a column, or with the arrow keys
 when the chart has the focus; the button next to its title shows all of them as a table. The
 last column, which is lighter, is the current hour or day and still grows.

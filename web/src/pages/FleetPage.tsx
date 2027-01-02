@@ -1,5 +1,5 @@
 import { Activity, ArrowDown, ArrowRight, Ban, Bot, CircleAlert, Coins, PlayCircle, Rocket, ShieldAlert, Sparkles, UserCheck } from "lucide-react";
-import { useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { useMemo, type ComponentType, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useActivity, useAgentSummaries, useAnomalies, useApprovals, useCan } from "@/api/queries";
 import type { AgentSummary } from "@/api/types";
@@ -12,10 +12,13 @@ import { SearchInput, SegmentedFilter, Toolbar } from "@/components/Toolbar";
 import { Card } from "@/components/ui/card";
 import { Empty, QueryState } from "@/components/ui/state";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
-import { age, count, dollars, roundDollars } from "@/lib/format";
+import { age, count, dollars, listCount, roundDollars } from "@/lib/format";
 import { agentHealth, type AgentHealth } from "@/lib/health";
+import { useFilters } from "@/lib/useFilters";
 
 const period = "last 24 hours";
+
+const HEALTH: AgentHealth[] = ["Active", "NotReady", "Suspended", "Quarantined"];
 
 type SortKey = "name" | "runs" | "denials" | "cost" | "activity";
 
@@ -43,9 +46,12 @@ export function FleetPage() {
 }
 
 function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespace: boolean }) {
-  const [search, setSearch] = useState("");
-  const [state, setState] = useState<AgentHealth | "">("");
-  const [sort, setSort] = useState<SortKey>("name");
+  const [filters, change] = useFilters({ search: "", state: "", sort: "name" });
+  const { search } = filters;
+  const state = HEALTH.find((h) => h === filters.state) ?? "";
+  const sort = filters.sort in sorters ? (filters.sort as SortKey) : "name";
+  const setState = (s: AgentHealth | "") => change({ state: s });
+  const setSort = (k: SortKey) => change({ sort: k });
 
   const totals = useMemo(() => {
     const t = { runs: 0, denials: 0, cost: 0, tokens: 0, health: { Active: 0, NotReady: 0, Suspended: 0, Quarantined: 0 } };
@@ -102,7 +108,7 @@ function Fleet({ agents, showNamespace }: { agents: AgentSummary[]; showNamespac
           <SearchInput
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => change({ search: e.target.value })}
             placeholder="Filter by name, owner or namespace"
             aria-label="Filter agents"
             className="w-full sm:w-80"
@@ -201,15 +207,15 @@ function Attention({
 }) {
   const { namespace } = useNamespace();
   const can = useCan({ verb: "list", group: "records.kap.dev", resource: "approvals", namespace });
-  const approvals = useApprovals(namespace, "Pending", undefined, can.data === true).data?.items.length ?? 0;
-  const anomalies = useAnomalies({ namespace, since: "24h" }).data?.items.length ?? 0;
+  const approvals = useApprovals(namespace, "Pending", undefined, can.data === true).data;
+  const anomalies = useAnomalies({ namespace, since: "24h" }).data;
   const revisions = agents.filter((a) => a.rollout === "AwaitingPromotion");
-  if (!approvals && !anomalies && !quarantined && !notReady && !revisions.length) return null;
+  if (!approvals?.items.length && !anomalies?.items.length && !quarantined && !notReady && !revisions.length) return null;
   return (
     <section aria-label="Needs attention" className="mb-4 flex flex-wrap gap-3">
-      {approvals > 0 && (
+      {approvals && approvals.items.length > 0 && (
         <AttentionLink icon={UserCheck} to="/approvals">
-          {approvals === 1 ? "1 tool call awaits approval" : `${count(approvals)} tool calls await approval`}
+          {approvals.items.length === 1 ? "1 tool call awaits approval" : `${listCount(approvals)} tool calls await approval`}
         </AttentionLink>
       )}
       {revisions.map((a) => (
@@ -221,9 +227,9 @@ function Attention({
           The new revision of {a.metadata.name} awaits promotion
         </AttentionLink>
       ))}
-      {anomalies > 0 && (
-        <AttentionLink icon={Activity} to="/anomalies">
-          {anomalies === 1 ? "1 anomaly" : `${count(anomalies)} anomalies`} in the last 24 hours
+      {anomalies && anomalies.items.length > 0 && (
+        <AttentionLink icon={Activity} to="/anomalies?since=24h">
+          {anomalies.items.length === 1 ? "1 anomaly" : `${listCount(anomalies)} anomalies`} in the last 24 hours
         </AttentionLink>
       )}
       {quarantined > 0 && (

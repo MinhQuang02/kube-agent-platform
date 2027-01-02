@@ -15,3 +15,6 @@ class ResizeObserverStub {
   disconnect() {}
 }
 globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
+
+// jsdom does not lay out pages, so it has nothing to scroll.
+Element.prototype.scrollIntoView = () => undefined;
