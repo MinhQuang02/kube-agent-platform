@@ -156,6 +156,7 @@ tested increment. Items may move between milestones as the design evolves; the
 
 - [x] Simulation of a policy with recorded requests, in the records API and `kubectl kap`
 - [x] Simulation in the console
+- [x] Redaction of credentials and configured patterns in recorded content
 - [x] Upgrade from the previous release and rollback tested in CI
 - [x] End-to-end tests
-- [ ] Release v0.12.0
+- [x] Release v0.12.0

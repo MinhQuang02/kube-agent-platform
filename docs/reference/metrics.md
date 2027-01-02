@@ -204,10 +204,10 @@ sum by (namespace, agent) (kap_sidecar_runs_in_progress)
 sum by (namespace, agent) (kap_sidecar_max_runs)
 ```
 
-Pods whose sidecar is older than the platform, here 0.11.0:
+Pods whose sidecar is older than the platform, here 0.12.0:
 
 ```promql
-kap_sidecar_build_info{version!="0.11.0"}
+kap_sidecar_build_info{version!="0.12.0"}
 ```
 
 Median cost per run:
